@@ -1,0 +1,98 @@
+# Requirements: Buddy Platform — Deploy & CI/CD
+
+**Defined:** 2026-02-20
+**Core Value:** Push na main deploya automaticamente todos os serviços no servidor, sem intervenção manual.
+
+## v1 Requirements
+
+### SSH & Secrets
+
+- [ ] **SSH-01**: Deploy SSH key pair (ED25519) criado e armazenado no GitHub Secrets
+- [ ] **SSH-02**: Usuário deploy dedicado no servidor com acesso ao grupo docker
+- [ ] **SSH-03**: GitHub Actions consegue autenticar via SSH no servidor 72.61.52.70
+
+### Pipeline
+
+- [ ] **PIPE-01**: GitHub Actions workflow dispara automaticamente ao push na main
+- [ ] **PIPE-02**: Workflow executa git pull no servidor via SSH
+- [ ] **PIPE-03**: Workflow executa docker compose build no servidor
+- [ ] **PIPE-04**: Workflow executa docker compose up -d no servidor
+- [ ] **PIPE-05**: Deploy idempotente — re-executar não quebra nada
+
+### Server Config
+
+- [ ] **SERV-01**: Arquivo .env de produção no servidor com credenciais reais
+- [ ] **SERV-02**: Variáveis de ambiente corretas para comunicação entre serviços
+- [ ] **SERV-03**: PostgreSQL inicializado com schema (db/init.sql) no primeiro deploy
+
+### Hardening
+
+- [ ] **HARD-01**: Dockerfiles dos frontends Next.js usam `next build` + `next start` (não `npm run dev`)
+- [ ] **HARD-02**: Variáveis `NEXT_PUBLIC_*` configuradas com URLs de produção (IP do servidor)
+- [ ] **HARD-03**: Containers reiniciam automaticamente em caso de falha (restart: unless-stopped)
+
+## v2 Requirements
+
+### Nginx Reverse Proxy
+
+- **NGINX-01**: Nginx configurado como reverse proxy na porta 80 para todos os serviços
+- **NGINX-02**: Roteamento path-based ou subdomain-based para cada serviço
+
+### Pipeline Enhancements
+
+- **PIPE-06**: Concurrency control — cancela deploys anteriores se novo push chegar
+- **PIPE-07**: Manual trigger via workflow_dispatch
+- **PIPE-08**: Health check automático pós-deploy
+- **PIPE-09**: Smoke tests integrados no pipeline
+
+### Security
+
+- **SEC-01**: Known hosts validation (sem StrictHostKeyChecking=no)
+- **SEC-02**: Credenciais de banco parametrizadas (não hardcoded)
+
+### Operations
+
+- **OPS-01**: Docker prune agendado para limpar imagens antigas
+- **OPS-02**: Rollback strategy documentada
+- **OPS-03**: Monitoramento básico de saúde dos containers
+
+## Out of Scope
+
+| Feature | Reason |
+|---------|--------|
+| Kubernetes/Docker Swarm | Docker Compose suficiente para servidor único |
+| Docker Registry (GHCR/ECR) | Build no servidor é mais simples, sem custo extra |
+| Multi-ambiente (staging/prod) | Apenas produção por enquanto |
+| Domínio e SSL/HTTPS | Acesso por IP, domínio será configurado depois |
+| Auto-scaling | Servidor único, escala vertical |
+| Monitoramento avançado (Prometheus/Grafana) | Complexidade desnecessária para MVP |
+| Zero-downtime deploy (blue-green) | Brief downtime aceitável neste estágio |
+| Database migration runner | init.sql suficiente para v1, migrações depois |
+
+## Traceability
+
+| Requirement | Phase | Status |
+|-------------|-------|--------|
+| SSH-01 | — | Pending |
+| SSH-02 | — | Pending |
+| SSH-03 | — | Pending |
+| PIPE-01 | — | Pending |
+| PIPE-02 | — | Pending |
+| PIPE-03 | — | Pending |
+| PIPE-04 | — | Pending |
+| PIPE-05 | — | Pending |
+| SERV-01 | — | Pending |
+| SERV-02 | — | Pending |
+| SERV-03 | — | Pending |
+| HARD-01 | — | Pending |
+| HARD-02 | — | Pending |
+| HARD-03 | — | Pending |
+
+**Coverage:**
+- v1 requirements: 14 total
+- Mapped to phases: 0
+- Unmapped: 14 ⚠️
+
+---
+*Requirements defined: 2026-02-20*
+*Last updated: 2026-02-20 after initial definition*
