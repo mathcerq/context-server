@@ -42,11 +42,11 @@ Plans:
   2. All 11 services in `docker-compose.yml` have `restart: unless-stopped` so they survive VPS reboots
   3. Running `docker compose up -d` for the first time creates the PostgreSQL schema from `db/init.sql` and the `buddy_db_data` named volume persists across container restarts
   4. All backend services can reach each other using the correct environment variable URLs defined in `.env`
-**Plans**: TBD
+**Plans**: 2 plans
 
 Plans:
-- [ ] 02-01: Create production `.env` on server and add restart policies to compose file
-- [ ] 02-02: Verify database initialization and named volume persistence
+- [ ] 02-01-PLAN.md — Add restart policies and variable substitution to docker-compose.yml
+- [ ] 02-02-PLAN.md — Clone repo on VPS, create production .env, verify DB init and inter-service connectivity
 
 ### Phase 3: CI/CD Pipeline
 **Goal**: Every push to main automatically deploys all services to the VPS without manual steps
