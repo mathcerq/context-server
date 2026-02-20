@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import {
+  AppWindow,
   LayoutDashboard,
   Sparkles,
   Workflow,
@@ -22,6 +23,10 @@ import {
 } from 'lucide-react';
 
 const sections = [
+  {
+    title: 'Plataforma',
+    items: [{ label: 'Apps Hub', route: '/apps', icon: AppWindow }]
+  },
   {
     title: 'Visao Geral',
     items: [

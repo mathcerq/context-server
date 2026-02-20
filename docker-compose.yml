@@ -21,6 +21,12 @@ services:
       context: ./GovernanceInsight
     container_name: buddy-governance-insight
     environment:
+      ORCH_INTERNAL_BASE_URL: http://orchestrator:4300
+      REGISTRY_INTERNAL_BASE_URL: http://capability-registry:4200
+      JOURNEY_INTERNAL_BASE_URL: http://journey-designer:4400
+      RESOURCE_INTERNAL_BASE_URL: http://resource-registry:4500
+      CONTEXT_INTERNAL_BASE_URL: http://backend:4000
+      BFF_INTERNAL_BASE_URL: http://bff:5000
       NEXT_PUBLIC_API_BASE: http://localhost:4500
       NEXT_PUBLIC_MCP_BFF: http://localhost:5000
       NEXT_PUBLIC_ORCH: http://localhost:4300
@@ -52,6 +58,18 @@ services:
       - "3000:3000"
     depends_on:
       journey-designer:
+        condition: service_started
+
+  buddy-agent-web:
+    build:
+      context: ./BuddyAgentWeb
+    container_name: buddy-agent-web
+    environment:
+      BFF_INTERNAL_BASE_URL: http://bff:5000
+    ports:
+      - "3300:3300"
+    depends_on:
+      bff:
         condition: service_started
 
   orchestrator-web:

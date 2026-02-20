@@ -1,12 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server';
 
 const SERVICE_BASE: Record<string, string> = {
-  orchestrator: process.env.NEXT_PUBLIC_ORCH || 'http://localhost:4300',
-  registry: process.env.NEXT_PUBLIC_REGISTRY || 'http://localhost:4200',
-  journey: process.env.NEXT_PUBLIC_JOURNEY || 'http://localhost:4400',
-  resource: process.env.NEXT_PUBLIC_API_BASE || 'http://localhost:4500',
-  context: process.env.NEXT_PUBLIC_CONTEXT || 'http://localhost:4000',
-  bff: process.env.NEXT_PUBLIC_MCP_BFF || 'http://localhost:5000'
+  orchestrator: process.env.ORCH_INTERNAL_BASE_URL || process.env.NEXT_PUBLIC_ORCH || 'http://orchestrator:4300',
+  registry: process.env.REGISTRY_INTERNAL_BASE_URL || process.env.NEXT_PUBLIC_REGISTRY || 'http://capability-registry:4200',
+  journey: process.env.JOURNEY_INTERNAL_BASE_URL || process.env.NEXT_PUBLIC_JOURNEY || 'http://journey-designer:4400',
+  resource: process.env.RESOURCE_INTERNAL_BASE_URL || process.env.NEXT_PUBLIC_API_BASE || 'http://resource-registry:4500',
+  context: process.env.CONTEXT_INTERNAL_BASE_URL || process.env.NEXT_PUBLIC_CONTEXT || 'http://backend:4000',
+  bff: process.env.BFF_INTERNAL_BASE_URL || process.env.NEXT_PUBLIC_MCP_BFF || 'http://bff:5000'
 };
 
 function buildTargetUrl(service: string, path: string[], search: string) {

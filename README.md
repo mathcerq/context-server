@@ -1,10 +1,11 @@
 # BUDDY - Context Server for Call Center
 
-Stack inicial com 11 serviços:
+Stack inicial com 12 serviços:
 - `resource-registry`: Resource Registry (resources, versions, bindings, resolve, audit)
 - `governance-insight`: Console executivo-operacional (Next.js) para governança e observabilidade
 - `journey-designer-web`: Frontend Next.js + Tailwind para desenho e simulação de jornadas
 - `orchestrator-web`: Frontend Next.js para operação e monitoramento de execution plans
+- `buddy-agent-web`: Frontend Next.js do operador para atendimento em tempo real via MCP/BFF
 - `journey-designer`: Definition Engine de jornadas (graph DSL, validate, publish, resolve, simulate)
 - `orchestrator`: Execution Brain (resolve intent, cria plano, executa steps, persiste estado)
 - `capability-registry`: Catálogo governado de capabilities + versões + execução + auditoria + AI jobs
@@ -34,6 +35,7 @@ make test-journey
 make test-web
 make test-governance
 make test-orchestrator-web
+make test-agent-web
 make logs
 make down
 ```
@@ -52,6 +54,7 @@ Arquitetura consolidada da Buddy Platform v2:
 - Governance Insight Console: `GET http://localhost:3100`
 - Journey Designer Web: `GET http://localhost:3000`
 - Orchestrator Web: `GET http://localhost:3200`
+- Buddy Agent Web: `GET http://localhost:3300`
 - Journey Designer: `GET http://localhost:4400/health`
 - Orchestrator: `GET http://localhost:4300/health`
 - Capability Registry: `GET http://localhost:4200/health`
@@ -211,6 +214,10 @@ Auth MVP:
 - `GET /plans/{planId}`
 - `GET /run`
 
+## Buddy Agent Web (Frontend - MVP)
+
+- `GET /call`
+
 ## Smoke test
 Valida health, MCP tools, masking por role e RBAC:
 
@@ -264,4 +271,10 @@ Valida render basico do Orchestrator Web:
 
 ```bash
 make test-orchestrator-web
+```
+
+Valida render basico do Buddy Agent Web:
+
+```bash
+make test-agent-web
 ```

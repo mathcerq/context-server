@@ -1,4 +1,4 @@
-.PHONY: up down restart ps logs health test-mcp test-registry test-resource-registry test-resource-ui test-orchestrator test-journey test-web test-governance test-orchestrator-web clean
+.PHONY: up down restart ps logs health test-mcp test-registry test-resource-registry test-resource-ui test-orchestrator test-journey test-web test-governance test-orchestrator-web test-agent-web clean
 
 up:
 	docker compose up --build -d
@@ -17,6 +17,7 @@ logs:
 health:
 	@curl -fsS http://localhost:3100 >/dev/null && echo "governance-insight: ok"
 	@curl -fsS http://localhost:3000 >/dev/null && echo "journey-designer-web: ok"
+	@curl -fsS http://localhost:3300 >/dev/null && echo "buddy-agent-web: ok"
 	@curl -fsS http://localhost:3200 >/dev/null && echo "orchestrator-web: ok"
 	@curl -fsS http://localhost:4400/health && echo
 	@curl -fsS http://localhost:4300/health && echo
@@ -52,6 +53,9 @@ test-governance:
 
 test-orchestrator-web:
 	bash scripts/orchestrator-web-smoke.sh
+
+test-agent-web:
+	bash scripts/agent-web-smoke.sh
 
 clean:
 	docker compose down -v --remove-orphans
