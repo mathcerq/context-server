@@ -1,0 +1,37 @@
+'use client';
+
+import { useRouter } from 'next/navigation';
+import { useAppContext } from '@/components/app-context';
+
+export default function Topbar() {
+  const router = useRouter();
+  const { user, role, tenant, environment, setTenant, setEnvironment, logout } = useAppContext();
+
+  return (
+    <div className="mb-6 flex flex-wrap items-center gap-3 rounded-2xl border border-border bg-white p-4 shadow-soft">
+      <span className="rounded-lg bg-slate-100 px-2 py-1 text-xs font-semibold">ENV {environment}</span>
+      <select value={environment} onChange={(e) => setEnvironment(e.target.value as 'DEV' | 'PRD')} className="rounded-lg border border-border px-2 py-1 text-sm">
+        <option value="DEV">DEV</option>
+        <option value="PRD">PRD</option>
+      </select>
+      <input value={tenant} onChange={(e) => setTenant(e.target.value)} placeholder="Tenant" className="rounded-lg border border-border px-3 py-1 text-sm" />
+
+      <span className="rounded-lg bg-sky-50 px-3 py-1 text-sm font-medium text-sky-700">Role: {role}</span>
+      <input placeholder="Global search" className="ml-auto w-56 rounded-lg border border-border px-3 py-1 text-sm" />
+
+      <div className="rounded-lg bg-slate-100 px-3 py-1 text-sm">
+        <strong>{user?.name || 'Guest'}</strong>
+      </div>
+
+      <button
+        className="rounded-lg bg-foreground px-3 py-1 text-sm text-white"
+        onClick={async () => {
+          await logout();
+          router.push('/login');
+        }}
+      >
+        Logout
+      </button>
+    </div>
+  );
+}

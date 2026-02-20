@@ -1,0 +1,518 @@
+openapi: 3.0.3
+info:
+  title: Buddy Resource Registry API
+  version: 1.0.0
+servers:
+  - url: http://localhost:4500/api
+
+tags:
+  - name: Resources
+  - name: Versions
+  - name: Bindings
+  - name: Resolve
+  - name: Audit
+
+components:
+  parameters:
+    XRole:
+      name: x-role
+      in: header
+      required: true
+      schema:
+        type: string
+        enum: [operator, ops_lead, tech_lead, admin, auditor]
+    XTenant:
+      name: x-tenant
+      in: header
+      required: false
+      schema:
+        type: string
+
+  schemas:
+    ResourceType:
+      type: string
+      enum: [HTTP_API, DATABASE, VECTOR_DB, LLM_PROVIDER, QUEUE, CACHE, WEBHOOK, FILE_STORAGE, SECRET, PROMPT_TEMPLATE, FEATURE_FLAG, SERVICE, SDK]
+    ResourceStatus:
+      type: string
+      enum: [DRAFT, ACTIVE, DEPRECATED, DISABLED]
+    Environment:
+      type: string
+      enum: [LOCAL, DEV, QA, STG, PRD]
+    AuthType:
+      type: string
+      enum: [NONE, API_KEY, BASIC, OAUTH2_CLIENT_CREDENTIALS, JWT, MTLS, CUSTOM]
+    SlaTier:
+      type: string
+      enum: [BRONZE, SILVER, GOLD, PLATINUM]
+
+    Resource:
+      type: object
+      required: [resourceKey, name, type, ownerTeam]
+      properties:
+        id: { type: string, format: uuid }
+        resourceKey: { type: string }
+        name: { type: string }
+        type: { $ref: '#/components/schemas/ResourceType' }
+        ownerTeam: { type: string }
+        description: { type: string, nullable: true }
+        tags: { type: array, items: { type: string } }
+        isSensitive: { type: boolean }
+        dataClass: { type: string }
+        status: { $ref: '#/components/schemas/ResourceStatus' }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+
+    ActiveVersion:
+      type: object
+      properties:
+        versionId: { type: string, format: uuid }
+        version: { type: string }
+        status: { $ref: '#/components/schemas/ResourceStatus' }
+
+    ResourceDetail:
+      type: object
+      required: [resource, activeVersions]
+      properties:
+        resource:
+          $ref: '#/components/schemas/Resource'
+        activeVersions:
+          type: object
+          additionalProperties:
+            $ref: '#/components/schemas/ActiveVersion'
+          example:
+            DEV:
+              versionId: 00000000-0000-0000-0000-000000000000
+              version: 1.0.0
+              status: ACTIVE
+            PRD: null
+
+    ResourceVersion:
+      type: object
+      required: [env, version, status, authType, timeoutMs]
+      properties:
+        id: { type: string, format: uuid }
+        resourceKey: { type: string }
+        env: { $ref: '#/components/schemas/Environment' }
+        version: { type: string }
+        status: { $ref: '#/components/schemas/ResourceStatus' }
+        endpointUrl: { type: string, nullable: true }
+        connection: { type: object, additionalProperties: true }
+        authType: { $ref: '#/components/schemas/AuthType' }
+        authRef:
+          type: string
+          nullable: true
+          description: Reference to secret manager (never store secret value)
+        timeoutMs: { type: integer, minimum: 0 }
+        retry: { type: object, additionalProperties: true }
+        circuitBreaker: { type: object, additionalProperties: true }
+        rateLimit: { type: object, additionalProperties: true }
+        slaTier: { $ref: '#/components/schemas/SlaTier' }
+        costModel: { type: object, additionalProperties: true }
+        compliance: { type: object, additionalProperties: true }
+        observability: { type: object, additionalProperties: true }
+        healthcheck: { type: object, additionalProperties: true }
+        notes: { type: string, nullable: true }
+        createdBy: { type: string }
+        createdAt: { type: string, format: date-time }
+
+    ResourceCreate:
+      type: object
+      required: [resourceKey, name, type, ownerTeam]
+      properties:
+        resourceKey: { type: string }
+        name: { type: string }
+        type: { $ref: '#/components/schemas/ResourceType' }
+        ownerTeam: { type: string }
+        description: { type: string, nullable: true }
+        tags: { type: array, items: { type: string } }
+        isSensitive: { type: boolean, default: false }
+        dataClass: { type: string, default: INTERNAL }
+
+    ResourceUpdate:
+      type: object
+      properties:
+        name: { type: string }
+        ownerTeam: { type: string }
+        description: { type: string, nullable: true }
+        tags: { type: array, items: { type: string } }
+        isSensitive: { type: boolean }
+        dataClass: { type: string }
+        status: { $ref: '#/components/schemas/ResourceStatus' }
+
+    ResourceVersionCreate:
+      type: object
+      required: [env, version]
+      properties:
+        env: { $ref: '#/components/schemas/Environment' }
+        version: { type: string }
+        endpointUrl: { type: string, nullable: true }
+        connection: { type: object, additionalProperties: true }
+        authType: { $ref: '#/components/schemas/AuthType' }
+        authRef: { type: string, nullable: true }
+        timeoutMs: { type: integer, default: 3000 }
+        retry: { type: object, additionalProperties: true }
+        circuitBreaker: { type: object, additionalProperties: true }
+        rateLimit: { type: object, additionalProperties: true }
+        slaTier: { $ref: '#/components/schemas/SlaTier' }
+        costModel: { type: object, additionalProperties: true }
+        compliance: { type: object, additionalProperties: true }
+        observability: { type: object, additionalProperties: true }
+        healthcheck: { type: object, additionalProperties: true }
+        notes: { type: string, nullable: true }
+
+    Binding:
+      type: object
+      required: [capabilityKey, capabilityVersion, env, resourceKey, resourceSelector]
+      properties:
+        id: { type: string, format: uuid }
+        capabilityKey: { type: string }
+        capabilityVersion: { type: string, description: active|1.2.0 }
+        env: { $ref: '#/components/schemas/Environment' }
+        resourceKey: { type: string }
+        resourceSelector: { type: string, description: active|pinned:<ver> }
+        accessScope: { type: object, additionalProperties: true }
+        required: { type: boolean, default: true }
+        notes: { type: string, nullable: true }
+        createdAt: { type: string, format: date-time }
+
+    BindingCreate:
+      type: object
+      required: [capabilityKey, capabilityVersion, env, resourceKey]
+      properties:
+        capabilityKey: { type: string }
+        capabilityVersion: { type: string }
+        env: { $ref: '#/components/schemas/Environment' }
+        resourceKey: { type: string }
+        resourceSelector: { type: string, default: active }
+        accessScope: { type: object, additionalProperties: true, default: { mode: read } }
+        required: { type: boolean, default: true }
+        notes: { type: string, nullable: true }
+
+    ResolveRequest:
+      type: object
+      required: [capabilityKey, capabilityVersion, env]
+      properties:
+        capabilityKey: { type: string }
+        capabilityVersion: { type: string }
+        env: { $ref: '#/components/schemas/Environment' }
+
+    ResolvedResource:
+      type: object
+      required: [resourceKey, env, resolvedVersionId, authType, timeoutMs]
+      properties:
+        resourceKey: { type: string }
+        env: { $ref: '#/components/schemas/Environment' }
+        resolvedVersionId: { type: string, format: uuid }
+        endpointUrl: { type: string, nullable: true }
+        connection: { type: object, additionalProperties: true }
+        authType: { $ref: '#/components/schemas/AuthType' }
+        authRef: { type: string, nullable: true }
+        timeoutMs: { type: integer }
+        retry: { type: object, additionalProperties: true }
+        circuitBreaker: { type: object, additionalProperties: true }
+        rateLimit: { type: object, additionalProperties: true }
+        slaTier: { $ref: '#/components/schemas/SlaTier' }
+        costModel: { type: object, additionalProperties: true }
+        compliance: { type: object, additionalProperties: true }
+        healthcheck: { type: object, additionalProperties: true }
+
+    ResolveResponse:
+      type: object
+      required: [resolved]
+      properties:
+        resolved:
+          type: array
+          items: { $ref: '#/components/schemas/ResolvedResource' }
+
+    Paginated:
+      type: object
+      required: [items, total]
+      properties:
+        items: { type: array, items: {} }
+        total: { type: integer }
+
+paths:
+  /resources:
+    post:
+      tags: [Resources]
+      parameters: [ { $ref: '#/components/parameters/XRole' }, { $ref: '#/components/parameters/XTenant' } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ResourceCreate' }
+      responses:
+        '201': { description: Created, content: { application/json: { schema: { $ref: '#/components/schemas/Resource' } } } }
+    get:
+      tags: [Resources]
+      parameters:
+        - { $ref: '#/components/parameters/XRole' }
+        - { $ref: '#/components/parameters/XTenant' }
+        - name: q
+          in: query
+          schema: { type: string }
+        - name: type
+          in: query
+          schema: { $ref: '#/components/schemas/ResourceType' }
+        - name: owner
+          in: query
+          schema: { type: string }
+        - name: tag
+          in: query
+          schema: { type: string }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Paginated'
+                  - type: object
+                    properties:
+                      items:
+                        type: array
+                        items: { $ref: '#/components/schemas/Resource' }
+
+  /resources/{resourceKey}:
+    get:
+      tags: [Resources]
+      parameters:
+        - { $ref: '#/components/parameters/XRole' }
+        - name: resourceKey
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ResourceDetail' }
+    put:
+      tags: [Resources]
+      parameters:
+        - { $ref: '#/components/parameters/XRole' }
+        - name: resourceKey
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ResourceUpdate' }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/Resource' } } } }
+
+  /resources/{resourceKey}/versions:
+    post:
+      tags: [Versions]
+      parameters:
+        - { $ref: '#/components/parameters/XRole' }
+        - name: resourceKey
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ResourceVersionCreate' }
+      responses:
+        '201': { description: Created, content: { application/json: { schema: { $ref: '#/components/schemas/ResourceVersion' } } } }
+    get:
+      tags: [Versions]
+      parameters:
+        - { $ref: '#/components/parameters/XRole' }
+        - name: resourceKey
+          in: path
+          required: true
+          schema: { type: string }
+        - name: env
+          in: query
+          schema: { $ref: '#/components/schemas/Environment' }
+        - name: status
+          in: query
+          schema: { $ref: '#/components/schemas/ResourceStatus' }
+      responses:
+        '200': { description: OK }
+
+  /resources/{resourceKey}/versions/{versionId}:
+    get:
+      tags: [Versions]
+      parameters:
+        - { $ref: '#/components/parameters/XRole' }
+        - name: resourceKey
+          in: path
+          required: true
+          schema: { type: string }
+        - name: versionId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/ResourceVersion' } } } }
+    put:
+      tags: [Versions]
+      parameters:
+        - { $ref: '#/components/parameters/XRole' }
+        - name: resourceKey
+          in: path
+          required: true
+          schema: { type: string }
+        - name: versionId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ResourceVersionCreate' }
+      responses:
+        '200': { description: OK }
+
+  /resources/{resourceKey}/versions/{versionId}/validate:
+    post:
+      tags: [Versions]
+      parameters:
+        - { $ref: '#/components/parameters/XRole' }
+        - name: resourceKey
+          in: path
+          required: true
+          schema: { type: string }
+        - name: versionId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: Validation result
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: { type: boolean }
+                  errors: { type: array, items: { type: string } }
+
+  /resources/{resourceKey}/versions/{versionId}/publish:
+    post:
+      tags: [Versions]
+      parameters:
+        - { $ref: '#/components/parameters/XRole' }
+        - name: resourceKey
+          in: path
+          required: true
+          schema: { type: string }
+        - name: versionId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: Published
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: { type: boolean }
+                  activeVersionId: { type: string, format: uuid }
+
+  /resources/{resourceKey}/disable:
+    post:
+      tags: [Resources]
+      parameters:
+        - { $ref: '#/components/parameters/XRole' }
+        - name: resourceKey
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Disabled
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: { type: boolean }
+                  resourceKey: { type: string }
+                  status: { $ref: '#/components/schemas/ResourceStatus' }
+
+  /bindings:
+    post:
+      tags: [Bindings]
+      parameters: [ { $ref: '#/components/parameters/XRole' } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/BindingCreate' }
+      responses:
+        '201': { description: Created, content: { application/json: { schema: { $ref: '#/components/schemas/Binding' } } } }
+    get:
+      tags: [Bindings]
+      parameters:
+        - { $ref: '#/components/parameters/XRole' }
+        - name: capabilityKey
+          in: query
+          schema: { type: string }
+        - name: env
+          in: query
+          schema: { $ref: '#/components/schemas/Environment' }
+        - name: resourceKey
+          in: query
+          schema: { type: string }
+      responses:
+        '200': { description: OK }
+
+  /bindings/{bindingId}:
+    delete:
+      tags: [Bindings]
+      parameters:
+        - { $ref: '#/components/parameters/XRole' }
+        - name: bindingId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200': { description: Deleted }
+
+  /resolve:
+    post:
+      tags: [Resolve]
+      parameters: [ { $ref: '#/components/parameters/XRole' } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ResolveRequest' }
+      responses:
+        '200':
+          description: Resolved resources for capability
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ResolveResponse' }
+
+  /audit:
+    get:
+      tags: [Audit]
+      parameters:
+        - { $ref: '#/components/parameters/XRole' }
+        - name: from
+          in: query
+          schema: { type: string, format: date-time }
+        - name: to
+          in: query
+          schema: { type: string, format: date-time }
+        - name: resourceKey
+          in: query
+          schema: { type: string }
+        - name: eventType
+          in: query
+          schema: { type: string }
+      responses:
+        '200': { description: OK }

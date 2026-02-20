@@ -1,0 +1,155 @@
+{
+  "platform": {
+    "name": "Buddy Platform",
+    "version": "2.0",
+    "architectureStyle": "Modular Agentic Platform",
+    "database": "PostgreSQL + pgvector",
+    "deployment": "Microservices - Node/Express + Backend API",
+    "ports": {
+      "journey_designer_web": 3000,
+      "governance_insight": 3100,
+      "mcp_bff": 5000,
+      "context_server": 4000,
+      "ops_mock": 4100,
+      "capability_registry": 4200,
+      "orchestrator": 4300,
+      "journey_designer": 4400,
+      "resource_registry": 4500,
+      "postgres": 5432
+    }
+  },
+  "solutions": [
+    {
+      "name": "Solution 1 - Context Server + MCP/BFF",
+      "service_map": ["bff", "backend", "ops-mock"],
+      "responsibilities": [
+        "Customer context retrieval",
+        "Context summary, alerts and recommendations",
+        "RBAC and masking at MCP edge",
+        "Audit trail for operator actions"
+      ],
+      "key_endpoints": [
+        "POST /mcp/getCustomerContext",
+        "POST /mcp/getLifecycleStage",
+        "POST /mcp/getRiskScore",
+        "POST /mcp/recommendNextBestAction",
+        "GET /context/:id"
+      ]
+    },
+    {
+      "name": "Solution 2 - Capability Registry",
+      "service_map": ["capability-registry"],
+      "responsibilities": [
+        "Capability catalog and version lifecycle",
+        "Policy bundle governance",
+        "Manual execution and execution logs",
+        "Audit events and AI-assist jobs"
+      ],
+      "key_endpoints": [
+        "GET /capabilities",
+        "POST /capabilities",
+        "POST /capabilities/{capability_key}/versions/{version}/publish",
+        "POST /execute",
+        "GET /executions",
+        "GET /audit",
+        "POST /ai/jobs"
+      ]
+    },
+    {
+      "name": "Solution 3 - Orchestrator Engine",
+      "service_map": ["orchestrator"],
+      "responsibilities": [
+        "Intent to execution-plan resolution",
+        "Context loading from Context Server",
+        "Capability selection from Registry",
+        "Step execution, retries and state persistence"
+      ],
+      "key_endpoints": [
+        "POST /orchestrate",
+        "GET /plans",
+        "GET /plans/{plan_id}",
+        "GET /plans/{plan_id}/steps",
+        "POST /plans/{plan_id}/retry"
+      ]
+    },
+    {
+      "name": "Solution 4 - Journey Designer",
+      "service_map": ["journey-designer"],
+      "responsibilities": [
+        "Journey graph DSL authoring and persistence",
+        "Version validate and publish workflow",
+        "Resolve blueprint for orchestrator",
+        "Simulation and decision explain"
+      ],
+      "key_endpoints": [
+        "POST /api/journeys",
+        "POST /api/journeys/{journeyId}/versions",
+        "POST /api/journeys/{journeyId}/versions/{versionId}/validate",
+        "POST /api/journeys/{journeyId}/versions/{versionId}/publish",
+        "POST /api/journey/resolve",
+        "POST /api/journey/simulate"
+      ]
+    },
+    {
+      "name": "Solution 5 - Resource Registry",
+      "service_map": ["resource-registry"],
+      "responsibilities": [
+        "Resource catalog and immutable versions by environment",
+        "Capability to resource bindings",
+        "Resolution (active or pinned selectors) for runtime",
+        "Resource audit trail and governance policies"
+      ],
+      "key_endpoints": [
+        "POST /api/resources",
+        "GET /api/resources",
+        "POST /api/resources/{resourceKey}/versions/{versionId}/publish",
+        "POST /api/resources/{resourceKey}/disable",
+        "POST /api/bindings",
+        "POST /api/resolve",
+        "GET /api/audit"
+      ]
+    }
+  ],
+  "shared_database": {
+    "engine": "PostgreSQL",
+    "extensions": ["pgvector"],
+    "dataDomains": {
+      "solution_1": ["context_snapshots", "audit_trail"],
+      "solution_2": [
+        "capabilities",
+        "capability_versions",
+        "capability_active_version",
+        "capability_executions",
+        "audit_events",
+        "ai_assist_jobs",
+        "roles",
+        "permissions",
+        "role_permissions"
+      ],
+      "solution_3": ["execution_plans", "execution_plan_steps", "execution_plan_events"]
+      ,
+      "solution_4": [
+        "journeys",
+        "journey_versions",
+        "journey_stages",
+        "journey_transitions",
+        "stage_capabilities",
+        "journey_audit_events"
+      ],
+      "solution_5": [
+        "resource_registry.resources",
+        "resource_registry.resource_versions",
+        "resource_registry.resource_active_version",
+        "resource_registry.resource_dependencies",
+        "resource_registry.capability_resource_bindings",
+        "resource_registry.resource_audit_events"
+      ]
+    }
+  },
+  "security": {
+    "rbac": true,
+    "masking": true,
+    "audit": true,
+    "policyBundle": ["retry", "timeout", "role_scope", "data_masking", "rate_limit"]
+  }
+}
