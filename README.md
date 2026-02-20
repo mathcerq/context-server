@@ -1,9 +1,10 @@
 # BUDDY - Context Server for Call Center
 
-Stack inicial com 10 serviços:
+Stack inicial com 11 serviços:
 - `resource-registry`: Resource Registry (resources, versions, bindings, resolve, audit)
 - `governance-insight`: Console executivo-operacional (Next.js) para governança e observabilidade
 - `journey-designer-web`: Frontend Next.js + Tailwind para desenho e simulação de jornadas
+- `orchestrator-web`: Frontend Next.js para operação e monitoramento de execution plans
 - `journey-designer`: Definition Engine de jornadas (graph DSL, validate, publish, resolve, simulate)
 - `orchestrator`: Execution Brain (resolve intent, cria plano, executa steps, persiste estado)
 - `capability-registry`: Catálogo governado de capabilities + versões + execução + auditoria + AI jobs
@@ -32,6 +33,7 @@ make test-orchestrator
 make test-journey
 make test-web
 make test-governance
+make test-orchestrator-web
 make logs
 make down
 ```
@@ -49,6 +51,7 @@ Arquitetura consolidada da Buddy Platform v2:
 ### Health
 - Governance Insight Console: `GET http://localhost:3100`
 - Journey Designer Web: `GET http://localhost:3000`
+- Orchestrator Web: `GET http://localhost:3200`
 - Journey Designer: `GET http://localhost:4400/health`
 - Orchestrator: `GET http://localhost:4300/health`
 - Capability Registry: `GET http://localhost:4200/health`
@@ -202,6 +205,12 @@ Auth MVP:
 - usuario inicial: `admin@buddy.local` / `admin123`
 - cadastro/gestao de usuarios em `/admin/users` com perfis por aplicacao
 
+## Orchestrator Web (Frontend - MVP)
+
+- `GET /plans`
+- `GET /plans/{planId}`
+- `GET /run`
+
 ## Smoke test
 Valida health, MCP tools, masking por role e RBAC:
 
@@ -249,4 +258,10 @@ Valida render basico do Governance Console:
 
 ```bash
 make test-governance
+```
+
+Valida render basico do Orchestrator Web:
+
+```bash
+make test-orchestrator-web
 ```

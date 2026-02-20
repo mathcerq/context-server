@@ -54,6 +54,18 @@ services:
       journey-designer:
         condition: service_started
 
+  orchestrator-web:
+    build:
+      context: ./OrchestratorWeb
+    container_name: buddy-orchestrator-web
+    environment:
+      ORCH_INTERNAL_BASE_URL: http://orchestrator:4300
+    ports:
+      - "3200:3200"
+    depends_on:
+      orchestrator:
+        condition: service_started
+
   journey-designer:
     build:
       context: ./JourneyDesigner
