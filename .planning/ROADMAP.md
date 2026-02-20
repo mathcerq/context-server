@@ -12,7 +12,7 @@ This milestone takes the Buddy Platform (11 microservices already running in Doc
 
 Decimal phases appear between their surrounding integers in numeric order.
 
-- [ ] **Phase 1: SSH Foundation** - Establish secure, authenticated SSH connectivity from GitHub Actions to the VPS
+- [x] **Phase 1: SSH Foundation** - Establish secure, authenticated SSH connectivity from GitHub Actions to the VPS
 - [ ] **Phase 2: VPS Environment** - Harden the server environment before the first automated deploy runs
 - [ ] **Phase 3: CI/CD Pipeline** - Wire up GitHub Actions to deploy automatically on push to main
 - [ ] **Phase 4: Production Hardening** - Convert Next.js frontends to production builds with correct env vars
@@ -30,8 +30,8 @@ Decimal phases appear between their surrounding integers in numeric order.
 **Plans**: 2 plans
 
 Plans:
-- [ ] 01-01-PLAN.md — Create SSH test workflow and setup helper script
-- [ ] 01-02-PLAN.md — Execute manual SSH setup and verify GitHub Actions connectivity
+- [x] 01-01-PLAN.md — Create SSH test workflow and setup helper script
+- [x] 01-02-PLAN.md — Execute manual SSH setup and verify GitHub Actions connectivity
 
 ### Phase 2: VPS Environment
 **Goal**: The VPS has a production-safe state — real credentials, named volumes, and restart policies — before the first automated deploy touches it
@@ -82,7 +82,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4
 
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
-| 1. SSH Foundation | 0/2 | Planning complete | - |
+| 1. SSH Foundation | 2/2 | Complete | 2026-02-20 |
 | 2. VPS Environment | 0/2 | Not started | - |
 | 3. CI/CD Pipeline | 0/2 | Not started | - |
 | 4. Production Hardening | 0/1 | Not started | - |

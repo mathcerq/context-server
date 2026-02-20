@@ -7,9 +7,9 @@
 
 ### SSH & Secrets
 
-- [ ] **SSH-01**: Deploy SSH key pair (ED25519) criado e armazenado no GitHub Secrets
-- [ ] **SSH-02**: Usuário deploy dedicado no servidor com acesso ao grupo docker
-- [ ] **SSH-03**: GitHub Actions consegue autenticar via SSH no servidor 72.61.52.70
+- [x] **SSH-01**: Deploy SSH key pair (ED25519) criado e armazenado no GitHub Secrets
+- [x] **SSH-02**: Usuário deploy dedicado no servidor com acesso ao grupo docker
+- [x] **SSH-03**: GitHub Actions consegue autenticar via SSH no servidor 72.61.52.70
 
 ### Pipeline
 
@@ -73,9 +73,9 @@
 
 | Requirement | Phase | Status |
 |-------------|-------|--------|
-| SSH-01 | Phase 1 | Pending |
-| SSH-02 | Phase 1 | Pending |
-| SSH-03 | Phase 1 | Pending |
+| SSH-01 | Phase 1 | Complete |
+| SSH-02 | Phase 1 | Complete |
+| SSH-03 | Phase 1 | Complete |
 | PIPE-01 | Phase 3 | Pending |
 | PIPE-02 | Phase 3 | Pending |
 | PIPE-03 | Phase 3 | Pending |
