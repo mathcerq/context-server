@@ -27,11 +27,11 @@ Decimal phases appear between their surrounding integers in numeric order.
   1. An ED25519 SSH key pair exists; the private key is stored as `VPS_SSH_KEY` in GitHub Secrets alongside `VPS_HOST` and `VPS_USER`
   2. A dedicated deploy user exists on the server with membership in the `docker` group and the public key in `authorized_keys`
   3. Running `ssh deploy@72.61.52.70 "echo ok"` from a GitHub Actions step exits 0 without password prompts
-**Plans**: TBD
+**Plans**: 2 plans
 
 Plans:
-- [ ] 01-01: Generate ED25519 key pair and configure GitHub Secrets
-- [ ] 01-02: Create deploy user on server and configure authorized_keys
+- [ ] 01-01-PLAN.md — Create SSH test workflow and setup helper script
+- [ ] 01-02-PLAN.md — Execute manual SSH setup and verify GitHub Actions connectivity
 
 ### Phase 2: VPS Environment
 **Goal**: The VPS has a production-safe state — real credentials, named volumes, and restart policies — before the first automated deploy touches it
@@ -82,7 +82,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4
 
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
-| 1. SSH Foundation | 0/2 | Not started | - |
+| 1. SSH Foundation | 0/2 | Planning complete | - |
 | 2. VPS Environment | 0/2 | Not started | - |
 | 3. CI/CD Pipeline | 0/2 | Not started | - |
 | 4. Production Hardening | 0/1 | Not started | - |
