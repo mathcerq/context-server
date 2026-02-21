@@ -452,11 +452,11 @@ function GenerateCapabilityTab({ tools, llmResources }: { tools: ToolRow[]; llmR
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'x-role': 'admin', 'x-actor-id': 'tool-generator' },
         body: JSON.stringify({
-          capabilityKey: capability.capabilityKey,
-          displayName: capability.displayName,
+          capability_key: capability.capabilityKey,
+          display_name: capability.displayName,
           description: capability.description,
           domain: capability.domain,
-          ownerTeam: 'platform',
+          owner_team: 'platform',
           tags: ['ai-generated'],
         }),
       });
@@ -471,15 +471,15 @@ function GenerateCapabilityTab({ tools, llmResources }: { tools: ToolRow[]; llmR
         headers: { 'Content-Type': 'application/json', 'x-role': 'admin', 'x-actor-id': 'tool-generator' },
         body: JSON.stringify({
           version: '1.0.0',
-          changeLog: 'AI-generated capability',
-          inputSchema: capability.inputSchema,
-          outputSchema: capability.outputSchema,
-          executionType: 'HTTP',
-          executionConfig: {
+          change_log: 'AI-generated capability',
+          input_schema_json: capability.inputSchema,
+          output_schema_json: capability.outputSchema,
+          execution_type: 'HTTP',
+          execution_config_json: {
             tools: capability.tools,
             executionSteps: capability.executionSteps,
           },
-          aiMetadata: {
+          ai_metadata_json: {
             generatedBy: selectedLLM,
             businessContext,
             toolIds: selectedToolIds,
