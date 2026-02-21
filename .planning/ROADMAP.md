@@ -57,11 +57,11 @@ Plans:
   2. The workflow SSHes into the VPS and sequentially executes `git pull`, `docker compose build`, and `docker compose up -d --remove-orphans`
   3. Re-running the workflow (idempotent deploy) leaves all services running correctly without data loss or port conflicts
   4. If a second push arrives while a deploy is in progress, the older workflow run is cancelled and the newer one proceeds
-**Plans**: TBD
+**Plans**: 2 plans
 
 Plans:
-- [ ] 03-01: Author `.github/workflows/deploy.yml` with SSH deploy and concurrency control
-- [ ] 03-02: Write and validate `scripts/deploy.sh` with build throttling and disk cleanup
+- [ ] 03-01-PLAN.md — Create deploy workflow and deploy script (deploy.yml + deploy.sh)
+- [ ] 03-02-PLAN.md — Verify VPS git PAT and validate end-to-end pipeline
 
 ### Phase 4: Production Hardening
 **Goal**: All four Next.js frontends run production builds and call the correct server URLs from the user's browser
