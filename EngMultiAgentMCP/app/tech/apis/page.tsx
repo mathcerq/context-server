@@ -1,0 +1,271 @@
+'use client';
+
+import { useEffect, useState } from 'react';
+import { PageHeader } from '@/components/page-header';
+
+interface Endpoint {
+  method: 'GET' | 'POST' | 'PUT' | 'DELETE' | 'PATCH';
+  path: string;
+  description: string;
+}
+
+interface ServiceDef {
+  name: string;
+  proxyKey: string;
+  port: number;
+  healthPath: string;
+  description: string;
+  endpoints: Endpoint[];
+}
+
+const METHOD_COLORS: Record<string, string> = {
+  GET: 'bg-emerald-500/20 text-emerald-300',
+  POST: 'bg-cyan-500/20 text-cyan-300',
+  PUT: 'bg-amber-500/20 text-amber-300',
+  PATCH: 'bg-violet-500/20 text-violet-300',
+  DELETE: 'bg-rose-500/20 text-rose-300',
+};
+
+const SERVICES: ServiceDef[] = [
+  {
+    name: 'BFF (Buddy Agent BFF)',
+    proxyKey: 'bff',
+    port: 5000,
+    healthPath: '/health',
+    description: 'Backend-for-Frontend that exposes MCP tools and proxies requests from the agent portal.',
+    endpoints: [
+      { method: 'GET', path: '/health', description: 'Health check' },
+      { method: 'POST', path: '/mcp/getCustomerContext', description: 'Get complete customer context snapshot' },
+      { method: 'POST', path: '/mcp/getLifecycleStage', description: 'Get customer lifecycle stage' },
+      { method: 'POST', path: '/mcp/getRiskScore', description: 'Get churn risk score' },
+      { method: 'POST', path: '/mcp/recommendNextBestAction', description: 'Get recommended next-best actions' },
+    ],
+  },
+  {
+    name: 'Context Server',
+    proxyKey: 'context',
+    port: 4600,
+    healthPath: '/health',
+    description: 'Manages customer context snapshots, lifecycle stages, risk scores and product profiles.',
+    endpoints: [
+      { method: 'GET', path: '/health', description: 'Health check' },
+      { method: 'GET', path: '/context/:cpf', description: 'Retrieve full customer context' },
+      { method: 'GET', path: '/context/:cpf/lifecycle', description: 'Get lifecycle stage for a customer' },
+      { method: 'GET', path: '/context/:cpf/risk', description: 'Get risk score for a customer' },
+      { method: 'POST', path: '/context/:cpf/refresh', description: 'Force context refresh from source systems' },
+    ],
+  },
+  {
+    name: 'Capability Registry',
+    proxyKey: 'registry',
+    port: 4200,
+    healthPath: '/health',
+    description: 'Registry of all platform capabilities with versioning, schema validation and execution tracking.',
+    endpoints: [
+      { method: 'GET', path: '/health', description: 'Health check' },
+      { method: 'GET', path: '/capabilities', description: 'List all capabilities' },
+      { method: 'GET', path: '/capabilities/:key', description: 'Get capability by key' },
+      { method: 'POST', path: '/capabilities', description: 'Register a new capability' },
+      { method: 'GET', path: '/capabilities/:key/executions', description: 'List executions for a capability' },
+      { method: 'GET', path: '/audit', description: 'Get audit log' },
+    ],
+  },
+  {
+    name: 'Orchestrator',
+    proxyKey: 'orchestrator',
+    port: 4300,
+    healthPath: '/health',
+    description: 'Resolves intents into execution plans and runs capabilities sequentially or in parallel.',
+    endpoints: [
+      { method: 'GET', path: '/health', description: 'Health check' },
+      { method: 'POST', path: '/orchestrate', description: 'Submit an intent and create an execution plan' },
+      { method: 'GET', path: '/plans', description: 'List all orchestration plans' },
+      { method: 'GET', path: '/plans/:planId', description: 'Get plan details' },
+      { method: 'GET', path: '/plans/:planId/steps', description: 'Get steps for a plan' },
+      { method: 'POST', path: '/plans/:planId/retry', description: 'Retry a failed plan' },
+    ],
+  },
+  {
+    name: 'Journey Designer',
+    proxyKey: 'journey',
+    port: 4400,
+    healthPath: '/health',
+    description: 'Manages customer journey definitions, versions, and simulation runs.',
+    endpoints: [
+      { method: 'GET', path: '/health', description: 'Health check' },
+      { method: 'GET', path: '/api/journeys', description: 'List all journeys' },
+      { method: 'GET', path: '/api/journeys/:id', description: 'Get journey by ID' },
+      { method: 'POST', path: '/api/journeys', description: 'Create a new journey' },
+      { method: 'GET', path: '/api/journeys/:id/versions', description: 'Get journey versions' },
+      { method: 'POST', path: '/api/journeys/:id/simulate', description: 'Simulate a journey run' },
+      { method: 'GET', path: '/api/products', description: 'List all products' },
+      { method: 'POST', path: '/api/products', description: 'Create a product' },
+    ],
+  },
+  {
+    name: 'Resource Registry',
+    proxyKey: 'resource',
+    port: 4500,
+    healthPath: '/health',
+    description: 'Tracks platform resources, configurations and service metadata.',
+    endpoints: [
+      { method: 'GET', path: '/health', description: 'Health check' },
+      { method: 'GET', path: '/resources', description: 'List all resources' },
+      { method: 'GET', path: '/resources/:id', description: 'Get resource by ID' },
+      { method: 'POST', path: '/resources', description: 'Register a new resource' },
+      { method: 'PUT', path: '/resources/:id', description: 'Update an existing resource' },
+      { method: 'DELETE', path: '/resources/:id', description: 'Delete a resource' },
+    ],
+  },
+];
+
+type HealthMap = Record<string, 'up' | 'down' | 'loading'>;
+
+export default function APICatalogPage() {
+  const [health, setHealth] = useState<HealthMap>(() =>
+    Object.fromEntries(SERVICES.map((s) => [s.proxyKey, 'loading'])),
+  );
+  const [expanded, setExpanded] = useState<string | null>(null);
+
+  useEffect(() => {
+    const checkAll = async () => {
+      const updates: HealthMap = {};
+      await Promise.allSettled(
+        SERVICES.map(async (svc) => {
+          try {
+            const res = await fetch(`/api/proxy/${svc.proxyKey}${svc.healthPath}`, {
+              signal: AbortSignal.timeout(5000),
+            });
+            updates[svc.proxyKey] = res.ok ? 'up' : 'down';
+          } catch {
+            updates[svc.proxyKey] = 'down';
+          }
+        }),
+      );
+      setHealth((prev) => ({ ...prev, ...updates }));
+    };
+
+    checkAll();
+    const interval = setInterval(checkAll, 30_000);
+    return () => clearInterval(interval);
+  }, []);
+
+  const toggleExpanded = (key: string) => {
+    setExpanded((prev) => (prev === key ? null : key));
+  };
+
+  const totalUp = Object.values(health).filter((v) => v === 'up').length;
+  const totalDown = Object.values(health).filter((v) => v === 'down').length;
+
+  return (
+    <div className="space-y-6">
+      <PageHeader
+        title="API Catalog"
+        description="All platform APIs, their endpoints, and live health status."
+      />
+
+      {/* Summary */}
+      <div className="flex items-center gap-4 flex-wrap">
+        <div className="flex items-center gap-2 px-3 py-1.5 rounded-md bg-surface-raised border border-border text-sm">
+          <span className="w-2 h-2 rounded-full bg-emerald-400" />
+          <span className="text-slate-300">{totalUp} online</span>
+        </div>
+        <div className="flex items-center gap-2 px-3 py-1.5 rounded-md bg-surface-raised border border-border text-sm">
+          <span className="w-2 h-2 rounded-full bg-rose-400" />
+          <span className="text-slate-300">{totalDown} offline</span>
+        </div>
+        <div className="flex items-center gap-2 px-3 py-1.5 rounded-md bg-surface-raised border border-border text-sm">
+          <span className="w-2 h-2 rounded-full bg-slate-500 animate-pulse" />
+          <span className="text-muted">{Object.values(health).filter((v) => v === 'loading').length} checking</span>
+        </div>
+      </div>
+
+      {/* Service Cards */}
+      <div className="space-y-3">
+        {SERVICES.map((svc) => {
+          const status = health[svc.proxyKey] ?? 'loading';
+          const isExpanded = expanded === svc.proxyKey;
+
+          return (
+            <div key={svc.proxyKey} className="card overflow-hidden p-0">
+              {/* Header */}
+              <button
+                onClick={() => toggleExpanded(svc.proxyKey)}
+                className="w-full text-left px-5 py-4 flex items-start justify-between gap-4 hover:bg-surface-raised/40 transition-colors"
+              >
+                <div className="flex-1 min-w-0">
+                  <div className="flex items-center gap-3 flex-wrap">
+                    <h3 className="text-slate-100 font-semibold text-sm">{svc.name}</h3>
+                    <span className="text-muted text-xs font-mono">:{svc.port}</span>
+                    <span className="text-muted text-xs font-mono bg-surface-raised px-2 py-0.5 rounded border border-border">
+                      /api/proxy/{svc.proxyKey}
+                    </span>
+                  </div>
+                  <p className="text-muted text-xs mt-1">{svc.description}</p>
+                </div>
+                <div className="flex items-center gap-3 flex-shrink-0">
+                  {/* Health dot */}
+                  <span className="flex items-center gap-1.5 text-xs">
+                    {status === 'loading' && (
+                      <>
+                        <span className="w-2 h-2 rounded-full bg-slate-500 animate-pulse" />
+                        <span className="text-muted">Checking</span>
+                      </>
+                    )}
+                    {status === 'up' && (
+                      <>
+                        <span className="w-2 h-2 rounded-full bg-emerald-400" />
+                        <span className="text-emerald-300">Online</span>
+                      </>
+                    )}
+                    {status === 'down' && (
+                      <>
+                        <span className="w-2 h-2 rounded-full bg-rose-400" />
+                        <span className="text-rose-300">Offline</span>
+                      </>
+                    )}
+                  </span>
+                  <span className={`text-muted text-xs transition-transform ${isExpanded ? 'rotate-90' : ''}`}>
+                    ›
+                  </span>
+                </div>
+              </button>
+
+              {/* Endpoints */}
+              {isExpanded && (
+                <div className="border-t border-border px-5 py-4">
+                  <div className="flex items-center justify-between mb-3">
+                    <h4 className="text-slate-300 text-xs font-semibold uppercase tracking-wide">
+                      Endpoints
+                    </h4>
+                    <span className="text-muted text-xs">{svc.endpoints.length} endpoints</span>
+                  </div>
+                  <div className="space-y-2">
+                    {svc.endpoints.map((ep, i) => (
+                      <div
+                        key={i}
+                        className="flex items-start gap-3 py-2 px-3 rounded bg-surface-raised border border-border text-sm"
+                      >
+                        <span className={`flex-shrink-0 px-1.5 py-0.5 rounded text-xs font-bold font-mono min-w-[48px] text-center ${METHOD_COLORS[ep.method] ?? 'bg-slate-500/20 text-slate-300'}`}>
+                          {ep.method}
+                        </span>
+                        <span className="text-slate-200 font-mono text-xs flex-1 min-w-0 break-all">{ep.path}</span>
+                        <span className="text-muted text-xs flex-shrink-0 hidden sm:block">{ep.description}</span>
+                      </div>
+                    ))}
+                  </div>
+                  <div className="mt-3 flex items-center gap-2 text-xs text-muted">
+                    <span>Health endpoint:</span>
+                    <code className="font-mono bg-surface-raised px-1.5 py-0.5 rounded border border-border text-slate-300">
+                      GET /api/proxy/{svc.proxyKey}{svc.healthPath}
+                    </code>
+                  </div>
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}

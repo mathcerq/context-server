@@ -17,10 +17,10 @@ services:
       db:
         condition: service_healthy
 
-  governance-insight:
+  eng-multi-agent-mcp:
     build:
-      context: ./GovernanceInsight
-    container_name: buddy-governance-insight
+      context: ./EngMultiAgentMCP
+    container_name: buddy-eng-multi-agent-mcp
     restart: unless-stopped
     environment:
       ORCH_INTERNAL_BASE_URL: http://orchestrator:4300
@@ -29,12 +29,6 @@ services:
       RESOURCE_INTERNAL_BASE_URL: http://resource-registry:4500
       CONTEXT_INTERNAL_BASE_URL: http://backend:4000
       BFF_INTERNAL_BASE_URL: http://bff:5000
-      NEXT_PUBLIC_API_BASE: ${NEXT_PUBLIC_API_BASE:-http://localhost:4500}
-      NEXT_PUBLIC_MCP_BFF: ${NEXT_PUBLIC_MCP_BFF:-http://localhost:5000}
-      NEXT_PUBLIC_ORCH: ${NEXT_PUBLIC_ORCH:-http://localhost:4300}
-      NEXT_PUBLIC_REGISTRY: ${NEXT_PUBLIC_REGISTRY:-http://localhost:4200}
-      NEXT_PUBLIC_JOURNEY: ${NEXT_PUBLIC_JOURNEY:-http://localhost:4400}
-      NEXT_PUBLIC_CONTEXT: ${NEXT_PUBLIC_CONTEXT:-http://localhost:4000}
     ports:
       - "3100:3100"
     depends_on:
@@ -47,46 +41,6 @@ services:
       journey-designer:
         condition: service_started
       resource-registry:
-        condition: service_started
-
-  journey-designer-web:
-    build:
-      context: ./JourneyDesignerWeb
-    container_name: buddy-journey-designer-web
-    restart: unless-stopped
-    environment:
-      NEXT_PUBLIC_JOURNEY_API: ${NEXT_PUBLIC_JOURNEY_API:-http://localhost:4400/api}
-      JOURNEY_API_INTERNAL: http://journey-designer:4400/api
-    ports:
-      - "3400:3000"
-    depends_on:
-      journey-designer:
-        condition: service_started
-
-  buddy-agent-web:
-    build:
-      context: ./BuddyAgentWeb
-    container_name: buddy-agent-web
-    restart: unless-stopped
-    environment:
-      BFF_INTERNAL_BASE_URL: http://bff:5000
-    ports:
-      - "3300:3300"
-    depends_on:
-      bff:
-        condition: service_started
-
-  orchestrator-web:
-    build:
-      context: ./OrchestratorWeb
-    container_name: buddy-orchestrator-web
-    restart: unless-stopped
-    environment:
-      ORCH_INTERNAL_BASE_URL: http://orchestrator:4300
-    ports:
-      - "3200:3200"
-    depends_on:
-      orchestrator:
         condition: service_started
 
   journey-designer:
