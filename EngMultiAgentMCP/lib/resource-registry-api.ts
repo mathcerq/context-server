@@ -40,7 +40,8 @@ async function request(path: string, options: RequestOptions = {}) {
 
   const payload = await parseJson(response);
   if (!response.ok) {
-    throw new Error(payload.message || `Request failed: ${path}`);
+    const detail = payload.error ? `${payload.message}: ${payload.error}` : (payload.message || `Request failed: ${path}`);
+    throw new Error(detail);
   }
 
   return payload;

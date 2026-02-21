@@ -85,8 +85,8 @@ const LLM_MODELS: Record<string, string[]> = {
 };
 
 const ENVIRONMENTS = ['LOCAL', 'DEV', 'QA', 'STG', 'PRD'];
-const AUTH_TYPES = ['NONE', 'BEARER', 'API_KEY', 'BASIC', 'OAUTH2', 'CUSTOM'];
-const AUTH_LABELS: Record<string, string> = { NONE: 'Nenhum', BEARER: 'Bearer Token', API_KEY: 'API Key', BASIC: 'Basic Auth', OAUTH2: 'OAuth 2.0', CUSTOM: 'Custom' };
+const AUTH_TYPES = ['NONE', 'API_KEY', 'BASIC', 'OAUTH2_CLIENT_CREDENTIALS', 'JWT', 'MTLS', 'CUSTOM'];
+const AUTH_LABELS: Record<string, string> = { NONE: 'Nenhum', API_KEY: 'API Key', BASIC: 'Basic Auth', OAUTH2_CLIENT_CREDENTIALS: 'OAuth 2.0 (Client Credentials)', JWT: 'JWT / Bearer Token', MTLS: 'mTLS', CUSTOM: 'Custom' };
 const HTTP_METHODS = ['GET', 'POST', 'PUT', 'DELETE', 'PATCH'];
 
 const INPUT = 'w-full rounded-lg border border-slate-600/40 bg-surface-hover px-3 py-2.5 text-sm text-slate-100 placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-accent/60 focus:border-accent/40 transition-colors';
@@ -280,7 +280,7 @@ function ResourceDrawer({
     try {
       if (!endpointUrl) throw new Error('Endpoint/URL não definido');
       const headers: Record<string, string> = {};
-      if (authType === 'BEARER' && authRef) headers['Authorization'] = `Bearer ${authRef}`;
+      if (authType === 'JWT' && authRef) headers['Authorization'] = `Bearer ${authRef}`;
       if (authType === 'API_KEY' && authRef) headers['x-api-key'] = authRef;
       const res = await fetch(endpointUrl, { method: httpMethod === 'POST' ? 'POST' : 'GET', headers, signal: AbortSignal.timeout(10000) });
       setTestResult({ ok: res.ok, msg: `Status: ${res.status} ${res.statusText}` });
@@ -418,11 +418,11 @@ function ResourceDrawer({
               {authType !== 'NONE' && (
                 <div className="rounded-lg border border-slate-600/30 bg-surface p-4 space-y-2">
                   <label className={LABEL}>
-                    {authType === 'BEARER' ? 'Bearer Token' : authType === 'API_KEY' ? 'API Key' : authType === 'BASIC' ? 'Credentials' : 'Auth Reference'}
+                    {authType === 'JWT' ? 'Bearer Token' : authType === 'API_KEY' ? 'API Key' : authType === 'BASIC' ? 'Credentials' : 'Auth Reference'}
                   </label>
                   <input type="password" value={authRef} onChange={(e) => setAuthRef(e.target.value)} placeholder="••••••••••••••••••••••••" className={INPUT} />
                   <p className={HINT}>
-                    {authType === 'BEARER' && 'Header: Authorization: Bearer [token]'}
+                    {authType === 'JWT' && 'Header: Authorization: Bearer [token]'}
                     {authType === 'API_KEY' && 'Header: x-api-key'}
                     {authType === 'BASIC' && 'Formato: user:password'}
                   </p>

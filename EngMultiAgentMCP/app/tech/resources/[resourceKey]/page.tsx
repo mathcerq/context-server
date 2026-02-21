@@ -71,8 +71,8 @@ const ENVIRONMENTS = ['LOCAL', 'DEV', 'QA', 'STG', 'PRD'];
 const ENV_LABELS: Record<string, string> = { LOCAL: 'Local', DEV: 'Development', QA: 'Quality Assurance', STG: 'Staging', PRD: 'Production' };
 const SENSITIVITY = ['Baixa', 'Média', 'Alta'];
 const VISIBILITY = ['Público', 'Apenas Project', 'Restrito'];
-const AUTH_TYPES = ['NONE', 'BEARER', 'API_KEY', 'BASIC', 'OAUTH2', 'CUSTOM'];
-const AUTH_LABELS: Record<string, string> = { NONE: 'Nenhum', BEARER: 'Bearer Token', API_KEY: 'API Key', BASIC: 'Basic Auth', OAUTH2: 'OAuth 2.0', CUSTOM: 'Custom' };
+const AUTH_TYPES = ['NONE', 'API_KEY', 'BASIC', 'OAUTH2_CLIENT_CREDENTIALS', 'JWT', 'MTLS', 'CUSTOM'];
+const AUTH_LABELS: Record<string, string> = { NONE: 'Nenhum', API_KEY: 'API Key', BASIC: 'Basic Auth', OAUTH2_CLIENT_CREDENTIALS: 'OAuth 2.0 (Client Credentials)', JWT: 'JWT / Bearer Token', MTLS: 'mTLS', CUSTOM: 'Custom' };
 const HTTP_METHODS = ['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'HEAD'];
 
 const INPUT_CLS = 'w-full rounded-lg border border-slate-600/40 bg-surface-hover px-3 py-2.5 text-sm text-slate-100 placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-accent/60 focus:border-accent/40 transition-colors';
@@ -274,7 +274,7 @@ export default function ResourceDetailPage({ params }: { params: { resourceKey: 
       const url = endpointUrl;
       if (!url) throw new Error('Endpoint/URL não definido');
       const headers: Record<string, string> = {};
-      if (authType === 'BEARER' && authRef) headers['Authorization'] = `Bearer ${authRef}`;
+      if (authType === 'JWT' && authRef) headers['Authorization'] = `Bearer ${authRef}`;
       if (authType === 'API_KEY' && authRef) headers['x-api-key'] = authRef;
       const res = await fetch(url, { method: httpMethod === 'POST' ? 'POST' : 'GET', headers, signal: AbortSignal.timeout(10000) });
       setTestResult({ ok: res.ok, message: `Status: ${res.status} ${res.statusText}` });
@@ -427,7 +427,7 @@ export default function ResourceDetailPage({ params }: { params: { resourceKey: 
         {authType !== 'NONE' && (
           <div className="rounded-lg border border-slate-600/30 bg-surface-raised p-4 space-y-2">
             <label className={LABEL_CLS}>
-              {authType === 'BEARER' ? 'Bearer Token' : authType === 'API_KEY' ? 'API Key' : authType === 'BASIC' ? 'Credentials' : 'Auth Reference'}
+              {authType === 'JWT' ? 'Bearer Token' : authType === 'API_KEY' ? 'API Key' : authType === 'BASIC' ? 'Credentials' : 'Auth Reference'}
             </label>
             <input
               type="password"
@@ -437,7 +437,7 @@ export default function ResourceDetailPage({ params }: { params: { resourceKey: 
               className={INPUT_CLS}
             />
             <p className={SUBLABEL_CLS}>
-              {authType === 'BEARER' && 'Token será enviado no header: Authorization: Bearer [token]'}
+              {authType === 'JWT' && 'Token será enviado no header: Authorization: Bearer [token]'}
               {authType === 'API_KEY' && 'Key será enviada no header: x-api-key'}
               {authType === 'BASIC' && 'Credenciais no formato user:password'}
             </p>
