@@ -95,6 +95,13 @@ function AudioRecorder({
     setElapsed(0);
 
     try {
+      if (!navigator.mediaDevices?.getUserMedia) {
+        throw new Error(
+          window.isSecureContext === false
+            ? 'Microfone requer HTTPS. Acesse via https:// ou localhost.'
+            : 'Navegador não suporta captura de áudio.'
+        );
+      }
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       streamRef.current = stream;
 
