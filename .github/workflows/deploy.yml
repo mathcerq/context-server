@@ -25,4 +25,6 @@ jobs:
           command_timeout: 30m
           script: |
             set -e
-            bash /opt/context-server/scripts/deploy.sh
+            cd /opt/context-server
+            git pull
+            bash scripts/deploy.sh
