@@ -63,7 +63,7 @@ export default function ProductsPage() {
       const res = await fetch('/api/proxy/journey/api/products');
       if (!res.ok) throw new Error(`Failed to fetch products: ${res.status}`);
       const data = await res.json();
-      setProducts(Array.isArray(data) ? data : data.products ?? []);
+      setProducts(Array.isArray(data) ? data : data.items ?? data.products ?? []);
     } catch (err) {
       setError((err as Error).message);
       setProducts([]);
