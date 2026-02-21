@@ -434,14 +434,14 @@ app.get('/api/crm/customers/:customerId/products', async (req, res) => {
 app.post('/api/crm/customers/:customerId/products', async (req, res) => {
   const err = ensureDb(res); if (err) return err;
   try {
-    const { productName, status = 'ACTIVE', contractDate, monthlyValue, journeyStage = 'ONBOARDING', lifecycleStage = 'NEW' } = req.body;
+    const { productName, status = 'ACTIVE', contractNumber, contractDate, monthlyValue, journeyStage = 'ONBOARDING', lifecycleStage = 'NEW' } = req.body;
     if (!productName || !contractDate || monthlyValue == null) {
       return res.status(400).json({ message: 'productName, contractDate and monthlyValue are required' });
     }
     const result = await pool.query(
-      `INSERT INTO product_instances (customer_id, product_name, status, contract_date, monthly_value, journey_stage, lifecycle_stage)
-       VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING *`,
-      [req.params.customerId, productName, status, contractDate, monthlyValue, journeyStage, lifecycleStage]
+      `INSERT INTO product_instances (customer_id, product_name, status, contract_number, contract_date, monthly_value, journey_stage, lifecycle_stage)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *`,
+      [req.params.customerId, productName, status, contractNumber || null, contractDate, monthlyValue, journeyStage, lifecycleStage]
     );
     return res.status(201).json(result.rows[0]);
   } catch (error) {
@@ -460,11 +460,11 @@ app.put('/api/crm/customers/:customerId/products/:productId', async (req, res) =
     const c = current.rows[0];
     const b = req.body;
     const result = await pool.query(
-      `UPDATE product_instances SET product_name=$2, status=$3, contract_date=$4, monthly_value=$5, journey_stage=$6, lifecycle_stage=$7
+      `UPDATE product_instances SET product_name=$2, status=$3, contract_number=$4, contract_date=$5, monthly_value=$6, journey_stage=$7, lifecycle_stage=$8
        WHERE product_id=$1 RETURNING *`,
       [req.params.productId,
-       b.productName ?? c.product_name, b.status ?? c.status, b.contractDate ?? c.contract_date,
-       b.monthlyValue ?? c.monthly_value, b.journeyStage ?? c.journey_stage, b.lifecycleStage ?? c.lifecycle_stage]
+       b.productName ?? c.product_name, b.status ?? c.status, b.contractNumber !== undefined ? b.contractNumber : c.contract_number,
+       b.contractDate ?? c.contract_date, b.monthlyValue ?? c.monthly_value, b.journeyStage ?? c.journey_stage, b.lifecycleStage ?? c.lifecycle_stage]
     );
     return res.json(result.rows[0]);
   } catch (error) {
@@ -770,16 +770,16 @@ app.get('/api/billing/invoices/:invoiceId', async (req, res) => {
 app.post('/api/billing/customers/:customerId/invoices', async (req, res) => {
   const err = ensureDb(res); if (err) return err;
   try {
-    const { referenceYear, referenceMonth, issueDate, dueDate, graceLimitDate, status = 'PENDENTE', items = [] } = req.body;
+    const { contractNumber, referenceYear, referenceMonth, issueDate, dueDate, graceLimitDate, status = 'PENDENTE', items = [] } = req.body;
     if (!referenceYear || !referenceMonth || !issueDate || !dueDate || !graceLimitDate) {
       return res.status(400).json({ message: 'referenceYear, referenceMonth, issueDate, dueDate, graceLimitDate are required' });
     }
     const totalAmount = items.reduce((sum, it) => sum + Number(it.amount || 0), 0);
 
     const invResult = await pool.query(
-      `INSERT INTO invoices (customer_id, reference_year, reference_month, issue_date, due_date, grace_limit_date, total_amount, status)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *`,
-      [req.params.customerId, referenceYear, referenceMonth, issueDate, dueDate, graceLimitDate, totalAmount, status]
+      `INSERT INTO invoices (customer_id, contract_number, reference_year, reference_month, issue_date, due_date, grace_limit_date, total_amount, status)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *`,
+      [req.params.customerId, contractNumber || null, referenceYear, referenceMonth, issueDate, dueDate, graceLimitDate, totalAmount, status]
     );
     const invoice = invResult.rows[0];
 
@@ -888,6 +888,182 @@ app.get('/api/billing/customers/:customerId/summary', async (req, res) => {
     });
   } catch (error) {
     return res.status(500).json({ message: 'Unable to get billing summary', error: error.message });
+  }
+});
+
+// ─── Credit Recovery (Recuperação de Crédito) ──────────────────────────────────
+
+// List recovery entries for a customer
+app.get('/api/recovery/customers/:customerId', async (req, res) => {
+  const err = ensureDb(res); if (err) return err;
+  try {
+    const { status } = req.query;
+    const values = [req.params.customerId];
+    let where = 'cr.customer_id = $1';
+    if (status) { values.push(status); where += ` AND cr.status = $${values.length}`; }
+
+    const result = await pool.query(
+      `SELECT cr.*,
+        (SELECT json_agg(json_build_object('id', p.id, 'product_name', p.product_name, 'monthly_value', p.monthly_value))
+         FROM credit_recovery_products p WHERE p.recovery_id = cr.recovery_id) AS products,
+        (SELECT json_agg(json_build_object('installment_id', i.installment_id, 'due_date', i.due_date, 'amount', i.amount, 'status', i.status) ORDER BY i.due_date)
+         FROM credit_recovery_installments i WHERE i.recovery_id = cr.recovery_id) AS installments
+       FROM credit_recovery cr WHERE ${where}
+       ORDER BY cr.inclusion_date DESC`,
+      values
+    );
+
+    return res.json({ items: result.rows });
+  } catch (error) {
+    return res.status(500).json({ message: 'Unable to list recovery entries', error: error.message });
+  }
+});
+
+// Get single recovery entry with products and installments
+app.get('/api/recovery/:recoveryId', async (req, res) => {
+  const err = ensureDb(res); if (err) return err;
+  try {
+    const recResult = await pool.query(
+      `SELECT cr.*, c.full_name AS customer_name, c.cpf
+       FROM credit_recovery cr JOIN customers c ON c.customer_id = cr.customer_id
+       WHERE cr.recovery_id = $1`,
+      [req.params.recoveryId]
+    );
+    if (!recResult.rowCount) return res.status(404).json({ message: 'Recovery entry not found' });
+
+    const [products, installments] = await Promise.all([
+      pool.query('SELECT * FROM credit_recovery_products WHERE recovery_id = $1', [req.params.recoveryId]),
+      pool.query('SELECT * FROM credit_recovery_installments WHERE recovery_id = $1 ORDER BY due_date', [req.params.recoveryId])
+    ]);
+
+    return res.json({ ...recResult.rows[0], products: products.rows, installments: installments.rows });
+  } catch (error) {
+    return res.status(500).json({ message: 'Unable to get recovery entry', error: error.message });
+  }
+});
+
+// Create recovery entry
+app.post('/api/recovery/customers/:customerId', async (req, res) => {
+  const err = ensureDb(res); if (err) return err;
+  try {
+    const { contractNumber, inclusionDate, status = 'ATIVO', notes, products = [], installments = [] } = req.body;
+    if (!contractNumber || !inclusionDate) {
+      return res.status(400).json({ message: 'contractNumber and inclusionDate are required' });
+    }
+
+    const recResult = await pool.query(
+      `INSERT INTO credit_recovery (customer_id, contract_number, inclusion_date, status, notes)
+       VALUES ($1,$2,$3,$4,$5) RETURNING *`,
+      [req.params.customerId, contractNumber, inclusionDate, status, notes || null]
+    );
+    const recovery = recResult.rows[0];
+
+    for (const p of products) {
+      await pool.query(
+        'INSERT INTO credit_recovery_products (recovery_id, product_id, product_name, monthly_value) VALUES ($1,$2,$3,$4)',
+        [recovery.recovery_id, p.productId || null, p.productName, Number(p.monthlyValue)]
+      );
+    }
+
+    for (const inst of installments) {
+      await pool.query(
+        'INSERT INTO credit_recovery_installments (recovery_id, due_date, amount, status) VALUES ($1,$2,$3,$4)',
+        [recovery.recovery_id, inst.dueDate, Number(inst.amount), inst.status || 'VENCIDA']
+      );
+    }
+
+    return res.status(201).json(recovery);
+  } catch (error) {
+    return res.status(500).json({ message: 'Unable to create recovery entry', error: error.message });
+  }
+});
+
+// Update recovery entry status
+app.put('/api/recovery/:recoveryId', async (req, res) => {
+  const err = ensureDb(res); if (err) return err;
+  try {
+    const current = await pool.query('SELECT * FROM credit_recovery WHERE recovery_id = $1', [req.params.recoveryId]);
+    if (!current.rowCount) return res.status(404).json({ message: 'Recovery entry not found' });
+    const c = current.rows[0];
+    const b = req.body;
+    const result = await pool.query(
+      `UPDATE credit_recovery SET status=$2, notes=$3, updated_at=NOW()
+       WHERE recovery_id=$1 RETURNING *`,
+      [req.params.recoveryId, b.status ?? c.status, b.notes !== undefined ? b.notes : c.notes]
+    );
+    return res.json(result.rows[0]);
+  } catch (error) {
+    return res.status(500).json({ message: 'Unable to update recovery entry', error: error.message });
+  }
+});
+
+// Add installment to recovery
+app.post('/api/recovery/:recoveryId/installments', async (req, res) => {
+  const err = ensureDb(res); if (err) return err;
+  try {
+    const { dueDate, amount, status = 'VENCIDA' } = req.body;
+    if (!dueDate || amount == null) return res.status(400).json({ message: 'dueDate and amount are required' });
+    const result = await pool.query(
+      'INSERT INTO credit_recovery_installments (recovery_id, due_date, amount, status) VALUES ($1,$2,$3,$4) RETURNING *',
+      [req.params.recoveryId, dueDate, Number(amount), status]
+    );
+    return res.status(201).json(result.rows[0]);
+  } catch (error) {
+    return res.status(500).json({ message: 'Unable to add installment', error: error.message });
+  }
+});
+
+// Update installment status
+app.put('/api/recovery/installments/:installmentId', async (req, res) => {
+  const err = ensureDb(res); if (err) return err;
+  try {
+    const { status } = req.body;
+    if (!status) return res.status(400).json({ message: 'status is required' });
+    const result = await pool.query(
+      'UPDATE credit_recovery_installments SET status=$2 WHERE installment_id=$1 RETURNING *',
+      [req.params.installmentId, status]
+    );
+    if (!result.rowCount) return res.status(404).json({ message: 'Installment not found' });
+    return res.json(result.rows[0]);
+  } catch (error) {
+    return res.status(500).json({ message: 'Unable to update installment', error: error.message });
+  }
+});
+
+// Recovery summary for a customer
+app.get('/api/recovery/customers/:customerId/summary', async (req, res) => {
+  const err = ensureDb(res); if (err) return err;
+  try {
+    const custResult = await pool.query('SELECT customer_id, full_name, cpf FROM customers WHERE customer_id = $1', [req.params.customerId]);
+    if (!custResult.rowCount) return res.status(404).json({ message: 'Customer not found' });
+
+    const recResult = await pool.query(
+      `SELECT cr.*,
+        (SELECT json_agg(json_build_object('product_name', p.product_name, 'monthly_value', p.monthly_value))
+         FROM credit_recovery_products p WHERE p.recovery_id = cr.recovery_id) AS products,
+        (SELECT json_agg(json_build_object('due_date', i.due_date, 'amount', i.amount, 'status', i.status) ORDER BY i.due_date)
+         FROM credit_recovery_installments i WHERE i.recovery_id = cr.recovery_id) AS installments
+       FROM credit_recovery cr WHERE cr.customer_id = $1
+       ORDER BY cr.inclusion_date DESC`,
+      [req.params.customerId]
+    );
+
+    const rows = recResult.rows;
+    const allInstallments = rows.flatMap(r => r.installments || []);
+    return res.json({
+      customer: custResult.rows[0],
+      recoveries: rows,
+      stats: {
+        totalRecoveries: rows.length,
+        active: rows.filter(r => r.status === 'ATIVO').length,
+        negotiated: rows.filter(r => r.status === 'NEGOCIADO').length,
+        settled: rows.filter(r => r.status === 'QUITADO').length,
+        totalOverdue: allInstallments.filter(i => i.status === 'VENCIDA').length,
+        totalOverdueAmount: allInstallments.filter(i => i.status === 'VENCIDA').reduce((s, i) => s + Number(i.amount), 0)
+      }
+    });
+  } catch (error) {
+    return res.status(500).json({ message: 'Unable to get recovery summary', error: error.message });
   }
 });
 

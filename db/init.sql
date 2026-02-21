@@ -36,6 +36,7 @@ CREATE TABLE IF NOT EXISTS product_instances (
   customer_id UUID NOT NULL REFERENCES customers(customer_id) ON DELETE CASCADE,
   product_name TEXT NOT NULL,
   status TEXT NOT NULL CHECK (status IN ('ACTIVE','SUSPENDED','CANCELLED')),
+  contract_number VARCHAR(20),
   contract_date DATE NOT NULL,
   monthly_value NUMERIC(12,2) NOT NULL,
   journey_stage TEXT NOT NULL,
@@ -66,6 +67,7 @@ CREATE TABLE IF NOT EXISTS ticket_comments (
 CREATE TABLE IF NOT EXISTS invoices (
   invoice_id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
   customer_id UUID NOT NULL REFERENCES customers(customer_id) ON DELETE CASCADE,
+  contract_number VARCHAR(20),
   reference_year INT NOT NULL,
   reference_month INT NOT NULL CHECK (reference_month BETWEEN 1 AND 12),
   issue_date DATE NOT NULL,
@@ -95,6 +97,33 @@ CREATE TABLE IF NOT EXISTS contacts (
   status TEXT NOT NULL CHECK (status IN ('EFETIVO','NAO_EFETIVO')),
   notes TEXT,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS credit_recovery (
+  recovery_id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  customer_id UUID NOT NULL REFERENCES customers(customer_id) ON DELETE CASCADE,
+  contract_number VARCHAR(20) NOT NULL,
+  inclusion_date DATE NOT NULL,
+  status TEXT NOT NULL CHECK (status IN ('ATIVO','NEGOCIADO','QUITADO','CANCELADO')),
+  notes TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS credit_recovery_products (
+  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  recovery_id UUID NOT NULL REFERENCES credit_recovery(recovery_id) ON DELETE CASCADE,
+  product_id UUID REFERENCES product_instances(product_id) ON DELETE SET NULL,
+  product_name TEXT NOT NULL,
+  monthly_value NUMERIC(12,2) NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS credit_recovery_installments (
+  installment_id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  recovery_id UUID NOT NULL REFERENCES credit_recovery(recovery_id) ON DELETE CASCADE,
+  due_date DATE NOT NULL,
+  amount NUMERIC(12,2) NOT NULL,
+  status TEXT NOT NULL CHECK (status IN ('VENCIDA','PAGA','NEGOCIADA'))
 );
 
 CREATE TABLE IF NOT EXISTS interaction_events (
@@ -130,6 +159,9 @@ CREATE INDEX IF NOT EXISTS idx_tickets_customer ON tickets(customer_id);
 CREATE INDEX IF NOT EXISTS idx_tickets_product ON tickets(product_id);
 CREATE INDEX IF NOT EXISTS idx_ticket_comments_ticket ON ticket_comments(ticket_id);
 CREATE INDEX IF NOT EXISTS idx_contacts_customer ON contacts(customer_id, start_time DESC);
+CREATE INDEX IF NOT EXISTS idx_credit_recovery_customer ON credit_recovery(customer_id);
+CREATE INDEX IF NOT EXISTS idx_credit_recovery_products ON credit_recovery_products(recovery_id);
+CREATE INDEX IF NOT EXISTS idx_credit_recovery_installments ON credit_recovery_installments(recovery_id);
 CREATE INDEX IF NOT EXISTS idx_invoices_customer ON invoices(customer_id);
 CREATE INDEX IF NOT EXISTS idx_invoices_ref ON invoices(reference_year, reference_month);
 CREATE INDEX IF NOT EXISTS idx_invoice_items_invoice ON invoice_items(invoice_id);
@@ -277,11 +309,12 @@ BEGIN
     -- 1-3 products per customer
     num_products := 1 + (random() * 2)::int;
     FOR prod_idx IN 1..num_products LOOP
-      INSERT INTO product_instances (customer_id, product_name, status, contract_date, monthly_value, journey_stage, lifecycle_stage)
+      INSERT INTO product_instances (customer_id, product_name, status, contract_number, contract_date, monthly_value, journey_stage, lifecycle_stage)
       VALUES (
         r.customer_id,
         products[1 + ((hashtext(r.cpf) + prod_idx) % array_length(products, 1))],
         prod_statuses[1 + ((hashtext(r.cpf) + prod_idx) % 4)],
+        'CTR-' || EXTRACT(YEAR FROM CURRENT_DATE)::text || '-' || lpad((abs(hashtext(r.cpf)) + prod_idx * 1000)::int::text, 6, '0'),
         (CURRENT_DATE - ((random() * 730 + 30)::int || ' days')::interval)::date,
         prod_values[1 + ((hashtext(r.cpf) + prod_idx) % array_length(prod_values, 1))],
         journey_stages[1 + ((hashtext(r.cpf) + prod_idx) % array_length(journey_stages, 1))],
@@ -362,9 +395,10 @@ BEGIN
         inv_status := CASE WHEN random() > 0.6 THEN 'PAGA' ELSE 'PENDENTE' END;
       END IF;
 
-      INSERT INTO invoices (customer_id, reference_year, reference_month, issue_date, due_date, grace_limit_date, total_amount, status)
+      INSERT INTO invoices (customer_id, contract_number, reference_year, reference_month, issue_date, due_date, grace_limit_date, total_amount, status)
       VALUES (
         r.customer_id,
+        (SELECT contract_number FROM product_instances WHERE customer_id = r.customer_id AND status IN ('ACTIVE','SUSPENDED') LIMIT 1),
         EXTRACT(YEAR FROM ref_date)::int,
         EXTRACT(MONTH FROM ref_date)::int,
         ref_date + 1,
@@ -427,6 +461,63 @@ BEGIN
         );
       END;
     END LOOP;
+
+    -- ── Credit Recovery: for ~half the customers (those with higher risk) ──
+    IF r.customer_id IN (
+      SELECT customer_id FROM customers WHERE risk_level IN ('HIGH','MEDIUM') ORDER BY churn_score DESC LIMIT 25
+    ) THEN
+      DECLARE
+        rec_id UUID;
+        rec_contract TEXT;
+        rec_prod RECORD;
+        inst_count INT;
+      BEGIN
+        -- Use first product's contract
+        SELECT contract_number, product_id, product_name, monthly_value
+        INTO rec_prod
+        FROM product_instances
+        WHERE customer_id = r.customer_id LIMIT 1;
+
+        rec_contract := COALESCE(rec_prod.contract_number, 'CTR-REC-' || lpad((abs(hashtext(r.cpf)))::int::text, 6, '0'));
+
+        INSERT INTO credit_recovery (customer_id, contract_number, inclusion_date, status, notes)
+        VALUES (
+          r.customer_id,
+          rec_contract,
+          (CURRENT_DATE - ((random() * 120 + 30)::int || ' days')::interval)::date,
+          (ARRAY['ATIVO','ATIVO','ATIVO','NEGOCIADO','QUITADO'])[1 + (random() * 4.99)::int],
+          (ARRAY[
+            'Cliente incluído por inadimplência de 3+ parcelas.',
+            'Conta em atraso superior a 60 dias.',
+            'Negociação em andamento com cliente.',
+            'Cliente demonstrou interesse em regularização.',
+            'Encaminhado para cobrança terceirizada.'
+          ])[1 + (random() * 4.99)::int]
+        )
+        RETURNING recovery_id INTO rec_id;
+
+        -- Add products linked to the recovery
+        FOR rec_prod IN
+          SELECT product_id, product_name, monthly_value
+          FROM product_instances WHERE customer_id = r.customer_id
+        LOOP
+          INSERT INTO credit_recovery_products (recovery_id, product_id, product_name, monthly_value)
+          VALUES (rec_id, rec_prod.product_id, rec_prod.product_name, rec_prod.monthly_value);
+        END LOOP;
+
+        -- 2-5 overdue installments
+        inst_count := 2 + (random() * 3)::int;
+        FOR i IN 1..inst_count LOOP
+          INSERT INTO credit_recovery_installments (recovery_id, due_date, amount, status)
+          VALUES (
+            rec_id,
+            (CURRENT_DATE - ((i * 30 + (random() * 10)::int) || ' days')::interval)::date,
+            (SELECT COALESCE(SUM(monthly_value), 99.90) FROM product_instances WHERE customer_id = r.customer_id AND status IN ('ACTIVE','SUSPENDED')),
+            (ARRAY['VENCIDA','VENCIDA','VENCIDA','PAGA','NEGOCIADA'])[1 + (random() * 4.99)::int]
+          );
+        END LOOP;
+      END;
+    END IF;
 
   END LOOP;
 END $$;

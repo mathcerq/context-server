@@ -114,6 +114,22 @@ const SERVICES: ServiceDef[] = [
     ],
   },
   {
+    name: 'Credit Recovery',
+    proxyKey: 'context',
+    port: 4600,
+    healthPath: '/health',
+    description: 'Credit recovery management — overdue contracts, products, installments and negotiation tracking.',
+    endpoints: [
+      { method: 'GET', path: '/api/recovery/customers/:id', description: 'List recovery entries (filter by status)' },
+      { method: 'GET', path: '/api/recovery/:recoveryId', description: 'Get recovery detail with products and installments' },
+      { method: 'POST', path: '/api/recovery/customers/:id', description: 'Create recovery entry with products and installments' },
+      { method: 'PUT', path: '/api/recovery/:recoveryId', description: 'Update recovery status/notes' },
+      { method: 'POST', path: '/api/recovery/:recoveryId/installments', description: 'Add installment to recovery' },
+      { method: 'PUT', path: '/api/recovery/installments/:installmentId', description: 'Update installment status' },
+      { method: 'GET', path: '/api/recovery/customers/:id/summary', description: 'Recovery summary (totals, stats)' },
+    ],
+  },
+  {
     name: 'Capability Registry',
     proxyKey: 'registry',
     port: 4200,
