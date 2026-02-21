@@ -191,7 +191,7 @@ services:
       PORT: 4000
       OPS_BASE_URL: http://ops-mock:4100
     ports:
-      - "4000:4000"
+      - "4600:4000"
     depends_on:
       ops-mock:
         condition: service_started
