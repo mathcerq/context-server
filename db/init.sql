@@ -219,6 +219,38 @@ CREATE TABLE IF NOT EXISTS assistants (
 );
 CREATE INDEX IF NOT EXISTS idx_assistants_status ON assistants(status);
 
+-- MCP Apps (conversational journey execution layer)
+CREATE TABLE IF NOT EXISTS mcp_apps (
+  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  name VARCHAR(200) NOT NULL,
+  description TEXT,
+  domain TEXT NOT NULL,
+  product_key TEXT NOT NULL,
+  llm_resource_key TEXT NOT NULL,
+  system_prompt TEXT,
+  config_json JSONB DEFAULT '{}',
+  status TEXT NOT NULL CHECK (status IN ('DRAFT','ACTIVE','INACTIVE')) DEFAULT 'DRAFT',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_mcp_apps_status ON mcp_apps(status);
+
+-- MCP Sessions (conversational state per app)
+CREATE TABLE IF NOT EXISTS mcp_sessions (
+  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  app_id UUID NOT NULL REFERENCES mcp_apps(id) ON DELETE CASCADE,
+  customer_cpf TEXT,
+  current_journey_id UUID,
+  current_stage_key TEXT,
+  context_json JSONB DEFAULT '{}',
+  history_json JSONB DEFAULT '[]',
+  status TEXT NOT NULL CHECK (status IN ('ACTIVE','COMPLETED','ABANDONED')) DEFAULT 'ACTIVE',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_mcp_sessions_app ON mcp_sessions(app_id);
+CREATE INDEX IF NOT EXISTS idx_mcp_sessions_status ON mcp_sessions(status);
+
 -- Seed: 50 customers with realistic Brazilian data
 INSERT INTO customers (cpf, full_name, birth_date, gender, marital_status, segment, lifetime_value, churn_score, risk_level, address_cep, address_state, address_city, address_street, address_number, address_complement)
 VALUES

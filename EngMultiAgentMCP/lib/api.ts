@@ -137,3 +137,90 @@ export async function publishJourneyVersion(journeyId: string, versionId: string
 export async function fetchCapabilityCatalog() {
   return request(`${API_PROXY}/registry/capabilities?page=1&pageSize=200&status=ACTIVE`);
 }
+
+/* ─── MCP Apps ─────────────────────────────────────────────────────────────── */
+
+export async function fetchMcpApps() {
+  return request(`${API_PROXY}/context/api/mcp/apps`);
+}
+
+export async function fetchMcpApp(appId: string) {
+  return request(`${API_PROXY}/context/api/mcp/apps/${appId}`);
+}
+
+export async function createMcpApp(payload: { name: string; domain: string; product_key: string; llm_resource_key: string; description?: string; system_prompt?: string }) {
+  const res = await fetch(`${API_PROXY}/context/api/mcp/apps`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'x-role': 'admin', 'x-actor-id': 'governance-console' },
+    body: JSON.stringify(payload),
+  });
+  const body = await parseJson(res);
+  if (!res.ok) throw new Error(body.message || 'Failed to create MCP app');
+  return body;
+}
+
+export async function updateMcpApp(appId: string, payload: Record<string, unknown>) {
+  const res = await fetch(`${API_PROXY}/context/api/mcp/apps/${appId}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', 'x-role': 'admin', 'x-actor-id': 'governance-console' },
+    body: JSON.stringify(payload),
+  });
+  const body = await parseJson(res);
+  if (!res.ok) throw new Error(body.message || 'Failed to update MCP app');
+  return body;
+}
+
+export async function deleteMcpApp(appId: string) {
+  const res = await fetch(`${API_PROXY}/context/api/mcp/apps/${appId}`, {
+    method: 'DELETE',
+    headers: { 'x-role': 'admin', 'x-actor-id': 'governance-console' },
+  });
+  const body = await parseJson(res);
+  if (!res.ok) throw new Error(body.message || 'Failed to delete MCP app');
+  return body;
+}
+
+export async function fetchMcpSessions(appId: string) {
+  return request(`${API_PROXY}/context/api/mcp/apps/${appId}/sessions`);
+}
+
+export async function createMcpSession(appId: string, customerCpf?: string) {
+  const res = await fetch(`${API_PROXY}/context/api/mcp/apps/${appId}/sessions`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'x-role': 'admin', 'x-actor-id': 'governance-console' },
+    body: JSON.stringify({ customer_cpf: customerCpf }),
+  });
+  const body = await parseJson(res);
+  if (!res.ok) throw new Error(body.message || 'Failed to create session');
+  return body;
+}
+
+export async function fetchMcpSession(appId: string, sessionId: string) {
+  return request(`${API_PROXY}/context/api/mcp/apps/${appId}/sessions/${sessionId}`);
+}
+
+export async function processMcpMessage(appId: string, payload: { message: string; sessionId?: string; customerCpf?: string }) {
+  const res = await fetch(`${API_PROXY}/context/api/mcp/apps/${appId}/process`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'x-role': 'admin', 'x-actor-id': 'governance-console' },
+    body: JSON.stringify(payload),
+  });
+  const body = await parseJson(res);
+  if (!res.ok) throw new Error(body.message || 'MCP processing failed');
+  return body;
+}
+
+export async function executeMcpAction(appId: string, sessionId: string, payload: { capabilityKey: string; input?: Record<string, unknown> }) {
+  const res = await fetch(`${API_PROXY}/context/api/mcp/apps/${appId}/sessions/${sessionId}/action`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'x-role': 'admin', 'x-actor-id': 'governance-console' },
+    body: JSON.stringify(payload),
+  });
+  const body = await parseJson(res);
+  if (!res.ok) throw new Error(body.message || 'Action execution failed');
+  return body;
+}
+
+export async function fetchLlmResources() {
+  return request(`${API_PROXY}/resource/api/resources?type=LLM_PROVIDER&page=1&pageSize=50`);
+}

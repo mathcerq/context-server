@@ -1,0 +1,181 @@
+'use client';
+
+import { useState, useEffect } from 'react';
+import Link from 'next/link';
+import { useRouter } from 'next/navigation';
+import { useQuery } from '@/hooks/use-query';
+import { fetchMcpApps, createMcpApp } from '@/lib/api';
+import { PageHeader } from '@/components/page-header';
+import { StatusBadge } from '@/components/status-badge';
+
+const API_PROXY = '/api/proxy';
+
+export default function McpAppsListPage() {
+  const router = useRouter();
+  const query = useQuery({ queryKey: ['mcpApps'], queryFn: fetchMcpApps });
+  const [showCreate, setShowCreate] = useState(false);
+  const [form, setForm] = useState({ name: '', description: '', domain: '', product_key: '', llm_resource_key: '', system_prompt: '' });
+  const [creating, setCreating] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [llmResources, setLlmResources] = useState<any[]>([]);
+  const [domains, setDomains] = useState<string[]>([]);
+
+  useEffect(() => {
+    fetch(`${API_PROXY}/resource/api/resources?type=LLM_PROVIDER&page=1&pageSize=50`)
+      .then(r => r.json())
+      .then(d => setLlmResources(d.items || []))
+      .catch(() => {});
+    fetch(`${API_PROXY}/journey/api/journeys`)
+      .then(r => r.json())
+      .then(d => {
+        const items = d.items || [];
+        const uniqueDomains = [...new Set(items.map((j: any) => j.domain))] as string[];
+        setDomains(uniqueDomains);
+      })
+      .catch(() => {});
+  }, []);
+
+  const handleCreate = async () => {
+    if (!form.name || !form.domain || !form.product_key || !form.llm_resource_key) return;
+    setCreating(true);
+    setError(null);
+    try {
+      const result = await createMcpApp(form);
+      router.push(`/studio/mcp-apps/${result.id}`);
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setCreating(false);
+    }
+  };
+
+  const apps = query.data?.items || [];
+
+  if (query.isLoading) return <div className="card p-6">Loading MCP Apps...</div>;
+  if (query.isError) return <div className="rounded-2xl border border-rose-500/30 bg-rose-500/10 p-6 text-rose-300">Failed to load MCP Apps.</div>;
+
+  return (
+    <section className="space-y-5">
+      <PageHeader title="MCP Apps" description="Aplicações conversacionais integradas com Journey Engine e Capability Engine" />
+
+      <div className="flex items-center justify-between">
+        <span className="px-3 py-1.5 rounded-md bg-surface-raised border border-border text-sm text-muted">
+          {apps.length} app{apps.length !== 1 ? 's' : ''}
+        </span>
+        <button
+          onClick={() => setShowCreate(true)}
+          className="px-4 py-2 rounded-md bg-accent text-white text-sm font-semibold hover:opacity-90 transition-opacity"
+        >
+          + Create MCP App
+        </button>
+      </div>
+
+      {/* Apps Grid */}
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+        {apps.length === 0 ? (
+          <p className="col-span-full text-center text-muted text-sm py-8">Nenhum MCP App. Crie o primeiro!</p>
+        ) : (
+          apps.map((app: any) => (
+            <Link key={app.id} href={`/studio/mcp-apps/${app.id}`} className="card p-5 hover:shadow-md transition-shadow cursor-pointer group">
+              <div className="flex items-center justify-between mb-3">
+                <h3 className="font-semibold text-sm group-hover:text-accent-light transition-colors">{app.name}</h3>
+                <StatusBadge value={app.status} />
+              </div>
+              {app.description && (
+                <p className="text-xs text-muted mb-3 line-clamp-2">{app.description}</p>
+              )}
+              <div className="grid grid-cols-2 gap-2 text-xs">
+                <div>
+                  <span className="text-muted uppercase tracking-wide">Domain</span>
+                  <p className="font-medium mt-0.5">{app.domain}</p>
+                </div>
+                <div>
+                  <span className="text-muted uppercase tracking-wide">Product</span>
+                  <p className="font-medium mt-0.5">{app.product_key}</p>
+                </div>
+                <div>
+                  <span className="text-muted uppercase tracking-wide">LLM</span>
+                  <p className="font-medium mt-0.5">{app.llm_resource_key}</p>
+                </div>
+                <div>
+                  <span className="text-muted uppercase tracking-wide">Created</span>
+                  <p className="font-medium mt-0.5">{new Date(app.created_at).toLocaleDateString('pt-BR')}</p>
+                </div>
+              </div>
+            </Link>
+          ))
+        )}
+      </div>
+
+      {/* Create Modal */}
+      {showCreate && (
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50" onClick={() => setShowCreate(false)}>
+          <div className="bg-surface-raised border border-border rounded-2xl p-6 w-full max-w-lg space-y-4" onClick={(e) => e.stopPropagation()}>
+            <h2 className="text-lg font-semibold text-slate-100">Create MCP App</h2>
+
+            {error && <p className="text-rose-400 text-xs">{error}</p>}
+
+            <div className="space-y-3">
+              <div>
+                <label className="text-xs text-muted uppercase tracking-wide">Name</label>
+                <input value={form.name} onChange={(e) => setForm(f => ({ ...f, name: e.target.value }))}
+                  placeholder="Telecom MCP App"
+                  className="w-full mt-1 rounded-md px-3 py-2 bg-surface-hover text-slate-100 border border-slate-600/40 text-sm focus:outline-none focus:ring-2 focus:ring-accent/60" />
+              </div>
+              <div>
+                <label className="text-xs text-muted uppercase tracking-wide">Description</label>
+                <input value={form.description} onChange={(e) => setForm(f => ({ ...f, description: e.target.value }))}
+                  placeholder="Suporte técnico via jornada conversacional"
+                  className="w-full mt-1 rounded-md px-3 py-2 bg-surface-hover text-slate-100 border border-slate-600/40 text-sm focus:outline-none focus:ring-2 focus:ring-accent/60" />
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="text-xs text-muted uppercase tracking-wide">Domain</label>
+                  <input list="domains-list" value={form.domain} onChange={(e) => setForm(f => ({ ...f, domain: e.target.value }))}
+                    placeholder="atendimento"
+                    className="w-full mt-1 rounded-md px-3 py-2 bg-surface-hover text-slate-100 border border-slate-600/40 text-sm focus:outline-none focus:ring-2 focus:ring-accent/60" />
+                  <datalist id="domains-list">
+                    {domains.map(d => <option key={d} value={d} />)}
+                  </datalist>
+                </div>
+                <div>
+                  <label className="text-xs text-muted uppercase tracking-wide">Product Key</label>
+                  <input value={form.product_key} onChange={(e) => setForm(f => ({ ...f, product_key: e.target.value }))}
+                    placeholder="fibra-600"
+                    className="w-full mt-1 rounded-md px-3 py-2 bg-surface-hover text-slate-100 border border-slate-600/40 text-sm focus:outline-none focus:ring-2 focus:ring-accent/60" />
+                </div>
+              </div>
+              <div>
+                <label className="text-xs text-muted uppercase tracking-wide">LLM Resource</label>
+                <select value={form.llm_resource_key} onChange={(e) => setForm(f => ({ ...f, llm_resource_key: e.target.value }))}
+                  className="w-full mt-1 rounded-md px-3 py-2 bg-surface-hover text-slate-100 border border-slate-600/40 text-sm focus:outline-none focus:ring-2 focus:ring-accent/60">
+                  <option value="">Select LLM resource...</option>
+                  {llmResources.map((r: any) => (
+                    <option key={r.resource_key} value={r.resource_key}>{r.display_name || r.resource_key}</option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="text-xs text-muted uppercase tracking-wide">System Prompt (optional)</label>
+                <textarea value={form.system_prompt} onChange={(e) => setForm(f => ({ ...f, system_prompt: e.target.value }))} rows={3}
+                  placeholder="Customize intent classification instructions..."
+                  className="w-full mt-1 rounded-md px-3 py-2 bg-surface-hover text-slate-100 border border-slate-600/40 text-sm focus:outline-none focus:ring-2 focus:ring-accent/60" />
+              </div>
+            </div>
+
+            <div className="flex gap-2 justify-end pt-2">
+              <button onClick={() => setShowCreate(false)}
+                className="px-4 py-2 rounded-md bg-surface-hover text-muted text-sm hover:text-slate-100 transition-colors">
+                Cancel
+              </button>
+              <button onClick={handleCreate} disabled={creating || !form.name || !form.domain || !form.product_key || !form.llm_resource_key}
+                className="px-4 py-2 rounded-md bg-accent text-white text-sm font-semibold disabled:opacity-40 hover:opacity-90 transition-opacity">
+                {creating ? 'Creating...' : 'Create'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </section>
+  );
+}

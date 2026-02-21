@@ -18,7 +18,8 @@ import {
   Bot,
   FileText,
   Lock,
-  UserCheck
+  UserCheck,
+  MessageSquare
 } from 'lucide-react';
 
 const sections = [
@@ -29,7 +30,8 @@ const sections = [
       { label: 'Orchestration', route: '/studio/orchestration', icon: GitBranch },
       { label: 'Capabilities', route: '/tech/capabilities', icon: Cpu },
       { label: 'MCP Tools', route: '/tech/tools', icon: Wrench },
-      { label: 'Assistants', route: '/tech/assistants', icon: Bot }
+      { label: 'Assistants', route: '/tech/assistants', icon: Bot },
+      { label: 'MCP Apps', route: '/studio/mcp-apps', icon: MessageSquare }
     ]
   },
   {

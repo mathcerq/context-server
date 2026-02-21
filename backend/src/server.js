@@ -21,6 +21,37 @@ const pool = process.env.DB_HOST
     })
   : null;
 
+// Auto-create MCP tables on startup
+if (pool) {
+  pool.query(`
+    CREATE TABLE IF NOT EXISTS mcp_apps (
+      id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+      name VARCHAR(200) NOT NULL,
+      description TEXT,
+      domain TEXT NOT NULL,
+      product_key TEXT NOT NULL,
+      llm_resource_key TEXT NOT NULL,
+      system_prompt TEXT,
+      config_json JSONB DEFAULT '{}',
+      status TEXT NOT NULL CHECK (status IN ('DRAFT','ACTIVE','INACTIVE')) DEFAULT 'DRAFT',
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+    CREATE TABLE IF NOT EXISTS mcp_sessions (
+      id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+      app_id UUID NOT NULL REFERENCES mcp_apps(id) ON DELETE CASCADE,
+      customer_cpf TEXT,
+      current_journey_id UUID,
+      current_stage_key TEXT,
+      context_json JSONB DEFAULT '{}',
+      history_json JSONB DEFAULT '[]',
+      status TEXT NOT NULL CHECK (status IN ('ACTIVE','COMPLETED','ABANDONED')) DEFAULT 'ACTIVE',
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+  `).catch(e => console.error('MCP tables auto-create:', e.message));
+}
+
 app.use(express.json());
 
 async function fetchJson(path) {
@@ -1627,6 +1658,412 @@ app.get('/api/transcriptions', async (req, res) => {
     return res.json({ items: result.rows, total: result.rows.length });
   } catch (error) {
     return res.status(500).json({ message: 'Unable to list transcriptions', error: error.message });
+  }
+});
+
+// ─── MCP Apps: CRUD ──────────────────────────────────────────────────────────
+
+app.get('/api/mcp/apps', async (req, res) => {
+  const err = ensureDb(res); if (err) return err;
+  try {
+    const conditions = [];
+    const params = [];
+    if (req.query.status) { params.push(req.query.status); conditions.push(`status = $${params.length}`); }
+    const where = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
+    const result = await pool.query(`SELECT * FROM mcp_apps ${where} ORDER BY created_at DESC`, params);
+    return res.json({ items: result.rows, total: result.rowCount });
+  } catch (error) {
+    return res.status(500).json({ message: 'Unable to list MCP apps', error: error.message });
+  }
+});
+
+app.post('/api/mcp/apps', async (req, res) => {
+  const err = ensureDb(res); if (err) return err;
+  try {
+    const { name, description, domain, product_key, llm_resource_key, system_prompt, config_json } = req.body;
+    if (!name || !domain || !product_key || !llm_resource_key) {
+      return res.status(400).json({ message: 'name, domain, product_key, llm_resource_key are required' });
+    }
+    const result = await pool.query(
+      `INSERT INTO mcp_apps (name, description, domain, product_key, llm_resource_key, system_prompt, config_json)
+       VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb) RETURNING *`,
+      [name, description || null, domain, product_key, llm_resource_key, system_prompt || null, JSON.stringify(config_json || {})]
+    );
+    return res.status(201).json(result.rows[0]);
+  } catch (error) {
+    return res.status(500).json({ message: 'Unable to create MCP app', error: error.message });
+  }
+});
+
+app.get('/api/mcp/apps/:appId', async (req, res) => {
+  const err = ensureDb(res); if (err) return err;
+  try {
+    const result = await pool.query('SELECT * FROM mcp_apps WHERE id = $1', [req.params.appId]);
+    if (!result.rowCount) return res.status(404).json({ message: 'MCP app not found' });
+    return res.json(result.rows[0]);
+  } catch (error) {
+    return res.status(500).json({ message: 'Unable to get MCP app', error: error.message });
+  }
+});
+
+app.patch('/api/mcp/apps/:appId', async (req, res) => {
+  const err = ensureDb(res); if (err) return err;
+  try {
+    const { name, description, domain, product_key, llm_resource_key, system_prompt, config_json, status } = req.body;
+    const result = await pool.query(
+      `UPDATE mcp_apps SET
+        name = COALESCE($2, name), description = COALESCE($3, description),
+        domain = COALESCE($4, domain), product_key = COALESCE($5, product_key),
+        llm_resource_key = COALESCE($6, llm_resource_key), system_prompt = COALESCE($7, system_prompt),
+        config_json = COALESCE($8::jsonb, config_json), status = COALESCE($9, status),
+        updated_at = NOW()
+       WHERE id = $1 RETURNING *`,
+      [req.params.appId, name, description, domain, product_key, llm_resource_key, system_prompt,
+       config_json ? JSON.stringify(config_json) : null, status]
+    );
+    if (!result.rowCount) return res.status(404).json({ message: 'MCP app not found' });
+    return res.json(result.rows[0]);
+  } catch (error) {
+    return res.status(500).json({ message: 'Unable to update MCP app', error: error.message });
+  }
+});
+
+app.delete('/api/mcp/apps/:appId', async (req, res) => {
+  const err = ensureDb(res); if (err) return err;
+  try {
+    const result = await pool.query('DELETE FROM mcp_apps WHERE id = $1 RETURNING id', [req.params.appId]);
+    if (!result.rowCount) return res.status(404).json({ message: 'MCP app not found' });
+    return res.json({ deleted: true });
+  } catch (error) {
+    return res.status(500).json({ message: 'Unable to delete MCP app', error: error.message });
+  }
+});
+
+// ─── MCP Sessions ────────────────────────────────────────────────────────────
+
+app.get('/api/mcp/apps/:appId/sessions', async (req, res) => {
+  const err = ensureDb(res); if (err) return err;
+  try {
+    const result = await pool.query(
+      `SELECT id, app_id, customer_cpf, current_stage_key, status, created_at, updated_at
+       FROM mcp_sessions WHERE app_id = $1 ORDER BY updated_at DESC LIMIT 20`,
+      [req.params.appId]
+    );
+    return res.json({ items: result.rows });
+  } catch (error) {
+    return res.status(500).json({ message: 'Unable to list sessions', error: error.message });
+  }
+});
+
+app.post('/api/mcp/apps/:appId/sessions', async (req, res) => {
+  const err = ensureDb(res); if (err) return err;
+  try {
+    const { customer_cpf } = req.body || {};
+    const result = await pool.query(
+      `INSERT INTO mcp_sessions (app_id, customer_cpf) VALUES ($1, $2) RETURNING *`,
+      [req.params.appId, customer_cpf || null]
+    );
+    return res.status(201).json(result.rows[0]);
+  } catch (error) {
+    return res.status(500).json({ message: 'Unable to create session', error: error.message });
+  }
+});
+
+app.get('/api/mcp/apps/:appId/sessions/:sessionId', async (req, res) => {
+  const err = ensureDb(res); if (err) return err;
+  try {
+    const result = await pool.query(
+      'SELECT * FROM mcp_sessions WHERE id = $1 AND app_id = $2',
+      [req.params.sessionId, req.params.appId]
+    );
+    if (!result.rowCount) return res.status(404).json({ message: 'Session not found' });
+    return res.json(result.rows[0]);
+  } catch (error) {
+    return res.status(500).json({ message: 'Unable to get session', error: error.message });
+  }
+});
+
+// ─── MCP Process: intent → journey → capabilities → response ────────────────
+
+app.post('/api/mcp/apps/:appId/process', async (req, res) => {
+  const err = ensureDb(res); if (err) return err;
+  try {
+    const { message, sessionId, customerCpf } = req.body;
+    if (!message) return res.status(400).json({ message: 'message is required' });
+
+    // 1. Load app
+    const appResult = await pool.query('SELECT * FROM mcp_apps WHERE id = $1', [req.params.appId]);
+    if (!appResult.rowCount) return res.status(404).json({ message: 'MCP app not found' });
+    const app = appResult.rows[0];
+
+    // 2. Load or create session
+    let session;
+    if (sessionId) {
+      const sResult = await pool.query('SELECT * FROM mcp_sessions WHERE id = $1 AND app_id = $2', [sessionId, app.id]);
+      session = sResult.rows[0];
+    }
+    if (!session) {
+      const sResult = await pool.query(
+        `INSERT INTO mcp_sessions (app_id, customer_cpf) VALUES ($1, $2) RETURNING *`,
+        [app.id, customerCpf || null]
+      );
+      session = sResult.rows[0];
+    }
+    if (customerCpf && !session.customer_cpf) {
+      await pool.query('UPDATE mcp_sessions SET customer_cpf = $2 WHERE id = $1', [session.id, customerCpf]);
+      session.customer_cpf = customerCpf;
+    }
+
+    const history = session.history_json || [];
+
+    // 3. Intent classification via LLM
+    const classificationPrompt = app.system_prompt || `Você é um classificador de intenções para atendimento ao cliente de telecomunicações.
+Analise a mensagem e retorne APENAS JSON com:
+{
+  "intent": "string (ex: suporte_fibra, consulta_fatura, segunda_via, cancelamento, upgrade_plano)",
+  "product": "string (produto mencionado ou null)",
+  "entities": { "cpf": "se mencionado", "protocolo": "se mencionado" },
+  "confidence": 0.0-1.0
+}
+Domínio: ${app.domain}. Produto: ${app.product_key}.
+Se a mensagem for uma saudação ou não tiver intenção clara, use intent "greeting" com confidence 0.3.`;
+
+    let intentResult;
+    try {
+      const llmMessages = [
+        { role: 'system', content: classificationPrompt },
+        ...history.slice(-10).map(h => ({ role: h.role, content: h.content })),
+        { role: 'user', content: message }
+      ];
+      intentResult = await callLLM(app.llm_resource_key, llmMessages);
+    } catch (llmErr) {
+      // LLM failed — return graceful fallback
+      const fallbackMsg = `Não consegui processar sua mensagem. Erro na classificação: ${llmErr.message}`;
+      const newHistory = [...history, { role: 'user', content: message }, { role: 'assistant', content: fallbackMsg }];
+      await pool.query('UPDATE mcp_sessions SET history_json = $2::jsonb, updated_at = NOW() WHERE id = $1', [session.id, JSON.stringify(newHistory)]);
+      return res.json({ sessionId: session.id, message: fallbackMsg, intent: null, journey: null, capabilities: [], actions: [], transitions: [] });
+    }
+
+    // 4. Low confidence or greeting
+    if (!intentResult.intent || intentResult.confidence < 0.4 || intentResult.intent === 'greeting') {
+      const clarificationMsg = intentResult.intent === 'greeting'
+        ? 'Olá! Sou o assistente MCP. Informe o CPF do cliente e descreva o motivo do atendimento.'
+        : 'Não entendi com clareza. Pode descrever melhor o problema do cliente?';
+      const newHistory = [...history, { role: 'user', content: message }, { role: 'assistant', content: clarificationMsg }];
+      await pool.query('UPDATE mcp_sessions SET history_json = $2::jsonb, updated_at = NOW() WHERE id = $1', [session.id, JSON.stringify(newHistory)]);
+      return res.json({ sessionId: session.id, message: clarificationMsg, intent: intentResult, journey: null, capabilities: [], actions: [], transitions: [] });
+    }
+
+    // 5. Journey resolution
+    let journeyResult = null;
+    let capabilities = [];
+    let actions = [];
+    let transitions = [];
+
+    try {
+      const journeyUrl = `${INTERNAL_SERVICE_MAP.journey}/api/journey/resolve`;
+      const journeyRes = await fetch(journeyUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-role': 'admin', 'x-actor-id': 'mcp-app' },
+        body: JSON.stringify({
+          domain: app.domain,
+          productKey: app.product_key,
+          actorRole: 'agent',
+          channel: 'chat',
+          intent: intentResult.intent,
+          stageHint: session.current_stage_key || null,
+          context: { cpf: session.customer_cpf, ...(session.context_json || {}), ...intentResult.entities }
+        }),
+        signal: AbortSignal.timeout(10000)
+      });
+      if (journeyRes.ok) {
+        journeyResult = await journeyRes.json();
+      }
+    } catch (journeyErr) {
+      // Journey resolution failed — continue without it
+      console.error('Journey resolve error:', journeyErr.message);
+    }
+
+    // 6. Execute capabilities from blueprint
+    if (journeyResult?.executionBlueprint?.steps?.length) {
+      for (const step of journeyResult.executionBlueprint.steps) {
+        try {
+          const execUrl = `${INTERNAL_SERVICE_MAP.registry}/execute`;
+          const execRes = await fetch(execUrl, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'x-role': 'admin', 'x-actor-id': 'mcp-app' },
+            body: JSON.stringify({
+              capability_key: step.capabilityKey,
+              version: step.resolvedVersion || null,
+              invocation_source: 'mcp',
+              correlation_id: session.id,
+              input_json: step.inputPreview || {},
+              requested_by: 'mcp-app'
+            }),
+            signal: AbortSignal.timeout(15000)
+          });
+          const execData = await execRes.json();
+          capabilities.push({
+            capabilityKey: step.capabilityKey,
+            status: execData.status || (execRes.ok ? 'SUCCEEDED' : 'FAILED'),
+            duration_ms: execData.duration_ms,
+            output: execData.output_json || execData
+          });
+        } catch (execErr) {
+          capabilities.push({ capabilityKey: step.capabilityKey, status: 'FAILED', error: execErr.message });
+        }
+      }
+    }
+
+    // Extract transitions from journey result
+    if (journeyResult?.executionBlueprint?.transitionCandidates) {
+      transitions = journeyResult.executionBlueprint.transitionCandidates.map(t => ({
+        to: t.to,
+        description: t.description || t.to,
+        priority: t.priority,
+        conditionPass: t.conditionPass
+      }));
+    }
+
+    // Build actions from next stage capabilities (transition targets)
+    if (journeyResult?.stage) {
+      // Suggest capabilities that weren't executed (manual approval gate or next stage)
+      const executedKeys = new Set(capabilities.map(c => c.capabilityKey));
+      const allSteps = journeyResult.executionBlueprint?.steps || [];
+      for (const step of allSteps) {
+        if (!executedKeys.has(step.capabilityKey) && step.gate?.type === 'MANUAL_APPROVAL') {
+          actions.push({ label: step.capabilityKey.replace(/-/g, ' ').replace(/\b\w/g, c => c.toUpperCase()), capability: step.capabilityKey });
+        }
+      }
+    }
+
+    // 7. Build response message using LLM
+    let responseMessage = 'Processamento concluído.';
+    try {
+      const summaryMessages = [
+        {
+          role: 'system',
+          content: `Resuma os resultados das capabilities executadas em uma mensagem clara e curta para o atendente, em português.
+Inclua dados relevantes encontrados (nome do cliente, status do modem, faturas pendentes, etc).
+Se houve falha em alguma capability, mencione.
+Retorne JSON: { "message": "string", "suggestedActions": ["string"] }`
+        },
+        {
+          role: 'user',
+          content: JSON.stringify({
+            intent: intentResult,
+            journey: journeyResult ? { name: journeyResult.journey?.name, stage: journeyResult.stage?.stageName } : null,
+            capabilities: capabilities.map(c => ({ key: c.capabilityKey, status: c.status, output: c.output }))
+          })
+        }
+      ];
+      const summary = await callLLM(app.llm_resource_key, summaryMessages);
+      responseMessage = summary.message || responseMessage;
+      if (summary.suggestedActions?.length) {
+        for (const a of summary.suggestedActions) {
+          if (!actions.find(x => x.label === a)) actions.push({ label: a, capability: null });
+        }
+      }
+    } catch (summaryErr) {
+      // Fallback: just describe what happened
+      const succeeded = capabilities.filter(c => c.status === 'SUCCEEDED').length;
+      const failed = capabilities.filter(c => c.status === 'FAILED').length;
+      responseMessage = `Intent: ${intentResult.intent} (${(intentResult.confidence * 100).toFixed(0)}%). ${succeeded} capabilities executadas${failed ? `, ${failed} falhas` : ''}.`;
+    }
+
+    // 8. Update session
+    const newHistory = [
+      ...history,
+      { role: 'user', content: message },
+      { role: 'assistant', content: responseMessage, meta: { intent: intentResult, capabilities: capabilities.map(c => ({ key: c.capabilityKey, status: c.status })) } }
+    ];
+    const newContext = { ...(session.context_json || {}) };
+    for (const cap of capabilities) {
+      if (cap.status === 'SUCCEEDED' && cap.output) {
+        newContext[cap.capabilityKey] = cap.output;
+      }
+    }
+    const newStage = journeyResult?.stage?.stageKey || session.current_stage_key;
+    await pool.query(
+      `UPDATE mcp_sessions SET history_json = $2::jsonb, context_json = $3::jsonb, current_stage_key = $4,
+       current_journey_id = $5, updated_at = NOW() WHERE id = $1`,
+      [session.id, JSON.stringify(newHistory), JSON.stringify(newContext), newStage, journeyResult?.journey?.id || session.current_journey_id]
+    );
+
+    // 9. Return structured response
+    return res.json({
+      sessionId: session.id,
+      message: responseMessage,
+      intent: intentResult,
+      journey: journeyResult ? {
+        journeyId: journeyResult.journey?.id,
+        journeyName: journeyResult.journey?.name,
+        currentStage: journeyResult.stage?.stageKey,
+        stageName: journeyResult.stage?.stageName,
+        stageType: journeyResult.stage?.stageType
+      } : null,
+      capabilities,
+      actions,
+      transitions
+    });
+  } catch (error) {
+    return res.status(500).json({ message: 'MCP processing failed', error: error.message });
+  }
+});
+
+// ─── MCP Action: execute a specific capability from UI button ────────────────
+
+app.post('/api/mcp/apps/:appId/sessions/:sessionId/action', async (req, res) => {
+  const err = ensureDb(res); if (err) return err;
+  try {
+    const { capabilityKey, input } = req.body;
+    if (!capabilityKey) return res.status(400).json({ message: 'capabilityKey is required' });
+
+    const sessionResult = await pool.query(
+      'SELECT * FROM mcp_sessions WHERE id = $1 AND app_id = $2',
+      [req.params.sessionId, req.params.appId]
+    );
+    if (!sessionResult.rowCount) return res.status(404).json({ message: 'Session not found' });
+    const session = sessionResult.rows[0];
+
+    // Execute the capability
+    const execUrl = `${INTERNAL_SERVICE_MAP.registry}/execute`;
+    const execRes = await fetch(execUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-role': 'admin', 'x-actor-id': 'mcp-app' },
+      body: JSON.stringify({
+        capability_key: capabilityKey,
+        invocation_source: 'mcp',
+        correlation_id: session.id,
+        input_json: input || {},
+        requested_by: 'mcp-app'
+      }),
+      signal: AbortSignal.timeout(15000)
+    });
+    const execData = await execRes.json();
+
+    const capResult = {
+      capabilityKey,
+      status: execData.status || (execRes.ok ? 'SUCCEEDED' : 'FAILED'),
+      duration_ms: execData.duration_ms,
+      output: execData.output_json || execData
+    };
+
+    // Update session context
+    const newContext = { ...(session.context_json || {}) };
+    if (capResult.status === 'SUCCEEDED' && capResult.output) {
+      newContext[capabilityKey] = capResult.output;
+    }
+    const history = session.history_json || [];
+    const newHistory = [...history, { role: 'system', content: `Ação executada: ${capabilityKey} → ${capResult.status}`, meta: { capability: capResult } }];
+    await pool.query(
+      'UPDATE mcp_sessions SET context_json = $2::jsonb, history_json = $3::jsonb, updated_at = NOW() WHERE id = $1',
+      [session.id, JSON.stringify(newContext), JSON.stringify(newHistory)]
+    );
+
+    return res.json({ sessionId: session.id, capability: capResult });
+  } catch (error) {
+    return res.status(500).json({ message: 'Action execution failed', error: error.message });
   }
 });
 
