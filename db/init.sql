@@ -188,6 +188,18 @@ CREATE TABLE IF NOT EXISTS tools (
 CREATE INDEX IF NOT EXISTS idx_tools_status ON tools(status);
 CREATE INDEX IF NOT EXISTS idx_tools_service ON tools(api_service);
 
+-- Call transcriptions (Whisper speech-to-text)
+CREATE TABLE IF NOT EXISTS call_transcriptions (
+  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  cpf VARCHAR(14),
+  agent_role VARCHAR(20),
+  text TEXT NOT NULL,
+  language VARCHAR(10),
+  duration_seconds NUMERIC(8,2),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_transcriptions_cpf ON call_transcriptions(cpf);
+
 -- Assistants (AI assistants linked to journeys)
 CREATE TABLE IF NOT EXISTS assistants (
   assistant_id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),

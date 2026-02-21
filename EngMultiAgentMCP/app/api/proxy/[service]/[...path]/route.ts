@@ -6,7 +6,8 @@ const SERVICE_BASE: Record<string, string> = {
   journey: process.env.JOURNEY_INTERNAL_BASE_URL || process.env.NEXT_PUBLIC_JOURNEY || 'http://journey-designer:4400',
   resource: process.env.RESOURCE_INTERNAL_BASE_URL || process.env.NEXT_PUBLIC_API_BASE || 'http://resource-registry:4500',
   context: process.env.CONTEXT_INTERNAL_BASE_URL || process.env.NEXT_PUBLIC_CONTEXT || 'http://backend:4000',
-  bff: process.env.BFF_INTERNAL_BASE_URL || process.env.NEXT_PUBLIC_MCP_BFF || 'http://bff:5000'
+  bff: process.env.BFF_INTERNAL_BASE_URL || process.env.NEXT_PUBLIC_MCP_BFF || 'http://bff:5000',
+  whisper: process.env.WHISPER_INTERNAL_BASE_URL || 'http://whisper:4700'
 };
 
 function buildTargetUrl(service: string, path: string[], search: string) {
@@ -37,7 +38,12 @@ async function proxy(request: NextRequest, params: { service: string; path: stri
   };
 
   if (!['GET', 'HEAD'].includes(request.method)) {
-    init.body = await request.text();
+    const ct = request.headers.get('content-type') || '';
+    if (ct.includes('multipart/form-data') || ct.includes('application/octet-stream')) {
+      init.body = Buffer.from(await request.arrayBuffer());
+    } else {
+      init.body = await request.text();
+    }
   }
 
   try {

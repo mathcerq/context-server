@@ -29,6 +29,7 @@ services:
       RESOURCE_INTERNAL_BASE_URL: http://resource-registry:4500
       CONTEXT_INTERNAL_BASE_URL: http://backend:4000
       BFF_INTERNAL_BASE_URL: http://bff:5000
+      WHISPER_INTERNAL_BASE_URL: http://whisper:4700
     ports:
       - "3100:3100"
     depends_on:
@@ -41,6 +42,8 @@ services:
       journey-designer:
         condition: service_started
       resource-registry:
+        condition: service_started
+      whisper:
         condition: service_started
 
   journey-designer:
@@ -180,6 +183,17 @@ services:
         condition: service_healthy
       backend:
         condition: service_started
+
+  whisper:
+    build:
+      context: ./whisper-service
+    container_name: buddy-whisper
+    restart: unless-stopped
+    environment:
+      WHISPER_MODEL: base
+      WHISPER_LANGUAGE: pt
+    ports:
+      - "4700:4700"
 
 volumes:
   buddy_db_data:

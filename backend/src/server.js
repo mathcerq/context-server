@@ -1448,6 +1448,37 @@ Return ONLY valid JSON.`
   }
 });
 
+// ─── Transcriptions ──────────────────────────────────────────────────────────
+
+app.post('/api/transcriptions', async (req, res) => {
+  const err = ensureDb(res); if (err) return err;
+  try {
+    const { cpf, agentRole, text, language, duration } = req.body;
+    if (!text) return res.status(400).json({ message: 'text is required' });
+    const result = await pool.query(
+      `INSERT INTO call_transcriptions (cpf, agent_role, text, language, duration_seconds) VALUES ($1, $2, $3, $4, $5) RETURNING *`,
+      [cpf || null, agentRole || null, text, language || null, duration || null]
+    );
+    return res.status(201).json(result.rows[0]);
+  } catch (error) {
+    return res.status(500).json({ message: 'Unable to save transcription', error: error.message });
+  }
+});
+
+app.get('/api/transcriptions', async (req, res) => {
+  const err = ensureDb(res); if (err) return err;
+  try {
+    const conditions = [];
+    const params = [];
+    if (req.query.cpf) { params.push(req.query.cpf); conditions.push(`cpf = $${params.length}`); }
+    const where = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
+    const result = await pool.query(`SELECT * FROM call_transcriptions ${where} ORDER BY created_at DESC LIMIT 50`, params);
+    return res.json({ items: result.rows, total: result.rows.length });
+  } catch (error) {
+    return res.status(500).json({ message: 'Unable to list transcriptions', error: error.message });
+  }
+});
+
 app.listen(port, () => {
   console.log(`Buddy backend listening on port ${port}`);
 });
