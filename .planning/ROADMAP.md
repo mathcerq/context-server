@@ -13,7 +13,7 @@ This milestone takes the Buddy Platform (11 microservices already running in Doc
 Decimal phases appear between their surrounding integers in numeric order.
 
 - [x] **Phase 1: SSH Foundation** - Establish secure, authenticated SSH connectivity from GitHub Actions to the VPS
-- [ ] **Phase 2: VPS Environment** - Harden the server environment before the first automated deploy runs
+- [x] **Phase 2: VPS Environment** - Harden the server environment before the first automated deploy runs
 - [ ] **Phase 3: CI/CD Pipeline** - Wire up GitHub Actions to deploy automatically on push to main
 - [ ] **Phase 4: Production Hardening** - Convert Next.js frontends to production builds with correct env vars
 
@@ -45,8 +45,8 @@ Plans:
 **Plans**: 2 plans
 
 Plans:
-- [ ] 02-01-PLAN.md — Add restart policies and variable substitution to docker-compose.yml
-- [ ] 02-02-PLAN.md — Clone repo on VPS, create production .env, verify DB init and inter-service connectivity
+- [x] 02-01-PLAN.md — Add restart policies and variable substitution to docker-compose.yml
+- [x] 02-02-PLAN.md — Clone repo on VPS, create production .env, verify DB init and inter-service connectivity
 
 ### Phase 3: CI/CD Pipeline
 **Goal**: Every push to main automatically deploys all services to the VPS without manual steps
@@ -83,6 +83,6 @@ Phases execute in numeric order: 1 → 2 → 3 → 4
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
 | 1. SSH Foundation | 2/2 | Complete | 2026-02-20 |
-| 2. VPS Environment | 0/2 | Not started | - |
+| 2. VPS Environment | 2/2 | Complete | 2026-02-20 |
 | 3. CI/CD Pipeline | 0/2 | Not started | - |
 | 4. Production Hardening | 0/1 | Not started | - |

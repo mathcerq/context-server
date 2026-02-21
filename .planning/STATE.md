@@ -5,35 +5,35 @@
 See: .planning/PROJECT.md (updated 2026-02-20)
 
 **Core value:** Push na main deploya automaticamente todos os serviços no servidor, sem intervenção manual.
-**Current focus:** Phase 2 — VPS Environment
+**Current focus:** Phase 3 — CI/CD Pipeline
 
 ## Current Position
 
-Phase: 2 of 4 (VPS Environment)
-Plan: 1 of 2 in current phase
-Status: In progress
-Last activity: 2026-02-20 — Completed 02-01-PLAN.md (Docker Compose Hardening)
+Phase: 3 of 4 (CI/CD Pipeline)
+Plan: 0 of 2 in current phase
+Status: Not started
+Last activity: 2026-02-20 — Completed Phase 2 (VPS Environment)
 
-Progress: [███░░░░░░░] 33% (2/3 phases started, 02-01 complete)
+Progress: [█████░░░░░] 50% (2/4 phases complete)
 
 ## Performance Metrics
 
 **Velocity:**
-- Total plans completed: 3
-- Average duration: ~16 min
-- Total execution time: ~48 min
+- Total plans completed: 4
+- Average duration: ~15 min
+- Total execution time: ~60 min
 
 **By Phase:**
 
 | Phase | Plans | Total | Avg/Plan |
 |-------|-------|-------|----------|
 | 01-ssh-foundation | 2/2 complete | ~46 min | ~23 min |
-| 02-vps-environment | 1/2 | ~2 min | ~2 min |
+| 02-vps-environment | 2/2 complete | ~14 min | ~7 min |
 | 03-ci-cd-pipeline | 0/2 | — | — |
 | 04-production-hardening | 0/1 | — | — |
 
 **Recent Trend:**
-- Last 5 plans: [01-01: ~1 min, 01-02: ~45 min (human-interactive), 02-01: ~2 min]
+- Last 5 plans: [01-01: ~1 min, 01-02: ~45 min (human-interactive), 02-01: ~2 min, 02-02: ~12 min (human-interactive)]
 - Trend: Tracking
 
 *Updated after each plan completion*
@@ -57,21 +57,26 @@ Recent decisions affecting current work:
 - [02-01]: DB_NAME/DB_USER use :-buddy defaults for safe local dev without .env
 - [02-01]: NEXT_PUBLIC_* vars wired with :-localhost defaults; Phase 4 overrides via .env
 - [02-01]: docker-compose.yml has 12 services (plan said 11 — counting error in plan)
+- [02-02]: Port 5432 removed from db service — host PostgreSQL occupies it, internal-only access sufficient
+- [02-02]: journey-designer-web remapped to host:3400 — host process occupies port 3000
+- [02-02]: backend remapped to host:4600 — host process occupies port 4000
+- [02-02]: deploy user has no sudo — VPS admin requires root login
+- [02-02]: VPS has 31GB RAM — docker compose build can use high parallelism
 
 ### Pending Todos
 
-- Production .env file needs to be created on VPS with real credentials (Plan 02-02)
-- VPS first-deploy: docker compose build + up (Plan 02-02)
-- Database initialization via init.sql needs verification
+- Open service ports in Hostinger hPanel firewall for external access (3100, 3200, 3300, 3400, 4100-4500, 4600, 5000)
+- User should regenerate GitHub PAT that was exposed in chat
 
 ### Blockers/Concerns
 
-- [Phase 2]: VPS RAM capacity unknown — must run `free -h` before finalizing `--parallel N` for `docker compose build`; conservative starting point is `--parallel 2`
-- [Phase 4]: `NEXT_PUBLIC_*` variable inventory is now complete — all 7 vars are wired in docker-compose.yml with localhost defaults; Phase 4 sets real domain values via .env
-- [Hostinger]: Provider-level firewall requires explicit port rules in hPanel — all service ports (3000-5432) need to be opened before services are accessible externally
+- [Phase 3]: deploy.sh must use remapped ports (3400 for journey-designer-web, 4600 for backend) in any health checks
+- [Phase 4]: `NEXT_PUBLIC_*` variable inventory is complete — Phase 4 must account for remapped ports (NEXT_PUBLIC_CONTEXT uses 4600, not 4000)
+- [Phase 4]: NEXT_PUBLIC_JOURNEY_API in .env still uses default port 4400 (unchanged)
+- [Hostinger]: Provider-level firewall requires explicit port rules in hPanel — service ports need to be opened before services are accessible externally
 
 ## Session Continuity
 
-Last session: 2026-02-20T23:41:23Z
-Stopped at: Completed 02-01-PLAN.md — docker-compose.yml hardened, commit 4fab786
+Last session: 2026-02-20
+Stopped at: Completed Phase 2 — all 12 services running on VPS, DB initialized, volume persistence verified
 Resume file: None

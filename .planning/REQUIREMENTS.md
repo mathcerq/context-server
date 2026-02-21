@@ -21,15 +21,15 @@
 
 ### Server Config
 
-- [ ] **SERV-01**: Arquivo .env de produção no servidor com credenciais reais
-- [ ] **SERV-02**: Variáveis de ambiente corretas para comunicação entre serviços
-- [ ] **SERV-03**: PostgreSQL inicializado com schema (db/init.sql) no primeiro deploy
+- [x] **SERV-01**: Arquivo .env de produção no servidor com credenciais reais
+- [x] **SERV-02**: Variáveis de ambiente corretas para comunicação entre serviços
+- [x] **SERV-03**: PostgreSQL inicializado com schema (db/init.sql) no primeiro deploy
 
 ### Hardening
 
 - [ ] **HARD-01**: Dockerfiles dos frontends Next.js usam `next build` + `next start` (não `npm run dev`)
 - [ ] **HARD-02**: Variáveis `NEXT_PUBLIC_*` configuradas com URLs de produção (IP do servidor)
-- [ ] **HARD-03**: Containers reiniciam automaticamente em caso de falha (restart: unless-stopped)
+- [x] **HARD-03**: Containers reiniciam automaticamente em caso de falha (restart: unless-stopped)
 
 ## v2 Requirements
 
@@ -81,12 +81,12 @@
 | PIPE-03 | Phase 3 | Pending |
 | PIPE-04 | Phase 3 | Pending |
 | PIPE-05 | Phase 3 | Pending |
-| SERV-01 | Phase 2 | Pending |
-| SERV-02 | Phase 2 | Pending |
-| SERV-03 | Phase 2 | Pending |
+| SERV-01 | Phase 2 | Complete |
+| SERV-02 | Phase 2 | Complete |
+| SERV-03 | Phase 2 | Complete |
 | HARD-01 | Phase 4 | Pending |
 | HARD-02 | Phase 4 | Pending |
-| HARD-03 | Phase 2 | Pending |
+| HARD-03 | Phase 2 | Complete |
 
 **Coverage:**
 - v1 requirements: 14 total
