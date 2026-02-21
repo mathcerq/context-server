@@ -109,8 +109,8 @@ function ResourceDrawer({
   onSaved: () => void;
 }) {
   const isEdit = mode === 'edit' && !!resourceKey;
-  const detailQ = useQuery({ queryKey: ['drawerDetail', resourceKey], queryFn: () => getResource(resourceKey!), enabled: isEdit });
-  const versionsQ = useQuery({ queryKey: ['drawerVersions', resourceKey], queryFn: () => listResourceVersions(resourceKey!), enabled: isEdit });
+  const detailQ = useQuery({ queryKey: ['drawerDetail', resourceKey], queryFn: () => getResource(resourceKey!), enabled: isEdit, gcTime: 0, staleTime: 0 });
+  const versionsQ = useQuery({ queryKey: ['drawerVersions', resourceKey], queryFn: () => listResourceVersions(resourceKey!), enabled: isEdit, gcTime: 0, staleTime: 0 });
 
   // Form state
   const [rKey, setRKey] = useState('');
@@ -136,9 +136,9 @@ function ResourceDrawer({
   const [testResult, setTestResult] = useState<{ ok: boolean; msg: string } | null>(null);
   const [testing, setTesting] = useState(false);
 
-  // Init form from data (edit mode only)
+  // Init form from data (edit mode only) — wait for fresh data, not cache
   useEffect(() => {
-    if (!isEdit || !detailQ.data || initialized) return;
+    if (!isEdit || !detailQ.data || initialized || detailQ.isFetching || versionsQ.isFetching) return;
     const r = detailQ.data.resource;
     setName(r.name || '');
     setRType(r.type || 'HTTP_API');
@@ -149,7 +149,8 @@ function ResourceDrawer({
     if (subtypeTag) setSubtype(subtypeTag.replace('subtype:', ''));
 
     const versions = versionsQ.data?.items || [];
-    const active: VersionRow | undefined = versions.find((v: VersionRow) => v.status === 'ACTIVE') || versions[0];
+    // Prefer DRAFT (editable) over ACTIVE; versions are sorted by created_at DESC
+    const active: VersionRow | undefined = versions.find((v: VersionRow) => v.status === 'DRAFT') || versions.find((v: VersionRow) => v.status === 'ACTIVE') || versions[0];
     if (active) {
       setActiveVersionId(active.id);
       setActiveVersionStatus(active.status || null);
@@ -182,7 +183,7 @@ function ResourceDrawer({
       setMetadataJson(JSON.stringify(meta, null, 2));
     }
     setInitialized(true);
-  }, [isEdit, detailQ.data, versionsQ.data, initialized]);
+  }, [isEdit, detailQ.data, versionsQ.data, detailQ.isFetching, versionsQ.isFetching, initialized]);
 
   // Save mutation
   const saveMutation = useMutation({
@@ -230,10 +231,13 @@ function ResourceDrawer({
           dataClass: 'INTERNAL',
         });
 
-        if (activeVersionId && activeVersionStatus === 'DRAFT') {
-          await updateResourceVersion(resourceKey!, activeVersionId, versionPayload);
+        // Find existing DRAFT version to update, or create a new one
+        const versions = versionsQ.data?.items || [];
+        const draftVersion = versions.find((v: VersionRow) => v.status === 'DRAFT');
+
+        if (draftVersion) {
+          await updateResourceVersion(resourceKey!, draftVersion.id, versionPayload);
         } else {
-          const versions = versionsQ.data?.items || [];
           const latestVersion = versions[0]?.version || '0.0.0';
           const parts = latestVersion.split('.').map(Number);
           const nextVersion = `${parts[0] || 1}.${(parts[1] || 0) + 1}.0`;
@@ -297,7 +301,7 @@ function ResourceDrawer({
   };
 
   const versionStatus = activeVersionStatus;
-  const loading = isEdit && (detailQ.isLoading || versionsQ.isLoading);
+  const loading = isEdit && (detailQ.isLoading || versionsQ.isLoading || !initialized);
 
   return (
     <>
