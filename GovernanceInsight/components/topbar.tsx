@@ -7,6 +7,16 @@ export default function Topbar() {
   const router = useRouter();
   const { user, role, tenant, environment, setTenant, setEnvironment, logout } = useAppContext();
 
+  const handleLogout = async () => {
+    try {
+      await logout();
+    } catch {
+      // logout fetch failed — still redirect
+    }
+    router.push('/login');
+    router.refresh();
+  };
+
   return (
     <div className="mb-6 flex flex-wrap items-center gap-3 rounded-2xl border border-border bg-surface-raised p-4 shadow-soft">
       <span className="rounded-lg bg-surface-hover px-2 py-1 text-xs font-semibold text-slate-300">ENV {environment}</span>
@@ -24,11 +34,9 @@ export default function Topbar() {
       </div>
 
       <button
+        type="button"
         className="rounded-lg bg-accent px-3 py-1 text-sm text-white hover:bg-accent-light transition"
-        onClick={async () => {
-          await logout();
-          router.push('/login');
-        }}
+        onClick={handleLogout}
       >
         Logout
       </button>
