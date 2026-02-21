@@ -26,7 +26,10 @@ const sections = [
     title: 'Estúdio',
     items: [
       { label: 'Journeys', route: '/studio/journeys', icon: Workflow },
-      { label: 'Orchestration', route: '/studio/orchestration', icon: GitBranch }
+      { label: 'Orchestration', route: '/studio/orchestration', icon: GitBranch },
+      { label: 'Capabilities', route: '/tech/capabilities', icon: Cpu },
+      { label: 'MCP Tools', route: '/tech/tools', icon: Wrench },
+      { label: 'Assistants', route: '/tech/assistants', icon: Bot }
     ]
   },
   {
@@ -40,24 +43,21 @@ const sections = [
     items: [
       { label: 'Clientes', route: '/taxonomy/customers', icon: UserCheck },
       { label: 'Domínios', route: '/taxonomy/domains', icon: Layers },
-      { label: 'Produtos', route: '/taxonomy/products', icon: Package },
-      { label: 'Usuários', route: '/taxonomy/users', icon: Users },
-      { label: 'Perfis', route: '/taxonomy/profiles', icon: Shield }
+      { label: 'Produtos', route: '/taxonomy/products', icon: Package }
     ]
   },
   {
     title: 'Tech',
     items: [
-      { label: 'Capabilities', route: '/tech/capabilities', icon: Cpu },
       { label: 'Resources', route: '/tech/resources', icon: Database },
-      { label: 'API Catalog', route: '/tech/apis', icon: Globe },
-      { label: 'MCP Tools', route: '/tech/tools', icon: Wrench },
-      { label: 'Assistants', route: '/tech/assistants', icon: Bot }
+      { label: 'API Catalog', route: '/tech/apis', icon: Globe }
     ]
   },
   {
     title: 'Governance',
     items: [
+      { label: 'Usuários', route: '/taxonomy/users', icon: Users },
+      { label: 'Perfis', route: '/taxonomy/profiles', icon: Shield },
       { label: 'Audit', route: '/governance/audit', icon: FileText },
       { label: 'Policies', route: '/governance/policies', icon: Lock }
     ]
