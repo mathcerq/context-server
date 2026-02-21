@@ -1,4 +1,5 @@
 import type { AppRole } from '@/lib/types';
+export type { AppRole };
 
 export const APP_KEYS = [
   'governance-insight',
