@@ -11,7 +11,7 @@ function Kpi({ label, value }: { label: string; value: string | number }) {
   return (
     <div className="rounded-2xl border border-border bg-surface-raised p-4 shadow-soft">
       <p className="text-xs uppercase tracking-[0.2em] text-muted">{label}</p>
-      <p className="mt-2 text-2xl font-semibold">{value}</p>
+      <p className="mt-2 text-2xl font-semibold text-slate-100">{value}</p>
     </div>
   );
 }
@@ -56,7 +56,7 @@ export default function DashboardPage() {
   }
 
   if (plansQ.isError || capsQ.isError || execQ.isError || journeysQ.isError) {
-    return <div className="rounded-2xl border border-rose-200 bg-rose-50 p-6 text-rose-700">Failed to load dashboard data.</div>;
+    return <div className="rounded-2xl border border-rose-500/30 bg-rose-500/10 p-6 text-rose-300">Failed to load dashboard data.</div>;
   }
 
   return (
@@ -77,11 +77,11 @@ export default function DashboardPage() {
           <div className="h-64">
             <ResponsiveContainer width="100%" height="100%">
               <LineChart data={metrics.statusDist}>
-                <CartesianGrid strokeDasharray="3 3" />
-                <XAxis dataKey="name" />
-                <YAxis />
-                <Tooltip />
-                <Line type="monotone" dataKey="value" stroke="#0284c7" strokeWidth={2} />
+                <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
+                <XAxis dataKey="name" tick={{ fill: '#94a3b8', fontSize: 12 }} stroke="#1e293b" />
+                <YAxis tick={{ fill: '#94a3b8', fontSize: 12 }} stroke="#1e293b" />
+                <Tooltip contentStyle={{ backgroundColor: '#141627', border: '1px solid #1e293b', borderRadius: 8, color: '#f1f5f9' }} />
+                <Line type="monotone" dataKey="value" stroke="#818cf8" strokeWidth={2} />
               </LineChart>
             </ResponsiveContainer>
           </div>
@@ -92,10 +92,10 @@ export default function DashboardPage() {
           <div className="h-64">
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={metrics.capabilityTop}>
-                <CartesianGrid strokeDasharray="3 3" />
-                <XAxis dataKey="name" />
-                <YAxis />
-                <Tooltip />
+                <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
+                <XAxis dataKey="name" tick={{ fill: '#94a3b8', fontSize: 12 }} stroke="#1e293b" />
+                <YAxis tick={{ fill: '#94a3b8', fontSize: 12 }} stroke="#1e293b" />
+                <Tooltip contentStyle={{ backgroundColor: '#141627', border: '1px solid #1e293b', borderRadius: 8, color: '#f1f5f9' }} />
                 <Bar dataKey="status" fill="#14b8a6" />
               </BarChart>
             </ResponsiveContainer>
@@ -107,9 +107,9 @@ export default function DashboardPage() {
         <h3 className="mb-3 text-sm font-semibold uppercase tracking-[0.2em] text-muted">Recent Plans</h3>
         <div className="space-y-2">
           {(plansQ.data?.items || []).slice(0, 8).map((plan: any) => (
-            <div key={plan.plan_id} className="flex items-center justify-between rounded-xl border border-border px-3 py-2">
+            <div key={plan.plan_id} className="flex items-center justify-between rounded-xl border border-border bg-surface px-3 py-2">
               <div>
-                <p className="font-medium">{plan.intent}</p>
+                <p className="font-medium text-slate-100">{plan.intent}</p>
                 <p className="text-xs text-muted">{plan.plan_id}</p>
               </div>
               <StatusBadge value={plan.status} />
