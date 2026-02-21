@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState, useCallback } from 'react';
+import { useEffect, useState, useCallback, useRef } from 'react';
 import { PageHeader } from '@/components/page-header';
 import { SERVICES, type ServiceDef, type Endpoint } from '@/lib/api-catalog';
 
@@ -56,7 +56,7 @@ const METHOD_COLORS: Record<string, string> = {
   DELETE: 'bg-rose-500/20 text-rose-300',
 };
 
-const TABS = ['Tools', 'Generate Tools', 'Generate Capability'] as const;
+const TABS = ['Tools', 'Chat', 'Generate Tools', 'Generate Capability'] as const;
 type Tab = typeof TABS[number];
 
 /* ─── API helpers ───────────────────────────────────────────────────────────── */
@@ -681,6 +681,224 @@ function GenerateCapabilityTab({ tools, llmResources }: { tools: ToolRow[]; llmR
   );
 }
 
+/* ─── Tab 4: Chat (MCP Test) ───────────────────────────────────────────────── */
+
+interface ChatMessage {
+  role: 'user' | 'assistant';
+  content: string;
+  toolCall?: {
+    toolName: string;
+    displayName?: string;
+    method?: string;
+    path?: string;
+    parameters?: Record<string, unknown>;
+    result?: Record<string, unknown> | unknown[];
+    status?: number;
+  };
+}
+
+function ChatTab({ llmResources }: { llmResources: LLMResource[] }) {
+  const [selectedLLM, setSelectedLLM] = useState('');
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [input, setInput] = useState('');
+  const [sending, setSending] = useState(false);
+  const [expandedResults, setExpandedResults] = useState<Set<number>>(new Set());
+  const chatEndRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+  }, [messages]);
+
+  const toggleResult = (idx: number) => {
+    setExpandedResults(prev => {
+      const next = new Set(prev);
+      if (next.has(idx)) next.delete(idx); else next.add(idx);
+      return next;
+    });
+  };
+
+  const handleSend = async () => {
+    const text = input.trim();
+    if (!text || !selectedLLM || sending) return;
+
+    const userMsg: ChatMessage = { role: 'user', content: text };
+    setMessages(prev => [...prev, userMsg]);
+    setInput('');
+    setSending(true);
+
+    try {
+      const history = messages.map(m => ({ role: m.role, content: m.content }));
+      const res = await fetch(`${PROXY}/context/api/tools/chat`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ message: text, llmResourceKey: selectedLLM, history }),
+      });
+      const data = await res.json();
+
+      if (!res.ok) throw new Error(data.error || data.message || 'Erro no chat');
+
+      const assistantMsg: ChatMessage = {
+        role: 'assistant',
+        content: data.summary || 'Sem resposta.',
+      };
+
+      if (data.action === 'execute' && data.toolName) {
+        assistantMsg.toolCall = {
+          toolName: data.toolName,
+          displayName: data.displayName,
+          method: data.method,
+          path: data.path,
+          parameters: data.parameters,
+          result: data.result,
+          status: data.status,
+        };
+      }
+
+      setMessages(prev => {
+        setExpandedResults(p => new Set([...p, prev.length + 1]));
+        return [...prev, assistantMsg];
+      });
+    } catch (err) {
+      setMessages(prev => [...prev, { role: 'assistant', content: `Erro: ${(err as Error).message}` }]);
+    } finally {
+      setSending(false);
+    }
+  };
+
+  return (
+    <div className="flex flex-col" style={{ height: 'calc(100vh - 280px)', minHeight: '400px' }}>
+      {/* LLM Selector */}
+      <div className="flex items-center gap-3 mb-4">
+        <span className="text-muted text-xs">LLM:</span>
+        {llmResources.length === 0 ? (
+          <span className="text-muted text-xs">Nenhum LLM_PROVIDER cadastrado.</span>
+        ) : (
+          <select
+            value={selectedLLM}
+            onChange={(e) => setSelectedLLM(e.target.value)}
+            className="rounded-md px-3 py-2 bg-surface-hover text-slate-100 border border-slate-600/40 focus:outline-none focus:ring-2 focus:ring-accent/60 text-sm max-w-sm"
+          >
+            <option value="">Selecionar...</option>
+            {llmResources.map(r => (
+              <option key={r.resourceKey} value={r.resourceKey}>{r.name}</option>
+            ))}
+          </select>
+        )}
+        {messages.length > 0 && (
+          <button
+            onClick={() => { setMessages([]); setExpandedResults(new Set()); }}
+            className="ml-auto text-muted text-xs hover:text-slate-200 transition-colors"
+          >
+            Limpar chat
+          </button>
+        )}
+      </div>
+
+      {/* Messages area */}
+      <div className="flex-1 overflow-y-auto space-y-4 pr-1 mb-4">
+        {messages.length === 0 && (
+          <div className="flex items-center justify-center h-full">
+            <div className="text-center space-y-3">
+              <p className="text-muted text-sm">Digite uma mensagem para testar as MCP Tools</p>
+              <div className="flex flex-wrap gap-2 justify-center">
+                {['Listar o cliente com CPF 123.456.789-01', 'Qual o risco do cliente 123.456.789-01?', 'Listar todos os assistentes'].map((ex, i) => (
+                  <button
+                    key={i}
+                    onClick={() => setInput(ex)}
+                    className="px-3 py-1.5 rounded-md bg-surface-raised border border-border text-xs text-slate-300 hover:text-slate-100 hover:border-slate-500 transition-colors"
+                  >
+                    {ex}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {messages.map((msg, idx) => (
+          <div key={idx} className={`flex ${msg.role === 'user' ? 'justify-end' : 'justify-start'}`}>
+            <div className={`max-w-[85%] rounded-lg px-4 py-3 ${
+              msg.role === 'user'
+                ? 'bg-accent/20 border border-accent/30 text-slate-100'
+                : 'bg-surface-raised border border-border text-slate-200'
+            }`}>
+              {/* Tool badge */}
+              {msg.toolCall && (
+                <div className="flex items-center gap-2 mb-2 flex-wrap">
+                  <span className={`px-1.5 py-0.5 rounded text-[10px] font-bold font-mono ${METHOD_COLORS[msg.toolCall.method || 'GET'] ?? 'bg-slate-500/20 text-slate-300'}`}>
+                    {msg.toolCall.method}
+                  </span>
+                  <span className="text-cyan-400 font-mono text-xs font-semibold">{msg.toolCall.toolName}</span>
+                  <span className="text-muted text-[10px] font-mono">{msg.toolCall.path}</span>
+                  {msg.toolCall.status && (
+                    <span className={`text-[10px] font-mono ${msg.toolCall.status < 300 ? 'text-emerald-400' : 'text-rose-400'}`}>
+                      {msg.toolCall.status}
+                    </span>
+                  )}
+                </div>
+              )}
+
+              {/* Message text */}
+              <p className="text-sm leading-relaxed whitespace-pre-wrap">{msg.content}</p>
+
+              {/* Tool result (collapsible) */}
+              {msg.toolCall?.result && (
+                <div className="mt-3">
+                  <button
+                    onClick={() => toggleResult(idx)}
+                    className="flex items-center gap-1.5 text-[10px] text-muted hover:text-slate-200 transition-colors"
+                  >
+                    <span className={`transition-transform ${expandedResults.has(idx) ? 'rotate-90' : ''}`}>›</span>
+                    {expandedResults.has(idx) ? 'Ocultar resultado' : 'Ver resultado'}
+                  </button>
+                  {expandedResults.has(idx) && (
+                    <pre className="mt-2 text-[11px] text-slate-200 bg-surface-hover rounded p-3 border border-slate-600/40 overflow-x-auto max-h-80 overflow-y-auto whitespace-pre-wrap">
+                      {JSON.stringify(msg.toolCall.result, null, 2)}
+                    </pre>
+                  )}
+                </div>
+              )}
+            </div>
+          </div>
+        ))}
+
+        {sending && (
+          <div className="flex justify-start">
+            <div className="bg-surface-raised border border-border rounded-lg px-4 py-3">
+              <div className="flex items-center gap-2">
+                <span className="w-2 h-2 rounded-full bg-accent animate-pulse" />
+                <span className="text-muted text-xs">Processando...</span>
+              </div>
+            </div>
+          </div>
+        )}
+
+        <div ref={chatEndRef} />
+      </div>
+
+      {/* Input bar */}
+      <div className="flex gap-2">
+        <input
+          type="text"
+          value={input}
+          onChange={(e) => setInput(e.target.value)}
+          onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); handleSend(); } }}
+          placeholder={selectedLLM ? 'Digite uma mensagem...' : 'Selecione um LLM primeiro...'}
+          disabled={!selectedLLM || sending}
+          className="flex-1 rounded-md px-4 py-3 bg-surface-hover text-slate-100 placeholder:text-slate-500 border border-slate-600/40 focus:outline-none focus:ring-2 focus:ring-accent/60 focus:border-accent/40 transition-colors text-sm disabled:opacity-40"
+        />
+        <button
+          onClick={handleSend}
+          disabled={!input.trim() || !selectedLLM || sending}
+          className="px-5 py-3 rounded-md bg-accent text-white text-sm font-semibold disabled:opacity-40 hover:opacity-90 transition-opacity"
+        >
+          Enviar
+        </button>
+      </div>
+    </div>
+  );
+}
+
 /* ─── Main Page ─────────────────────────────────────────────────────────────── */
 
 export default function MCPToolsPage() {
@@ -743,6 +961,7 @@ export default function MCPToolsPage() {
 
       {/* Tab content */}
       {tab === 'Tools' && <ToolsTab tools={tools} loading={loading} onRefresh={loadData} />}
+      {tab === 'Chat' && <ChatTab llmResources={llmResources} />}
       {tab === 'Generate Tools' && <GenerateToolsTab llmResources={llmResources} onRefresh={loadData} />}
       {tab === 'Generate Capability' && <GenerateCapabilityTab tools={tools} llmResources={llmResources} />}
     </div>

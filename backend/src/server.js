@@ -1448,6 +1448,141 @@ Return ONLY valid JSON.`
   }
 });
 
+// ─── Tools Chat: intent → tool selection → execution ─────────────────────────
+
+const INTERNAL_SERVICE_MAP = {
+  context: `http://localhost:${port}`,
+  bff: process.env.BFF_INTERNAL_BASE_URL || 'http://localhost:5000',
+  orchestrator: process.env.ORCH_INTERNAL_BASE_URL || 'http://localhost:4300',
+  registry: process.env.REGISTRY_INTERNAL_BASE_URL || 'http://localhost:4200',
+  journey: process.env.JOURNEY_INTERNAL_BASE_URL || 'http://localhost:4400',
+  resource: process.env.RESOURCE_INTERNAL_BASE_URL || 'http://localhost:4500',
+};
+
+const BFF_BUILTIN_TOOLS = [
+  { name: 'getCustomerContext', display_name: 'Contexto do Cliente', description: 'Snapshot completo do contexto do cliente (segmento, lifecycle, produtos, risco, alertas, timeline). Requer CPF.', api_service: 'bff', api_method: 'POST', api_path: '/mcp/getCustomerContext', input_schema: { type: 'object', properties: { cpf: { type: 'string', description: 'CPF do cliente' } }, required: ['cpf'] } },
+  { name: 'getLifecycleStage', display_name: 'Lifecycle do Cliente', description: 'Estágio do ciclo de vida do cliente (onboarding, active, at-risk, churned). Requer CPF.', api_service: 'bff', api_method: 'POST', api_path: '/mcp/getLifecycleStage', input_schema: { type: 'object', properties: { cpf: { type: 'string', description: 'CPF do cliente' } }, required: ['cpf'] } },
+  { name: 'getRiskScore', display_name: 'Score de Risco', description: 'Score de risco de churn (0-100) e nível (LOW/MEDIUM/HIGH). Requer CPF.', api_service: 'bff', api_method: 'POST', api_path: '/mcp/getRiskScore', input_schema: { type: 'object', properties: { cpf: { type: 'string', description: 'CPF do cliente' } }, required: ['cpf'] } },
+  { name: 'recommendNextBestAction', display_name: 'Próxima Melhor Ação', description: 'Lista ranqueada de próximas melhores ações para o agente. Requer CPF.', api_service: 'bff', api_method: 'POST', api_path: '/mcp/recommendNextBestAction', input_schema: { type: 'object', properties: { cpf: { type: 'string', description: 'CPF do cliente' } }, required: ['cpf'] } },
+];
+
+app.post('/api/tools/chat', async (req, res) => {
+  const err = ensureDb(res); if (err) return err;
+  try {
+    const { message, llmResourceKey, history = [] } = req.body;
+    if (!message) return res.status(400).json({ message: 'message is required' });
+    if (!llmResourceKey) return res.status(400).json({ message: 'llmResourceKey is required' });
+
+    // 1. Fetch ACTIVE tools from DB
+    const toolsResult = await pool.query("SELECT * FROM tools WHERE status = 'ACTIVE'");
+    const dbTools = toolsResult.rows;
+
+    // 2. Build tool catalog for prompt
+    const allTools = [...BFF_BUILTIN_TOOLS, ...dbTools];
+    const toolCatalog = allTools.map(t =>
+      `- ${t.name} (${t.api_method} ${t.api_path}) [service: ${t.api_service}]\n  Description: ${t.description}\n  Input: ${JSON.stringify(t.input_schema)}`
+    ).join('\n\n');
+
+    // 3. Call LLM for intent understanding + tool selection
+    const messages = [
+      {
+        role: 'system',
+        content: `Você é um assistente de atendimento ao cliente com acesso a tools MCP. Analise a mensagem do usuário e decida qual tool executar.
+
+TOOLS DISPONÍVEIS:
+${toolCatalog}
+
+INSTRUÇÕES:
+- Analise a mensagem e selecione a tool mais adequada
+- Extraia os parâmetros necessários da mensagem (CPF, IDs, filtros, etc.)
+- Se a mensagem contém um CPF (formato XXX.XXX.XXX-XX ou só números), extraia-o
+- Se a tool precisa de parâmetros que não foram fornecidos, retorne action "ask" pedindo os dados
+- Para tools com path params como :cpf ou :customerId, coloque no campo "pathParams"
+- Para tools POST, coloque dados no campo "body"
+- Para tools GET com query params, coloque no campo "queryParams"
+
+RESPONDA em JSON com:
+{
+  "action": "execute" | "ask" | "chat",
+  "tool": "toolName",
+  "pathParams": { "cpf": "123.456.789-01" },
+  "queryParams": { "status": "ACTIVE" },
+  "body": { "cpf": "123.456.789-01" },
+  "summary": "Resumo em português do que será feito",
+  "question": "Pergunta se action=ask"
+}
+
+Se nenhuma tool se aplica, use action "chat" e responda normalmente em "summary".`
+      },
+      ...history.map(h => ({ role: h.role, content: h.content })),
+      { role: 'user', content: message }
+    ];
+
+    const llmResponse = await callLLM(llmResourceKey, messages);
+
+    // 4. If action is not "execute", return LLM response directly
+    if (llmResponse.action !== 'execute' || !llmResponse.tool) {
+      return res.json({
+        action: llmResponse.action || 'chat',
+        summary: llmResponse.summary || llmResponse.question || 'Não entendi. Pode reformular?',
+        toolName: null,
+        parameters: null,
+        result: null,
+      });
+    }
+
+    // 5. Find the tool and execute it
+    const selectedTool = allTools.find(t => t.name === llmResponse.tool);
+    if (!selectedTool) {
+      return res.json({ action: 'chat', summary: `Tool "${llmResponse.tool}" não encontrada.`, toolName: null, parameters: null, result: null });
+    }
+
+    const serviceBase = INTERNAL_SERVICE_MAP[selectedTool.api_service] || INTERNAL_SERVICE_MAP.context;
+
+    // Build URL: replace path params
+    let urlPath = selectedTool.api_path;
+    const pathParams = llmResponse.pathParams || {};
+    for (const [key, val] of Object.entries(pathParams)) {
+      urlPath = urlPath.replace(`:${key}`, encodeURIComponent(String(val)));
+    }
+
+    // Add query params for GET
+    const queryParams = llmResponse.queryParams || {};
+    const qs = new URLSearchParams();
+    for (const [k, v] of Object.entries(queryParams)) qs.set(k, String(v));
+    const queryString = qs.toString() ? `?${qs.toString()}` : '';
+
+    const targetUrl = `${serviceBase}${urlPath}${queryString}`;
+    const method = selectedTool.api_method;
+
+    const fetchOpts = {
+      method,
+      headers: { 'Content-Type': 'application/json', 'x-role': 'admin' },
+      signal: AbortSignal.timeout(15000),
+    };
+    if (['POST', 'PUT', 'PATCH'].includes(method) && llmResponse.body) {
+      fetchOpts.body = JSON.stringify(llmResponse.body);
+    }
+
+    const toolRes = await fetch(targetUrl, fetchOpts);
+    const toolData = await toolRes.json();
+
+    return res.json({
+      action: 'execute',
+      summary: llmResponse.summary,
+      toolName: selectedTool.name,
+      displayName: selectedTool.display_name,
+      method: selectedTool.api_method,
+      path: urlPath,
+      parameters: { pathParams, queryParams, body: llmResponse.body },
+      result: toolData,
+      status: toolRes.status,
+    });
+  } catch (error) {
+    return res.status(500).json({ message: 'Chat processing failed', error: error.message });
+  }
+});
+
 // ─── Test Connection (server-side proxy to avoid CORS) ───────────────────────
 
 app.post('/api/test-connection', async (req, res) => {
