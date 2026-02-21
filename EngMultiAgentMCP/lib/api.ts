@@ -238,3 +238,13 @@ export async function executeMcpAction(appId: string, sessionId: string, payload
 export async function fetchLlmResources() {
   return request(`${API_PROXY}/resource/api/resources?type=LLM_PROVIDER&page=1&pageSize=50`);
 }
+
+/* ─── Memory Layer ────────────────────────────────────────────────────────── */
+
+export async function fetchSessionMemory(appId: string, sessionId: string) {
+  return request(`${API_PROXY}/context/api/mcp/apps/${appId}/sessions/${sessionId}/memory`);
+}
+
+export async function fetchCustomerMemory(cpf: string) {
+  return request(`${API_PROXY}/context/api/mcp/customers/${encodeURIComponent(cpf)}/memory`);
+}

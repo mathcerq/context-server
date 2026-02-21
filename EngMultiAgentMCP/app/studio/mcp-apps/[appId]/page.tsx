@@ -3,7 +3,7 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import Link from 'next/link';
 import { useQuery } from '@/hooks/use-query';
-import { fetchMcpApp, fetchMcpSessions, fetchMcpSession, processMcpMessage, executeMcpAction, updateMcpApp } from '@/lib/api';
+import { fetchMcpApp, fetchMcpSessions, fetchMcpSession, processMcpMessage, executeMcpAction, updateMcpApp, fetchSessionMemory, fetchCustomerMemory } from '@/lib/api';
 import { PageHeader } from '@/components/page-header';
 import { StatusBadge } from '@/components/status-badge';
 
@@ -27,6 +27,19 @@ interface McpResponse {
   capabilities: { capabilityKey: string; status: string; duration_ms?: number; output?: any; error?: string }[];
   actions: { label: string; capability: string | null }[];
   transitions: { to: string; description: string; priority?: number; conditionPass?: boolean }[];
+  memory?: { turnCount: number; customerMemoryItems: number; journeyStagesVisited: number } | null;
+}
+
+interface MemoryData {
+  conversational: any[];
+  journeyState: any[];
+  operationalEvents: any[];
+  customerMemory: {
+    learnedFacts: Record<string, any>;
+    preferences: Record<string, any>;
+    riskFlags: Record<string, any>;
+    interactionNotes: any[];
+  };
 }
 
 /* ─── Main Page ────────────────────────────────────────────────────────────── */
@@ -46,6 +59,9 @@ export default function McpAppConsolePage({ params }: { params: { appId: string 
   const [lastActions, setLastActions] = useState<McpResponse['actions']>([]);
   const [lastTransitions, setLastTransitions] = useState<McpResponse['transitions']>([]);
   const [expandedCaps, setExpandedCaps] = useState<Set<number>>(new Set());
+  const [memoryData, setMemoryData] = useState<MemoryData | null>(null);
+  const [memoryMeta, setMemoryMeta] = useState<McpResponse['memory']>(null);
+  const [rightTab, setRightTab] = useState<'journey' | 'memory'>('journey');
 
   const scrollRef = useRef<HTMLDivElement>(null);
 
@@ -63,6 +79,11 @@ export default function McpAppConsolePage({ params }: { params: { appId: string 
       if (s.current_stage_key) {
         setJourneyState({ journeyId: s.current_journey_id, journeyName: '', currentStage: s.current_stage_key, stageName: s.current_stage_key, stageType: 'NORMAL' });
       }
+      // Load memory for this session
+      try {
+        const mem = await fetchSessionMemory(params.appId, sid);
+        setMemoryData(mem);
+      } catch {}
     } catch {
       // ignore
     }
@@ -90,10 +111,17 @@ export default function McpAppConsolePage({ params }: { params: { appId: string 
       // Update journey state
       if (response.journey) setJourneyState(response.journey);
 
-      // Store capabilities, actions, transitions
+      // Store capabilities, actions, transitions, memory
       setLastCapabilities(response.capabilities || []);
       setLastActions(response.actions || []);
       setLastTransitions(response.transitions || []);
+      if (response.memory) setMemoryMeta(response.memory);
+
+      // Refresh memory data
+      const sid = response.sessionId || sessionId;
+      if (sid) {
+        fetchSessionMemory(params.appId, sid).then(setMemoryData).catch(() => {});
+      }
 
       // Add assistant message
       const assistantMsg: McpMessage = {
@@ -142,6 +170,8 @@ export default function McpAppConsolePage({ params }: { params: { appId: string 
     setLastActions([]);
     setLastTransitions([]);
     setExpandedCaps(new Set());
+    setMemoryData(null);
+    setMemoryMeta(null);
   };
 
   if (appQuery.isLoading) return <div className="card p-6">Loading...</div>;
@@ -272,72 +302,95 @@ export default function McpAppConsolePage({ params }: { params: { appId: string 
             </div>
           </div>
 
-          {/* Right: Journey State */}
-          <div className="w-80 flex flex-col gap-4">
-            {/* Journey info */}
-            <div className="card p-4">
-              <h3 className="text-xs font-semibold uppercase tracking-wide mb-3">Journey State</h3>
-              {journeyState ? (
-                <div className="space-y-2 text-xs">
-                  <div className="flex items-center gap-2">
-                    <span className="w-2 h-2 rounded-full bg-emerald-500" />
-                    <span className="font-semibold">{journeyState.journeyName || 'Journey'}</span>
-                  </div>
-                  <div className="flex items-center justify-between rounded-lg bg-surface-hover px-3 py-2">
-                    <span className="text-muted">Stage</span>
-                    <span className="font-mono font-semibold">{journeyState.stageName || journeyState.currentStage}</span>
-                  </div>
-                  <div className="flex items-center justify-between rounded-lg bg-surface-hover px-3 py-2">
-                    <span className="text-muted">Type</span>
-                    <StatusBadge value={journeyState.stageType} />
-                  </div>
-                </div>
-              ) : (
-                <p className="text-xs text-muted">Nenhuma jornada ativa.</p>
-              )}
+          {/* Right: Journey + Memory Panel */}
+          <div className="w-80 flex flex-col gap-0 overflow-hidden">
+            {/* Tab switcher */}
+            <div className="flex border-b border-border bg-surface-raised rounded-t-2xl">
+              <button onClick={() => setRightTab('journey')}
+                className={`flex-1 px-3 py-2 text-xs font-semibold transition-colors ${rightTab === 'journey' ? 'text-white border-b-2 border-accent' : 'text-muted hover:text-slate-200'}`}>
+                Journey
+              </button>
+              <button onClick={() => setRightTab('memory')}
+                className={`flex-1 px-3 py-2 text-xs font-semibold transition-colors relative ${rightTab === 'memory' ? 'text-white border-b-2 border-accent' : 'text-muted hover:text-slate-200'}`}>
+                Memory
+                {memoryMeta && memoryMeta.customerMemoryItems > 0 && (
+                  <span className="absolute top-1 right-2 w-2 h-2 rounded-full bg-cyan-400" />
+                )}
+              </button>
             </div>
 
-            {/* Capabilities executed */}
-            <div className="card p-4 flex-1 overflow-y-auto">
-              <h3 className="text-xs font-semibold uppercase tracking-wide mb-3">Capabilities</h3>
-              {lastCapabilities.length === 0 ? (
-                <p className="text-xs text-muted">Nenhuma capability executada.</p>
-              ) : (
-                <div className="space-y-2">
-                  {lastCapabilities.map((cap, i) => (
-                    <div key={i} className="rounded-lg bg-surface-hover px-3 py-2 text-xs">
-                      <div className="flex items-center justify-between">
-                        <span className="font-mono font-medium">{cap.capabilityKey}</span>
-                        <span className={`text-[10px] font-semibold ${cap.status === 'SUCCEEDED' ? 'text-emerald-400' : 'text-rose-400'}`}>
-                          {cap.status}
-                        </span>
+            <div className="flex-1 overflow-y-auto space-y-4 p-2 pt-3">
+              {rightTab === 'journey' ? (
+                <>
+                  {/* Journey info */}
+                  <div className="card p-4">
+                    <h3 className="text-xs font-semibold uppercase tracking-wide mb-3">Journey State</h3>
+                    {journeyState ? (
+                      <div className="space-y-2 text-xs">
+                        <div className="flex items-center gap-2">
+                          <span className="w-2 h-2 rounded-full bg-emerald-500" />
+                          <span className="font-semibold">{journeyState.journeyName || 'Journey'}</span>
+                        </div>
+                        <div className="flex items-center justify-between rounded-lg bg-surface-hover px-3 py-2">
+                          <span className="text-muted">Stage</span>
+                          <span className="font-mono font-semibold">{journeyState.stageName || journeyState.currentStage}</span>
+                        </div>
+                        <div className="flex items-center justify-between rounded-lg bg-surface-hover px-3 py-2">
+                          <span className="text-muted">Type</span>
+                          <StatusBadge value={journeyState.stageType} />
+                        </div>
                       </div>
-                      {cap.duration_ms && <span className="text-muted text-[10px]">{cap.duration_ms}ms</span>}
+                    ) : (
+                      <p className="text-xs text-muted">Nenhuma jornada ativa.</p>
+                    )}
+                  </div>
+
+                  {/* Capabilities executed */}
+                  <div className="card p-4">
+                    <h3 className="text-xs font-semibold uppercase tracking-wide mb-3">Capabilities</h3>
+                    {lastCapabilities.length === 0 ? (
+                      <p className="text-xs text-muted">Nenhuma capability executada.</p>
+                    ) : (
+                      <div className="space-y-2">
+                        {lastCapabilities.map((cap, i) => (
+                          <div key={i} className="rounded-lg bg-surface-hover px-3 py-2 text-xs">
+                            <div className="flex items-center justify-between">
+                              <span className="font-mono font-medium">{cap.capabilityKey}</span>
+                              <span className={`text-[10px] font-semibold ${cap.status === 'SUCCEEDED' ? 'text-emerald-400' : 'text-rose-400'}`}>
+                                {cap.status}
+                              </span>
+                            </div>
+                            {cap.duration_ms && <span className="text-muted text-[10px]">{cap.duration_ms}ms</span>}
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Transitions */}
+                  {lastTransitions.length > 0 && (
+                    <div className="card p-4">
+                      <h3 className="text-xs font-semibold uppercase tracking-wide mb-3">Transitions</h3>
+                      <div className="space-y-1">
+                        {lastTransitions.map((t, i) => (
+                          <div key={i} className="flex items-center gap-2 text-xs">
+                            <span className="text-muted">&rarr;</span>
+                            <span className="font-mono">{t.to}</span>
+                            {t.conditionPass !== undefined && (
+                              <span className={`text-[10px] ${t.conditionPass ? 'text-emerald-400' : 'text-rose-400'}`}>
+                                {t.conditionPass ? 'pass' : 'fail'}
+                              </span>
+                            )}
+                          </div>
+                        ))}
+                      </div>
                     </div>
-                  ))}
-                </div>
+                  )}
+                </>
+              ) : (
+                <MemoryPanel memory={memoryData} meta={memoryMeta} />
               )}
             </div>
-
-            {/* Transitions */}
-            {lastTransitions.length > 0 && (
-              <div className="card p-4">
-                <h3 className="text-xs font-semibold uppercase tracking-wide mb-3">Transitions</h3>
-                <div className="space-y-1">
-                  {lastTransitions.map((t, i) => (
-                    <div key={i} className="flex items-center gap-2 text-xs">
-                      <span className="text-muted">&rarr;</span>
-                      <span className="font-mono">{t.to}</span>
-                      {t.conditionPass !== undefined && (
-                        <span className={`text-[10px] ${t.conditionPass ? 'text-emerald-400' : 'text-rose-400'}`}>
-                          {t.conditionPass ? 'pass' : 'fail'}
-                        </span>
-                      )}
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
           </div>
         </div>
       )}
@@ -409,6 +462,145 @@ function MessageBubble({ msg, index, expandedCaps, setExpandedCaps }: {
                   </span>
                 ))}
               </div>
+            )}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/* ─── Memory Panel ─────────────────────────────────────────────────────────── */
+
+function MemoryPanel({ memory, meta }: { memory: MemoryData | null; meta: McpResponse['memory'] }) {
+  const [expandedSection, setExpandedSection] = useState<string | null>('customer');
+
+  const toggle = (section: string) => setExpandedSection(prev => prev === section ? null : section);
+
+  if (!memory && !meta) {
+    return (
+      <div className="card p-4">
+        <p className="text-xs text-muted text-center py-4">Envie uma mensagem para ativar o Memory Layer.</p>
+      </div>
+    );
+  }
+
+  const customerMem = memory?.customerMemory;
+  const factsCount = customerMem ? Object.keys(customerMem.learnedFacts || {}).length : 0;
+  const flagsCount = customerMem ? Object.keys(customerMem.riskFlags || {}).length : 0;
+  const prefsCount = customerMem ? Object.keys(customerMem.preferences || {}).length : 0;
+
+  return (
+    <div className="space-y-3">
+      {/* Summary stats */}
+      {meta && (
+        <div className="card p-3">
+          <div className="grid grid-cols-3 gap-2 text-center">
+            <div>
+              <p className="text-lg font-bold text-cyan-400">{meta.turnCount || 0}</p>
+              <p className="text-[10px] text-muted uppercase">Turnos</p>
+            </div>
+            <div>
+              <p className="text-lg font-bold text-violet-400">{meta.journeyStagesVisited || 0}</p>
+              <p className="text-[10px] text-muted uppercase">Stages</p>
+            </div>
+            <div>
+              <p className="text-lg font-bold text-amber-400">{meta.customerMemoryItems || 0}</p>
+              <p className="text-[10px] text-muted uppercase">Fatos</p>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Customer Memory */}
+      <div className="card overflow-hidden">
+        <button onClick={() => toggle('customer')}
+          className="w-full flex items-center justify-between px-4 py-3 text-xs font-semibold uppercase tracking-wide hover:bg-surface-hover transition-colors">
+          <span>Customer Memory</span>
+          <span className="text-muted">{expandedSection === 'customer' ? '▼' : '▶'} {factsCount + flagsCount + prefsCount}</span>
+        </button>
+        {expandedSection === 'customer' && customerMem && (
+          <div className="px-4 pb-3 space-y-2">
+            {factsCount === 0 && flagsCount === 0 && prefsCount === 0 ? (
+              <p className="text-[10px] text-muted">Nenhuma memória de cliente ainda.</p>
+            ) : (
+              <>
+                {Object.entries(customerMem.learnedFacts || {}).map(([key, val]) => (
+                  <div key={key} className="rounded-lg bg-surface-hover px-3 py-1.5 text-xs">
+                    <span className="text-cyan-400 font-mono text-[10px]">{key}</span>
+                    <p className="text-slate-300 mt-0.5">{typeof val === 'object' ? JSON.stringify(val) : String(val)}</p>
+                  </div>
+                ))}
+                {Object.entries(customerMem.riskFlags || {}).map(([key, val]) => (
+                  <div key={key} className="rounded-lg bg-rose-500/10 border border-rose-500/20 px-3 py-1.5 text-xs">
+                    <span className="text-rose-400 font-mono text-[10px]">{key}</span>
+                    <p className="text-slate-300 mt-0.5">{typeof val === 'object' ? JSON.stringify(val) : String(val)}</p>
+                  </div>
+                ))}
+                {Object.entries(customerMem.preferences || {}).map(([key, val]) => (
+                  <div key={key} className="rounded-lg bg-violet-500/10 border border-violet-500/20 px-3 py-1.5 text-xs">
+                    <span className="text-violet-400 font-mono text-[10px]">{key}</span>
+                    <p className="text-slate-300 mt-0.5">{typeof val === 'object' ? JSON.stringify(val) : String(val)}</p>
+                  </div>
+                ))}
+              </>
+            )}
+          </div>
+        )}
+      </div>
+
+      {/* Journey History */}
+      <div className="card overflow-hidden">
+        <button onClick={() => toggle('journey')}
+          className="w-full flex items-center justify-between px-4 py-3 text-xs font-semibold uppercase tracking-wide hover:bg-surface-hover transition-colors">
+          <span>Journey History</span>
+          <span className="text-muted">{expandedSection === 'journey' ? '▼' : '▶'} {memory?.journeyState?.length || 0}</span>
+        </button>
+        {expandedSection === 'journey' && memory?.journeyState && (
+          <div className="px-4 pb-3 space-y-1.5">
+            {memory.journeyState.length === 0 ? (
+              <p className="text-[10px] text-muted">Nenhuma transicao de jornada.</p>
+            ) : (
+              memory.journeyState.map((state: any, i: number) => (
+                <div key={i} className="flex items-center gap-2 text-xs">
+                  <span className="w-1.5 h-1.5 rounded-full bg-accent shrink-0" />
+                  <span className="font-mono text-[10px] font-medium">{state.stage_key}</span>
+                  <span className="text-muted text-[10px]">
+                    {state.stage_name || state.stage_type}
+                  </span>
+                  {state.capabilities_executed?.length > 0 && (
+                    <span className="text-[10px] text-emerald-400 ml-auto">{state.capabilities_executed.length} caps</span>
+                  )}
+                </div>
+              ))
+            )}
+          </div>
+        )}
+      </div>
+
+      {/* Operational Events */}
+      <div className="card overflow-hidden">
+        <button onClick={() => toggle('events')}
+          className="w-full flex items-center justify-between px-4 py-3 text-xs font-semibold uppercase tracking-wide hover:bg-surface-hover transition-colors">
+          <span>Events</span>
+          <span className="text-muted">{expandedSection === 'events' ? '▼' : '▶'} {memory?.operationalEvents?.length || 0}</span>
+        </button>
+        {expandedSection === 'events' && memory?.operationalEvents && (
+          <div className="px-4 pb-3 space-y-1 max-h-60 overflow-y-auto">
+            {memory.operationalEvents.length === 0 ? (
+              <p className="text-[10px] text-muted">Nenhum evento registrado.</p>
+            ) : (
+              memory.operationalEvents.slice(-30).reverse().map((evt: any, i: number) => (
+                <div key={i} className="flex items-center gap-2 text-[10px] py-0.5">
+                  <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                    evt.event_type.includes('failed') ? 'bg-rose-500' :
+                    evt.event_type.includes('llm') ? 'bg-violet-500' :
+                    evt.event_type.includes('capability') ? 'bg-emerald-500' : 'bg-slate-500'
+                  }`} />
+                  <span className="font-mono text-muted">{evt.event_type}</span>
+                  {evt.duration_ms && <span className="text-slate-500 ml-auto">{evt.duration_ms}ms</span>}
+                </div>
+              ))
             )}
           </div>
         )}

@@ -2,6 +2,7 @@ import express from 'express';
 import dotenv from 'dotenv';
 import { randomUUID } from 'crypto';
 import pg from 'pg';
+import { createMemoryModule } from './memory.js';
 
 dotenv.config();
 
@@ -51,6 +52,10 @@ if (pool) {
     );
   `).catch(e => console.error('MCP tables auto-create:', e.message));
 }
+
+// Initialize Memory Layer
+const memory = pool ? createMemoryModule(pool) : null;
+if (memory) memory.ensureTables();
 
 app.use(express.json());
 
@@ -1868,6 +1873,22 @@ app.post('/api/mcp/apps/:appId/process', async (req, res) => {
 
     const history = session.history_json || [];
 
+    // 2b. Load structured memory + customer operational data
+    let mem = null;
+    let customerData = null;
+    let contextPack = '';
+    if (memory) {
+      try {
+        mem = await memory.loadMemory(session.id, session.customer_cpf);
+        if (session.customer_cpf) {
+          try { customerData = await fetchOperationalData(session.customer_cpf); } catch {}
+        }
+        contextPack = memory.buildContextPack(mem, app, customerData);
+      } catch (memErr) {
+        console.error('Memory load error:', memErr.message);
+      }
+    }
+
     // 3. Intent classification via LLM
     const classificationPrompt = app.system_prompt || `Você é um classificador de intenções para atendimento ao cliente de telecomunicações.
 Analise a mensagem e retorne APENAS JSON com:
@@ -1881,18 +1902,25 @@ Domínio: ${app.domain}. Produto: ${app.product_key}.
 Se a mensagem for uma saudação ou não tiver intenção clara, use intent "greeting" com confidence 0.3.`;
 
     let intentResult;
+    const classificationStart = Date.now();
     try {
       const llmMessages = [
-        { role: 'system', content: classificationPrompt },
+        { role: 'system', content: classificationPrompt + contextPack },
         ...history.slice(-10).map(h => ({ role: h.role, content: h.content })),
         { role: 'user', content: message }
       ];
       intentResult = await callLLM(app.llm_resource_key, llmMessages);
+      if (memory) {
+        memory.logOperationalEvent(session.id, 'llm.intent_classification', {
+          intent: intentResult.intent, confidence: intentResult.confidence, entities: intentResult.entities
+        }, Date.now() - classificationStart).catch(() => {});
+      }
     } catch (llmErr) {
       // LLM failed — return graceful fallback
       const fallbackMsg = `Não consegui processar sua mensagem. Erro na classificação: ${llmErr.message}`;
       const newHistory = [...history, { role: 'user', content: message }, { role: 'assistant', content: fallbackMsg }];
       await pool.query('UPDATE mcp_sessions SET history_json = $2::jsonb, updated_at = NOW() WHERE id = $1', [session.id, JSON.stringify(newHistory)]);
+      if (memory) memory.logOperationalEvent(session.id, 'llm.intent_classification', { error: llmErr.message }, Date.now() - classificationStart).catch(() => {});
       return res.json({ sessionId: session.id, message: fallbackMsg, intent: null, journey: null, capabilities: [], actions: [], transitions: [] });
     }
 
@@ -1934,6 +1962,15 @@ Se a mensagem for uma saudação ou não tiver intenção clara, use intent "gre
     } catch (journeyErr) {
       // Journey resolution failed — continue without it
       console.error('Journey resolve error:', journeyErr.message);
+      if (memory) memory.logOperationalEvent(session.id, 'journey.resolve_failed', { error: journeyErr.message }).catch(() => {});
+    }
+
+    // Log journey resolution
+    if (memory && journeyResult) {
+      memory.logOperationalEvent(session.id, 'journey.resolved', {
+        journeyId: journeyResult.journey?.id, stageKey: journeyResult.stage?.stageKey,
+        stepsCount: journeyResult.executionBlueprint?.steps?.length || 0
+      }).catch(() => {});
     }
 
     // 6. Execute capabilities from blueprint
@@ -1955,14 +1992,19 @@ Se a mensagem for uma saudação ou não tiver intenção clara, use intent "gre
             signal: AbortSignal.timeout(15000)
           });
           const execData = await execRes.json();
-          capabilities.push({
+          const capEntry = {
             capabilityKey: step.capabilityKey,
             status: execData.status || (execRes.ok ? 'SUCCEEDED' : 'FAILED'),
             duration_ms: execData.duration_ms,
             output: execData.output_json || execData
-          });
+          };
+          capabilities.push(capEntry);
+          if (memory) memory.logOperationalEvent(session.id, capEntry.status === 'SUCCEEDED' ? 'capability.executed' : 'capability.failed', {
+            capabilityKey: step.capabilityKey, duration_ms: capEntry.duration_ms
+          }, capEntry.duration_ms).catch(() => {});
         } catch (execErr) {
           capabilities.push({ capabilityKey: step.capabilityKey, status: 'FAILED', error: execErr.message });
+          if (memory) memory.logOperationalEvent(session.id, 'capability.failed', { capabilityKey: step.capabilityKey, error: execErr.message }).catch(() => {});
         }
       }
     }
@@ -2042,7 +2084,40 @@ Retorne JSON: { "message": "string", "suggestedActions": ["string"] }`
       [session.id, JSON.stringify(newHistory), JSON.stringify(newContext), newStage, journeyResult?.journey?.id || session.current_journey_id]
     );
 
+    // 8b. Persist structured memory (non-blocking)
+    if (memory) {
+      const turnIndex = history.length;
+      const memOps = [
+        memory.saveConversationalMemory(session.id, {
+          turnIndex, role: 'user', content: message,
+          intent: intentResult?.intent, confidence: intentResult?.confidence
+        }),
+        memory.saveConversationalMemory(session.id, {
+          turnIndex: turnIndex + 1, role: 'assistant', content: responseMessage,
+          capabilitiesUsed: capabilities.filter(c => c.status === 'SUCCEEDED').map(c => c.capabilityKey),
+          journeyStage: newStage
+        })
+      ];
+      if (journeyResult?.stage) {
+        memOps.push(memory.saveJourneyState(session.id, journeyResult, capabilities, session.current_stage_key));
+      }
+      if (session.customer_cpf) {
+        memOps.push(memory.updateCustomerMemory(session.customer_cpf, session.id, intentResult, capabilities));
+      }
+      // Summarize if conversation is getting long
+      if (turnIndex > 15) {
+        memOps.push(memory.summarizeOlderTurns(session.id, (msgs) => callLLM(app.llm_resource_key, msgs)));
+      }
+      Promise.all(memOps).catch(err => console.error('Memory persist error:', err.message));
+    }
+
     // 9. Return structured response
+    const memoryMeta = mem ? {
+      turnCount: (mem.conversational.turnCount || 0) + 2,
+      customerMemoryItems: Object.keys(mem.customer.learnedFacts || {}).length + Object.keys(mem.customer.riskFlags || {}).length,
+      journeyStagesVisited: mem.journeyState.stagesVisited?.length || 0
+    } : null;
+
     return res.json({
       sessionId: session.id,
       message: responseMessage,
@@ -2056,7 +2131,8 @@ Retorne JSON: { "message": "string", "suggestedActions": ["string"] }`
       } : null,
       capabilities,
       actions,
-      transitions
+      transitions,
+      memory: memoryMeta
     });
   } catch (error) {
     return res.status(500).json({ message: 'MCP processing failed', error: error.message });
@@ -2116,6 +2192,37 @@ app.post('/api/mcp/apps/:appId/sessions/:sessionId/action', async (req, res) => 
     return res.json({ sessionId: session.id, capability: capResult });
   } catch (error) {
     return res.status(500).json({ message: 'Action execution failed', error: error.message });
+  }
+});
+
+// ─── Memory API: session memory viewer ───────────────────────────────────────
+
+app.get('/api/mcp/apps/:appId/sessions/:sessionId/memory', async (req, res) => {
+  const err = ensureDb(res); if (err) return err;
+  if (!memory) return res.status(501).json({ message: 'Memory layer not available' });
+  try {
+    const sessionResult = await pool.query(
+      'SELECT id FROM mcp_sessions WHERE id = $1 AND app_id = $2',
+      [req.params.sessionId, req.params.appId]
+    );
+    if (!sessionResult.rowCount) return res.status(404).json({ message: 'Session not found' });
+    const data = await memory.getSessionMemory(req.params.sessionId);
+    return res.json(data);
+  } catch (error) {
+    return res.status(500).json({ message: 'Failed to load session memory', error: error.message });
+  }
+});
+
+// ─── Memory API: customer memory profile ─────────────────────────────────────
+
+app.get('/api/mcp/customers/:cpf/memory', async (req, res) => {
+  const err = ensureDb(res); if (err) return err;
+  if (!memory) return res.status(501).json({ message: 'Memory layer not available' });
+  try {
+    const data = await memory.getCustomerMemory(req.params.cpf);
+    return res.json(data);
+  } catch (error) {
+    return res.status(500).json({ message: 'Failed to load customer memory', error: error.message });
   }
 });
 

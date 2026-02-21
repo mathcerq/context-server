@@ -251,6 +251,71 @@ CREATE TABLE IF NOT EXISTS mcp_sessions (
 CREATE INDEX IF NOT EXISTS idx_mcp_sessions_app ON mcp_sessions(app_id);
 CREATE INDEX IF NOT EXISTS idx_mcp_sessions_status ON mcp_sessions(status);
 
+-- ─── Memory Layer ──────────────────────────────────────────────────────────────
+
+-- Conversational Memory: structured per-turn records with metadata
+CREATE TABLE IF NOT EXISTS memory_conversational (
+  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  session_id UUID NOT NULL REFERENCES mcp_sessions(id) ON DELETE CASCADE,
+  turn_index INTEGER NOT NULL,
+  role TEXT NOT NULL CHECK (role IN ('user','assistant','system')),
+  content TEXT NOT NULL,
+  intent TEXT,
+  confidence REAL,
+  capabilities_used TEXT[],
+  journey_stage TEXT,
+  is_summarized BOOLEAN DEFAULT false,
+  summary TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_mem_conv_session ON memory_conversational(session_id, turn_index);
+
+-- Journey State Memory: stage transitions and capability results per session
+CREATE TABLE IF NOT EXISTS memory_journey_state (
+  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  session_id UUID NOT NULL REFERENCES mcp_sessions(id) ON DELETE CASCADE,
+  journey_id UUID,
+  journey_name TEXT,
+  stage_key TEXT NOT NULL,
+  stage_name TEXT,
+  stage_type TEXT,
+  capabilities_executed JSONB DEFAULT '[]',
+  transition_from TEXT,
+  transition_reason TEXT,
+  context_snapshot JSONB DEFAULT '{}',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_mem_journey_session ON memory_journey_state(session_id, created_at);
+
+-- Operational Event Memory: unified audit log per session
+CREATE TABLE IF NOT EXISTS memory_operational_events (
+  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  session_id UUID NOT NULL REFERENCES mcp_sessions(id) ON DELETE CASCADE,
+  event_type TEXT NOT NULL,
+  event_data JSONB NOT NULL DEFAULT '{}',
+  actor TEXT DEFAULT 'system',
+  duration_ms INTEGER,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_mem_ops_session ON memory_operational_events(session_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_mem_ops_type ON memory_operational_events(event_type);
+
+-- Customer Memory: cross-session learned facts, preferences, risk flags
+CREATE TABLE IF NOT EXISTS memory_customer (
+  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  customer_cpf TEXT NOT NULL,
+  memory_type TEXT NOT NULL CHECK (memory_type IN ('learned_fact','preference','risk_flag','interaction_note')),
+  key TEXT NOT NULL,
+  value JSONB NOT NULL,
+  source_session_id UUID REFERENCES mcp_sessions(id),
+  confidence REAL DEFAULT 1.0,
+  expires_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_mem_customer_key ON memory_customer(customer_cpf, memory_type, key);
+CREATE INDEX IF NOT EXISTS idx_mem_customer_cpf ON memory_customer(customer_cpf);
+
 -- Seed: 50 customers with realistic Brazilian data
 INSERT INTO customers (cpf, full_name, birth_date, gender, marital_status, segment, lifetime_value, churn_score, risk_level, address_cep, address_state, address_city, address_street, address_number, address_complement)
 VALUES
