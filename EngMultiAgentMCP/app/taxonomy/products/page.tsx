@@ -6,17 +6,23 @@ import { PageHeader } from '@/components/page-header';
 interface Product {
   product_key?: string;
   productKey?: string;
+  name?: string;
   domain?: string;
   display_name?: string;
   displayName?: string;
+  owner_team?: string;
+  ownerTeam?: string;
+  is_active?: boolean;
   active?: boolean;
   [key: string]: unknown;
 }
 
 interface CreateProductForm {
   productKey: string;
+  name: string;
   domain: string;
-  displayName: string;
+  ownerTeam: string;
+  description: string;
 }
 
 const STATIC_DOMAINS = ['Vendas', 'Suporte', 'Atendimento', 'Cobranca', 'Onboarding'];
@@ -25,8 +31,12 @@ function getKey(p: Product) {
   return p.product_key ?? p.productKey ?? '—';
 }
 
-function getDisplayName(p: Product) {
-  return p.display_name ?? p.displayName ?? '—';
+function getName(p: Product) {
+  return p.name ?? p.display_name ?? p.displayName ?? '—';
+}
+
+function getOwnerTeam(p: Product) {
+  return p.owner_team ?? p.ownerTeam ?? '—';
 }
 
 export default function ProductsPage() {
@@ -40,8 +50,10 @@ export default function ProductsPage() {
 
   const [form, setForm] = useState<CreateProductForm>({
     productKey: '',
+    name: '',
     domain: STATIC_DOMAINS[0],
-    displayName: '',
+    ownerTeam: '',
+    description: '',
   });
 
   const loadProducts = async () => {
@@ -70,8 +82,8 @@ export default function ProductsPage() {
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!form.productKey.trim()) {
-      setCreateError('Product Key is required.');
+    if (!form.productKey.trim() || !form.name.trim() || !form.ownerTeam.trim()) {
+      setCreateError('Product Key, Name and Owner Team are required.');
       return;
     }
 
@@ -89,8 +101,8 @@ export default function ProductsPage() {
       if (!res.ok) {
         throw new Error(data?.error ?? data?.message ?? `Failed: ${res.status}`);
       }
-      setCreateSuccess(`Product "${form.displayName || form.productKey}" created.`);
-      setForm({ productKey: '', domain: STATIC_DOMAINS[0], displayName: '' });
+      setCreateSuccess(`Product "${form.name || form.productKey}" created.`);
+      setForm({ productKey: '', name: '', domain: STATIC_DOMAINS[0], ownerTeam: '', description: '' });
       setShowCreate(false);
       await loadProducts();
     } catch (err) {
@@ -145,7 +157,7 @@ export default function ProductsPage() {
         <div className="card p-5">
           <h3 className="text-slate-100 font-semibold text-sm uppercase tracking-wide mb-4">New Product</h3>
           <form onSubmit={handleCreate} className="space-y-4">
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
                 <label className="block text-slate-300 text-sm font-medium mb-1.5" htmlFor="productKey">
                   Product Key <span className="text-rose-400">*</span>
@@ -161,8 +173,22 @@ export default function ProductsPage() {
                 />
               </div>
               <div>
+                <label className="block text-slate-300 text-sm font-medium mb-1.5" htmlFor="name">
+                  Name <span className="text-rose-400">*</span>
+                </label>
+                <input
+                  id="name"
+                  type="text"
+                  value={form.name}
+                  onChange={(e) => handleFormChange('name', e.target.value)}
+                  placeholder="e.g. TIM Ultrafibra 600"
+                  className="w-full rounded-md px-3 py-2 bg-surface text-slate-200 placeholder:text-muted border border-border focus:outline-none focus:ring-2 focus:ring-accent/50 text-sm"
+                  required
+                />
+              </div>
+              <div>
                 <label className="block text-slate-300 text-sm font-medium mb-1.5" htmlFor="domain">
-                  Domain
+                  Domain <span className="text-rose-400">*</span>
                 </label>
                 <select
                   id="domain"
@@ -176,18 +202,32 @@ export default function ProductsPage() {
                 </select>
               </div>
               <div>
-                <label className="block text-slate-300 text-sm font-medium mb-1.5" htmlFor="displayName">
-                  Display Name
+                <label className="block text-slate-300 text-sm font-medium mb-1.5" htmlFor="ownerTeam">
+                  Owner Team <span className="text-rose-400">*</span>
                 </label>
                 <input
-                  id="displayName"
+                  id="ownerTeam"
                   type="text"
-                  value={form.displayName}
-                  onChange={(e) => handleFormChange('displayName', e.target.value)}
-                  placeholder="e.g. Gold Credit Card"
+                  value={form.ownerTeam}
+                  onChange={(e) => handleFormChange('ownerTeam', e.target.value)}
+                  placeholder="e.g. platform-team"
                   className="w-full rounded-md px-3 py-2 bg-surface text-slate-200 placeholder:text-muted border border-border focus:outline-none focus:ring-2 focus:ring-accent/50 text-sm"
+                  required
                 />
               </div>
+            </div>
+            <div>
+              <label className="block text-slate-300 text-sm font-medium mb-1.5" htmlFor="description">
+                Description
+              </label>
+              <input
+                id="description"
+                type="text"
+                value={form.description}
+                onChange={(e) => handleFormChange('description', e.target.value)}
+                placeholder="Optional description"
+                className="w-full rounded-md px-3 py-2 bg-surface text-slate-200 placeholder:text-muted border border-border focus:outline-none focus:ring-2 focus:ring-accent/50 text-sm"
+              />
             </div>
 
             {createError && (
@@ -243,10 +283,10 @@ export default function ProductsPage() {
               <thead>
                 <tr className="border-b border-border bg-surface-raised">
                   <th className="text-left px-4 py-3 text-muted font-medium uppercase text-xs tracking-wide">Product Key</th>
-                  <th className="text-left px-4 py-3 text-muted font-medium uppercase text-xs tracking-wide">Display Name</th>
+                  <th className="text-left px-4 py-3 text-muted font-medium uppercase text-xs tracking-wide">Name</th>
                   <th className="text-left px-4 py-3 text-muted font-medium uppercase text-xs tracking-wide">Domain</th>
+                  <th className="text-left px-4 py-3 text-muted font-medium uppercase text-xs tracking-wide">Owner Team</th>
                   <th className="text-left px-4 py-3 text-muted font-medium uppercase text-xs tracking-wide">Active</th>
-                  <th className="text-right px-4 py-3 text-muted font-medium uppercase text-xs tracking-wide">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border">
@@ -255,7 +295,7 @@ export default function ProductsPage() {
                     <td className="px-4 py-3">
                       <span className="font-mono text-slate-200 text-sm">{getKey(product)}</span>
                     </td>
-                    <td className="px-4 py-3 text-slate-300">{getDisplayName(product)}</td>
+                    <td className="px-4 py-3 text-slate-300">{getName(product)}</td>
                     <td className="px-4 py-3">
                       {product.domain ? (
                         <span className="px-2 py-0.5 rounded bg-accent/20 text-accent-light text-xs font-medium">
@@ -265,13 +305,14 @@ export default function ProductsPage() {
                         <span className="text-muted">—</span>
                       )}
                     </td>
+                    <td className="px-4 py-3 text-slate-300">{getOwnerTeam(product)}</td>
                     <td className="px-4 py-3">
-                      {product.active === true ? (
+                      {(product.is_active ?? product.active) === true ? (
                         <span className="inline-flex items-center gap-1 text-xs text-emerald-300">
                           <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
                           Active
                         </span>
-                      ) : product.active === false ? (
+                      ) : (product.is_active ?? product.active) === false ? (
                         <span className="inline-flex items-center gap-1 text-xs text-slate-400">
                           <span className="w-1.5 h-1.5 rounded-full bg-slate-500" />
                           Inactive
@@ -279,9 +320,6 @@ export default function ProductsPage() {
                       ) : (
                         <span className="text-muted text-xs">—</span>
                       )}
-                    </td>
-                    <td className="px-4 py-3 text-right">
-                      <span className="text-muted text-xs">—</span>
                     </td>
                   </tr>
                 ))}
