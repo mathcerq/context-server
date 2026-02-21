@@ -43,6 +43,7 @@ CREATE TABLE IF NOT EXISTS journeys (
   product_key TEXT NOT NULL,
   description TEXT,
   owner_team TEXT NOT NULL,
+  assistant_id TEXT,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   deleted_at TIMESTAMPTZ,

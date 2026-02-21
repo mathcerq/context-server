@@ -13,11 +13,12 @@ export default function JourneysListPage() {
   const router = useRouter();
   const query = useQuery({ queryKey: ['journeysList'], queryFn: fetchJourneys });
   const [showCreate, setShowCreate] = useState(false);
-  const [form, setForm] = useState({ name: '', domain: '', product_key: '', owner_team: '', description: '' });
+  const [form, setForm] = useState({ name: '', domain: '', product_key: '', owner_team: '', description: '', assistant_id: '' });
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [domains, setDomains] = useState<string[]>([]);
   const [products, setProducts] = useState<any[]>([]);
+  const [assistants, setAssistants] = useState<any[]>([]);
 
   useEffect(() => {
     fetch(`${API_PROXY}/journey/api/products`)
@@ -29,6 +30,10 @@ export default function JourneysListPage() {
         setDomains(uniqueDomains);
       })
       .catch(() => {});
+    fetch(`${API_PROXY}/context/api/assistants`)
+      .then(r => r.json())
+      .then(d => setAssistants(Array.isArray(d) ? d : d.items || []))
+      .catch(() => {});
   }, []);
 
   const handleCreate = async () => {
@@ -36,7 +41,9 @@ export default function JourneysListPage() {
     setCreating(true);
     setError(null);
     try {
-      const result = await createJourney(form);
+      const payload: any = { ...form };
+      if (!payload.assistant_id) delete payload.assistant_id;
+      const result = await createJourney(payload);
       router.push(`/studio/journeys/${result.id}`);
     } catch (err) {
       setError((err as Error).message);
@@ -78,20 +85,25 @@ export default function JourneysListPage() {
                 <th className="pb-2">Journey</th>
                 <th className="pb-2">Domain</th>
                 <th className="pb-2">Product</th>
+                <th className="pb-2">Assistant</th>
                 <th className="pb-2">Owner</th>
               </tr>
             </thead>
             <tbody>
-              {journeys.map((journey: any) => (
-                <tr key={journey.id} className="border-t border-border">
-                  <td className="py-3 font-medium">
-                    <Link href={`/studio/journeys/${journey.id}`} className="text-accent-light hover:underline">{journey.name}</Link>
-                  </td>
-                  <td className="py-3">{journey.domain}</td>
-                  <td className="py-3">{journey.product_key}</td>
-                  <td className="py-3">{journey.owner_team}</td>
-                </tr>
-              ))}
+              {journeys.map((journey: any) => {
+                const ast = assistants.find((a: any) => a.assistant_id === journey.assistant_id);
+                return (
+                  <tr key={journey.id} className="border-t border-border">
+                    <td className="py-3 font-medium">
+                      <Link href={`/studio/journeys/${journey.id}`} className="text-accent-light hover:underline">{journey.name}</Link>
+                    </td>
+                    <td className="py-3">{journey.domain}</td>
+                    <td className="py-3">{journey.product_key}</td>
+                    <td className="py-3">{ast ? ast.name : <span className="text-muted">—</span>}</td>
+                    <td className="py-3">{journey.owner_team}</td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         )}
@@ -129,6 +141,16 @@ export default function JourneysListPage() {
                     : products
                   ).map((p: any) => (
                     <option key={p.product_key} value={p.product_key}>{p.name}</option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="text-xs text-muted uppercase tracking-wide">Assistant</label>
+                <select value={form.assistant_id} onChange={(e) => setForm(f => ({ ...f, assistant_id: e.target.value }))}
+                  className="w-full mt-1 rounded-md px-3 py-2 bg-surface-hover text-slate-100 border border-slate-600/40 text-sm focus:outline-none focus:ring-2 focus:ring-accent/60">
+                  <option value="">Selecione o assistant...</option>
+                  {assistants.filter((a: any) => a.status === 'ACTIVE').map((a: any) => (
+                    <option key={a.assistant_id} value={a.assistant_id}>{a.name}</option>
                   ))}
                 </select>
               </div>

@@ -81,14 +81,33 @@ export async function fetchRegistryAudit() {
 
 /* ─── Journey CRUD ─────────────────────────────────────────────────────────── */
 
-export async function createJourney(payload: { name: string; domain: string; product_key: string; owner_team: string; description?: string }) {
+export async function createJourney(payload: { name: string; domain: string; product_key: string; owner_team: string; description?: string; assistant_id?: string }) {
+  const mapped = {
+    name: payload.name,
+    domain: payload.domain,
+    productKey: payload.product_key,
+    ownerTeam: payload.owner_team,
+    description: payload.description || '',
+    assistantId: payload.assistant_id || undefined,
+  };
   const res = await fetch(`${API_PROXY}/journey/api/journeys`, {
     method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'x-role': 'admin', 'x-actor-id': 'governance-console' },
+    body: JSON.stringify(mapped),
+  });
+  const body = await parseJson(res);
+  if (!res.ok) throw new Error(body.message || 'Failed to create journey');
+  return body;
+}
+
+export async function updateJourney(journeyId: string, payload: Record<string, unknown>) {
+  const res = await fetch(`${API_PROXY}/journey/api/journeys/${journeyId}`, {
+    method: 'PUT',
     headers: { 'Content-Type': 'application/json', 'x-role': 'admin', 'x-actor-id': 'governance-console' },
     body: JSON.stringify(payload),
   });
   const body = await parseJson(res);
-  if (!res.ok) throw new Error(body.message || 'Failed to create journey');
+  if (!res.ok) throw new Error(body.message || 'Failed to update journey');
   return body;
 }
 

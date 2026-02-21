@@ -161,7 +161,7 @@ async function syncGraphToTables(client, journeyVersionId, graph) {
 
 router.post('/journeys', async (req, res) => {
   try {
-    const { name, domain, productKey, description = '', ownerTeam } = req.body || {};
+    const { name, domain, productKey, description = '', ownerTeam, assistantId } = req.body || {};
     if (!name || !domain || !productKey || !ownerTeam) {
       return res.status(400).json({ message: 'Missing required fields: name, domain, productKey, ownerTeam' });
     }
@@ -176,17 +176,39 @@ router.post('/journeys', async (req, res) => {
 
     const created = await pool.query(
       `
-        INSERT INTO journeys (name, domain, product_key, description, owner_team)
-        VALUES ($1, $2, $3, $4, $5)
+        INSERT INTO journeys (name, domain, product_key, description, owner_team, assistant_id)
+        VALUES ($1, $2, $3, $4, $5, $6)
         RETURNING *
       `,
-      [name, domain, productKey, description, ownerTeam]
+      [name, domain, productKey, description, ownerTeam, assistantId || null]
     );
 
     await addAudit('journey.create', req, created.rows[0].id, null, created.rows[0]);
     return res.status(201).json(created.rows[0]);
   } catch (error) {
     return res.status(500).json({ message: 'Unable to create journey', error: error.message });
+  }
+});
+
+router.put('/journeys/:journeyId', async (req, res) => {
+  try {
+    const { name, domain, productKey, description, ownerTeam, assistantId } = req.body || {};
+    const result = await pool.query(
+      `UPDATE journeys SET
+        name = COALESCE($2, name),
+        domain = COALESCE($3, domain),
+        product_key = COALESCE($4, product_key),
+        description = COALESCE($5, description),
+        owner_team = COALESCE($6, owner_team),
+        assistant_id = $7
+       WHERE id = $1 AND deleted_at IS NULL RETURNING *`,
+      [req.params.journeyId, name, domain, productKey, description, ownerTeam, assistantId !== undefined ? assistantId : null]
+    );
+    if (!result.rowCount) return res.status(404).json({ message: 'Journey not found' });
+    await addAudit('journey.update', req, result.rows[0].id, null, result.rows[0]);
+    return res.json(result.rows[0]);
+  } catch (error) {
+    return res.status(500).json({ message: 'Unable to update journey', error: error.message });
   }
 });
 
