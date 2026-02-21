@@ -1,4 +1,4 @@
-const RESOURCE_BASE = process.env.NEXT_PUBLIC_API_BASE || 'http://localhost:4500';
+const RESOURCE_BASE = '/api/proxy/resource';
 
 type RoleHeader = 'operator' | 'ops_lead' | 'tech_lead' | 'admin' | 'auditor';
 

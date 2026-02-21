@@ -57,28 +57,28 @@ export default function BindingsPage() {
       <div className="rounded-2xl border border-border bg-surface-raised p-4 shadow-soft">
         <p className="text-sm font-semibold">Filters</p>
         <div className="mt-3 grid gap-2 md:grid-cols-3">
-          <input value={filters.capabilityKey} onChange={(e) => setFilters((s) => ({ ...s, capabilityKey: e.target.value }))} placeholder="capabilityKey" className="rounded-lg border border-border px-3 py-2 text-sm" />
-          <input value={filters.env} onChange={(e) => setFilters((s) => ({ ...s, env: e.target.value }))} placeholder="env" className="rounded-lg border border-border px-3 py-2 text-sm" />
-          <input value={filters.resourceKey} onChange={(e) => setFilters((s) => ({ ...s, resourceKey: e.target.value }))} placeholder="resourceKey" className="rounded-lg border border-border px-3 py-2 text-sm" />
+          <input value={filters.capabilityKey} onChange={(e) => setFilters((s) => ({ ...s, capabilityKey: e.target.value }))} placeholder="capabilityKey" className="rounded-lg border border-border bg-surface px-3 py-2 text-sm text-slate-200 placeholder:text-muted focus:outline-none focus:ring-2 focus:ring-accent/50" />
+          <input value={filters.env} onChange={(e) => setFilters((s) => ({ ...s, env: e.target.value }))} placeholder="env" className="rounded-lg border border-border bg-surface px-3 py-2 text-sm text-slate-200 placeholder:text-muted focus:outline-none focus:ring-2 focus:ring-accent/50" />
+          <input value={filters.resourceKey} onChange={(e) => setFilters((s) => ({ ...s, resourceKey: e.target.value }))} placeholder="resourceKey" className="rounded-lg border border-border bg-surface px-3 py-2 text-sm text-slate-200 placeholder:text-muted focus:outline-none focus:ring-2 focus:ring-accent/50" />
         </div>
       </div>
 
       <div className="rounded-2xl border border-border bg-surface-raised p-4 shadow-soft">
         <p className="text-sm font-semibold">Create Binding</p>
         <div className="mt-3 grid gap-2 md:grid-cols-3">
-          <input value={form.capabilityKey} onChange={(e) => setForm((s) => ({ ...s, capabilityKey: e.target.value }))} placeholder="capabilityKey" className="rounded-lg border border-border px-3 py-2 text-sm" />
-          <input value={form.capabilityVersion} onChange={(e) => setForm((s) => ({ ...s, capabilityVersion: e.target.value }))} placeholder="capabilityVersion" className="rounded-lg border border-border px-3 py-2 text-sm" />
-          <input value={form.env} onChange={(e) => setForm((s) => ({ ...s, env: e.target.value }))} placeholder="env" className="rounded-lg border border-border px-3 py-2 text-sm" />
-          <input value={form.resourceKey} onChange={(e) => setForm((s) => ({ ...s, resourceKey: e.target.value }))} placeholder="resourceKey" className="rounded-lg border border-border px-3 py-2 text-sm" />
-          <input value={form.resourceSelector} onChange={(e) => setForm((s) => ({ ...s, resourceSelector: e.target.value }))} placeholder="resourceSelector" className="rounded-lg border border-border px-3 py-2 text-sm" />
+          <input value={form.capabilityKey} onChange={(e) => setForm((s) => ({ ...s, capabilityKey: e.target.value }))} placeholder="capabilityKey" className="rounded-lg border border-border bg-surface px-3 py-2 text-sm text-slate-200 placeholder:text-muted focus:outline-none focus:ring-2 focus:ring-accent/50" />
+          <input value={form.capabilityVersion} onChange={(e) => setForm((s) => ({ ...s, capabilityVersion: e.target.value }))} placeholder="capabilityVersion" className="rounded-lg border border-border bg-surface px-3 py-2 text-sm text-slate-200 placeholder:text-muted focus:outline-none focus:ring-2 focus:ring-accent/50" />
+          <input value={form.env} onChange={(e) => setForm((s) => ({ ...s, env: e.target.value }))} placeholder="env" className="rounded-lg border border-border bg-surface px-3 py-2 text-sm text-slate-200 placeholder:text-muted focus:outline-none focus:ring-2 focus:ring-accent/50" />
+          <input value={form.resourceKey} onChange={(e) => setForm((s) => ({ ...s, resourceKey: e.target.value }))} placeholder="resourceKey" className="rounded-lg border border-border bg-surface px-3 py-2 text-sm text-slate-200 placeholder:text-muted focus:outline-none focus:ring-2 focus:ring-accent/50" />
+          <input value={form.resourceSelector} onChange={(e) => setForm((s) => ({ ...s, resourceSelector: e.target.value }))} placeholder="resourceSelector" className="rounded-lg border border-border bg-surface px-3 py-2 text-sm text-slate-200 placeholder:text-muted focus:outline-none focus:ring-2 focus:ring-accent/50" />
           <label className="flex items-center gap-2 rounded-lg border border-border px-3 py-2 text-sm">
             <input type="checkbox" checked={form.required} onChange={(e) => setForm((s) => ({ ...s, required: e.target.checked }))} />
             Required
           </label>
         </div>
         <textarea value={form.notes} onChange={(e) => setForm((s) => ({ ...s, notes: e.target.value }))} placeholder="notes" className="mt-2 min-h-20 w-full rounded-lg border border-border px-3 py-2 text-sm" />
-        {createMutation.isError ? <p className="mt-2 text-sm text-rose-600">{(createMutation.error as Error).message}</p> : null}
-        <button onClick={() => createMutation.mutate()} className="mt-2 rounded-lg bg-foreground px-4 py-2 text-sm text-white">Create Binding</button>
+        {createMutation.isError ? <p className="mt-2 text-sm text-rose-300">{(createMutation.error as Error).message}</p> : null}
+        <button onClick={() => createMutation.mutate()} className="mt-2 rounded-lg bg-accent px-4 py-2 text-sm font-semibold text-white hover:opacity-90 transition-opacity">Create Binding</button>
       </div>
 
       <div className="rounded-2xl border border-border bg-surface-raised p-4 shadow-soft overflow-x-auto">
@@ -115,12 +115,12 @@ export default function BindingsPage() {
       <div className="rounded-2xl border border-border bg-surface-raised p-4 shadow-soft">
         <p className="text-sm font-semibold">Resolve Test</p>
         <div className="mt-2 grid gap-2 md:grid-cols-3">
-          <input value={resolveForm.capabilityKey} onChange={(e) => setResolveForm((s) => ({ ...s, capabilityKey: e.target.value }))} placeholder="capabilityKey" className="rounded-lg border border-border px-3 py-2 text-sm" />
-          <input value={resolveForm.capabilityVersion} onChange={(e) => setResolveForm((s) => ({ ...s, capabilityVersion: e.target.value }))} placeholder="capabilityVersion" className="rounded-lg border border-border px-3 py-2 text-sm" />
-          <input value={resolveForm.env} onChange={(e) => setResolveForm((s) => ({ ...s, env: e.target.value }))} placeholder="env" className="rounded-lg border border-border px-3 py-2 text-sm" />
+          <input value={resolveForm.capabilityKey} onChange={(e) => setResolveForm((s) => ({ ...s, capabilityKey: e.target.value }))} placeholder="capabilityKey" className="rounded-lg border border-border bg-surface px-3 py-2 text-sm text-slate-200 placeholder:text-muted focus:outline-none focus:ring-2 focus:ring-accent/50" />
+          <input value={resolveForm.capabilityVersion} onChange={(e) => setResolveForm((s) => ({ ...s, capabilityVersion: e.target.value }))} placeholder="capabilityVersion" className="rounded-lg border border-border bg-surface px-3 py-2 text-sm text-slate-200 placeholder:text-muted focus:outline-none focus:ring-2 focus:ring-accent/50" />
+          <input value={resolveForm.env} onChange={(e) => setResolveForm((s) => ({ ...s, env: e.target.value }))} placeholder="env" className="rounded-lg border border-border bg-surface px-3 py-2 text-sm text-slate-200 placeholder:text-muted focus:outline-none focus:ring-2 focus:ring-accent/50" />
         </div>
         <button onClick={() => resolveMutation.mutate()} className="mt-2 rounded-lg bg-sky-700 px-4 py-2 text-sm text-white">Resolve</button>
-        {resolveMutation.isError ? <p className="mt-2 text-sm text-rose-600">{(resolveMutation.error as Error).message}</p> : null}
+        {resolveMutation.isError ? <p className="mt-2 text-sm text-rose-300">{(resolveMutation.error as Error).message}</p> : null}
         {resolveMutation.data ? (
           <pre className="mt-3 rounded-lg bg-slate-900 p-3 text-xs text-slate-100 overflow-auto">{JSON.stringify(resolveMutation.data, null, 2)}</pre>
         ) : null}

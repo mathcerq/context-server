@@ -88,7 +88,7 @@ export default function ResourceVersionEditorPage({ params }: { params: { resour
   });
 
   if (query.isLoading) return <div className="rounded-2xl border border-border bg-surface-raised p-6">Loading version...</div>;
-  if (query.isError) return <div className="rounded-2xl border border-rose-200 bg-rose-50 p-6 text-rose-700">Failed to load version.</div>;
+  if (query.isError) return <div className="rounded-2xl border border-rose-500/30 bg-rose-500/10 p-6 text-rose-300">Failed to load version.</div>;
 
   const version = query.data;
 
@@ -103,10 +103,10 @@ export default function ResourceVersionEditorPage({ params }: { params: { resour
 
       <div className="rounded-2xl border border-border bg-surface-raised p-4 shadow-soft">
         <div className="grid gap-2 md:grid-cols-2">
-          <input value={form.endpointUrl} onChange={(e) => setForm((s) => ({ ...s, endpointUrl: e.target.value }))} placeholder="endpointUrl" className="rounded-lg border border-border px-3 py-2 text-sm" />
-          <input value={form.timeoutMs} onChange={(e) => setForm((s) => ({ ...s, timeoutMs: e.target.value }))} placeholder="timeoutMs" className="rounded-lg border border-border px-3 py-2 text-sm" />
-          <input value={form.authType} onChange={(e) => setForm((s) => ({ ...s, authType: e.target.value }))} placeholder="authType" className="rounded-lg border border-border px-3 py-2 text-sm" />
-          <input value={form.authRef} onChange={(e) => setForm((s) => ({ ...s, authRef: e.target.value }))} placeholder="authRef (secret ref)" className="rounded-lg border border-border px-3 py-2 text-sm" />
+          <input value={form.endpointUrl} onChange={(e) => setForm((s) => ({ ...s, endpointUrl: e.target.value }))} placeholder="endpointUrl" className="rounded-lg border border-border bg-surface px-3 py-2 text-sm text-slate-200 placeholder:text-muted focus:outline-none focus:ring-2 focus:ring-accent/50" />
+          <input value={form.timeoutMs} onChange={(e) => setForm((s) => ({ ...s, timeoutMs: e.target.value }))} placeholder="timeoutMs" className="rounded-lg border border-border bg-surface px-3 py-2 text-sm text-slate-200 placeholder:text-muted focus:outline-none focus:ring-2 focus:ring-accent/50" />
+          <input value={form.authType} onChange={(e) => setForm((s) => ({ ...s, authType: e.target.value }))} placeholder="authType" className="rounded-lg border border-border bg-surface px-3 py-2 text-sm text-slate-200 placeholder:text-muted focus:outline-none focus:ring-2 focus:ring-accent/50" />
+          <input value={form.authRef} onChange={(e) => setForm((s) => ({ ...s, authRef: e.target.value }))} placeholder="authRef (secret ref)" className="rounded-lg border border-border bg-surface px-3 py-2 text-sm text-slate-200 placeholder:text-muted focus:outline-none focus:ring-2 focus:ring-accent/50" />
         </div>
 
         <div className="mt-3 grid gap-2 md:grid-cols-2">
@@ -123,14 +123,14 @@ export default function ResourceVersionEditorPage({ params }: { params: { resour
         <textarea value={form.notes} onChange={(e) => setForm((s) => ({ ...s, notes: e.target.value }))} className="mt-3 min-h-20 w-full rounded-lg border border-border px-3 py-2 text-sm" placeholder="notes" />
 
         <div className="mt-3 flex gap-2">
-          <button onClick={() => saveMutation.mutate()} className="rounded-lg bg-foreground px-4 py-2 text-sm text-white">Save Draft</button>
+          <button onClick={() => saveMutation.mutate()} className="rounded-lg bg-accent px-4 py-2 text-sm font-semibold text-white hover:opacity-90 transition-opacity">Save Draft</button>
           <button onClick={() => validateMutation.mutate()} className="rounded-lg bg-sky-700 px-4 py-2 text-sm text-white">Validate</button>
           <button onClick={() => publishMutation.mutate()} className="rounded-lg bg-emerald-700 px-4 py-2 text-sm text-white">Publish</button>
         </div>
 
-        {saveMutation.isError ? <p className="mt-2 text-sm text-rose-600">{(saveMutation.error as Error).message}</p> : null}
-        {validateMutation.isError ? <p className="mt-2 text-sm text-rose-600">{(validateMutation.error as Error).message}</p> : null}
-        {publishMutation.isError ? <p className="mt-2 text-sm text-rose-600">{(publishMutation.error as Error).message}</p> : null}
+        {saveMutation.isError ? <p className="mt-2 text-sm text-rose-300">{(saveMutation.error as Error).message}</p> : null}
+        {validateMutation.isError ? <p className="mt-2 text-sm text-rose-300">{(validateMutation.error as Error).message}</p> : null}
+        {publishMutation.isError ? <p className="mt-2 text-sm text-rose-300">{(publishMutation.error as Error).message}</p> : null}
 
         {validateMutation.data ? (
           <pre className="mt-3 rounded-lg bg-slate-900 p-3 text-xs text-slate-100 overflow-auto">{JSON.stringify(validateMutation.data, null, 2)}</pre>

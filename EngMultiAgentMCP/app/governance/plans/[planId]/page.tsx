@@ -9,7 +9,7 @@ export default function PlanDetailPage({ params }: { params: { planId: string } 
   const query = useQuery({ queryKey: ['planDetail', params.planId], queryFn: () => fetchPlan(params.planId) });
 
   if (query.isLoading) return <div className="rounded-2xl border border-border bg-surface-raised p-6">Loading plan...</div>;
-  if (query.isError) return <div className="rounded-2xl border border-rose-200 bg-rose-50 p-6 text-rose-700">Failed to load plan detail.</div>;
+  if (query.isError) return <div className="rounded-2xl border border-rose-500/30 bg-rose-500/10 p-6 text-rose-300">Failed to load plan detail.</div>;
 
   const plan = query.data?.plan;
   const steps = query.data?.steps || [];

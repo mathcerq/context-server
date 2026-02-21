@@ -10,7 +10,7 @@ export default function CapabilitiesCatalogPage() {
   const query = useQuery({ queryKey: ['capabilitiesList'], queryFn: fetchCapabilities });
 
   if (query.isLoading) return <div className="rounded-2xl border border-border bg-surface-raised p-6">Loading capabilities...</div>;
-  if (query.isError) return <div className="rounded-2xl border border-rose-200 bg-rose-50 p-6 text-rose-700">Failed to load capabilities.</div>;
+  if (query.isError) return <div className="rounded-2xl border border-rose-500/30 bg-rose-500/10 p-6 text-rose-300">Failed to load capabilities.</div>;
 
   return (
     <section className="space-y-5">
@@ -28,7 +28,7 @@ export default function CapabilitiesCatalogPage() {
           <tbody>
             {(query.data?.items || []).map((cap: any) => (
               <tr key={cap.capability_key} className="border-t border-border">
-                <td className="py-3 font-medium"><Link href={`/capabilities/catalog/${cap.capability_key}`} className="text-accent-light">{cap.capability_key}</Link></td>
+                <td className="py-3 font-medium"><Link href={`/tech/capabilities/${cap.capability_key}`} className="text-accent-light">{cap.capability_key}</Link></td>
                 <td className="py-3">{cap.display_name}</td>
                 <td className="py-3">{cap.owner_team}</td>
                 <td className="py-3"><StatusBadge value={cap.status} /></td>

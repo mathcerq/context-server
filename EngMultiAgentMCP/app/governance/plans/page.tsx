@@ -10,7 +10,7 @@ export default function ExecutionPlansPage() {
   const query = useQuery({ queryKey: ['plansList'], queryFn: fetchPlans });
 
   if (query.isLoading) return <div className="rounded-2xl border border-border bg-surface-raised p-6">Loading plans...</div>;
-  if (query.isError) return <div className="rounded-2xl border border-rose-200 bg-rose-50 p-6 text-rose-700">Failed to load plans.</div>;
+  if (query.isError) return <div className="rounded-2xl border border-rose-500/30 bg-rose-500/10 p-6 text-rose-300">Failed to load plans.</div>;
 
   return (
     <section className="space-y-5">
@@ -28,7 +28,7 @@ export default function ExecutionPlansPage() {
           <tbody>
             {(query.data?.items || []).map((plan: any) => (
               <tr key={plan.plan_id} className="border-t border-border">
-                <td className="py-3 font-medium"><Link className="text-accent-light" href={`/execution/plans/${plan.plan_id}`}>{plan.plan_id.slice(0, 12)}...</Link></td>
+                <td className="py-3 font-medium"><Link className="text-accent-light" href={`/governance/plans/${plan.plan_id}`}>{plan.plan_id.slice(0, 12)}...</Link></td>
                 <td className="py-3">{plan.intent}</td>
                 <td className="py-3"><StatusBadge value={plan.status} /></td>
                 <td className="py-3">{plan.created_at || '-'}</td>

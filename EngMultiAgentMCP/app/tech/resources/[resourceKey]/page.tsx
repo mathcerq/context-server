@@ -64,7 +64,7 @@ export default function ResourceDetailPage({ params }: { params: { resourceKey: 
   }
 
   if (detailQuery.isError || versionsQuery.isError) {
-    return <div className="rounded-2xl border border-rose-200 bg-rose-50 p-6 text-rose-700">Failed to load resource.</div>;
+    return <div className="rounded-2xl border border-rose-500/30 bg-rose-500/10 p-6 text-rose-300">Failed to load resource.</div>;
   }
 
   const resource = detailQuery.data.resource;
@@ -99,17 +99,17 @@ export default function ResourceDetailPage({ params }: { params: { resourceKey: 
       <div className="rounded-2xl border border-border bg-surface-raised p-4 shadow-soft">
         <p className="text-sm font-semibold">Create draft version</p>
         <div className="mt-2 flex gap-2">
-          <select value={newVersion.env} onChange={(e) => setNewVersion((s) => ({ ...s, env: e.target.value }))} className="rounded-lg border border-border px-3 py-2 text-sm">
+          <select value={newVersion.env} onChange={(e) => setNewVersion((s) => ({ ...s, env: e.target.value }))} className="rounded-lg border border-border bg-surface px-3 py-2 text-sm text-slate-200 placeholder:text-muted focus:outline-none focus:ring-2 focus:ring-accent/50">
             {environments.map((env) => (
               <option key={env} value={env}>{env}</option>
             ))}
           </select>
-          <input value={newVersion.version} onChange={(e) => setNewVersion((s) => ({ ...s, version: e.target.value }))} placeholder="version (ex: 1.0.0)" className="rounded-lg border border-border px-3 py-2 text-sm" />
-          <button onClick={() => createVersionMutation.mutate()} className="rounded-lg bg-foreground px-4 py-2 text-sm text-white">Create</button>
+          <input value={newVersion.version} onChange={(e) => setNewVersion((s) => ({ ...s, version: e.target.value }))} placeholder="version (ex: 1.0.0)" className="rounded-lg border border-border bg-surface px-3 py-2 text-sm text-slate-200 placeholder:text-muted focus:outline-none focus:ring-2 focus:ring-accent/50" />
+          <button onClick={() => createVersionMutation.mutate()} className="rounded-lg bg-accent px-4 py-2 text-sm font-semibold text-white hover:opacity-90 transition-opacity">Create</button>
           <button onClick={() => disableMutation.mutate()} className="rounded-lg bg-rose-600 px-4 py-2 text-sm text-white">Disable Resource</button>
         </div>
-        {createVersionMutation.isError ? <p className="mt-2 text-sm text-rose-600">{(createVersionMutation.error as Error).message}</p> : null}
-        {disableMutation.isError ? <p className="mt-2 text-sm text-rose-600">{(disableMutation.error as Error).message}</p> : null}
+        {createVersionMutation.isError ? <p className="mt-2 text-sm text-rose-300">{(createVersionMutation.error as Error).message}</p> : null}
+        {disableMutation.isError ? <p className="mt-2 text-sm text-rose-300">{(disableMutation.error as Error).message}</p> : null}
       </div>
 
       <div className="rounded-2xl border border-border bg-surface-raised p-4 shadow-soft overflow-x-auto">
@@ -128,7 +128,7 @@ export default function ResourceDetailPage({ params }: { params: { resourceKey: 
             {versions.map((version: VersionRow) => (
               <tr key={version.id} className="border-t border-border">
                 <td className="py-3 font-medium">
-                  <Link href={`/admin/resources/${encodeURIComponent(resourceKey)}/versions/${version.id}`} className="text-accent-light">
+                  <Link href={`/tech/resources/${encodeURIComponent(resourceKey)}/versions/${version.id}`} className="text-accent-light">
                     {version.version}
                   </Link>
                 </td>

@@ -9,7 +9,7 @@ export default function CapabilityDetailPage({ params }: { params: { capabilityK
   const query = useQuery({ queryKey: ['capabilityDetail', params.capabilityKey], queryFn: () => fetchCapability(params.capabilityKey) });
 
   if (query.isLoading) return <div className="rounded-2xl border border-border bg-surface-raised p-6">Loading capability...</div>;
-  if (query.isError) return <div className="rounded-2xl border border-rose-200 bg-rose-50 p-6 text-rose-700">Failed to load capability detail.</div>;
+  if (query.isError) return <div className="rounded-2xl border border-rose-500/30 bg-rose-500/10 p-6 text-rose-300">Failed to load capability detail.</div>;
 
   const capability = query.data?.capability;
   const versions = query.data?.versions || [];

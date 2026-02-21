@@ -10,7 +10,7 @@ export default function CapabilityExecutionsPage() {
   const query = useQuery({ queryKey: ['capabilityExecutions'], queryFn: fetchCapabilityExecutions });
 
   if (query.isLoading) return <div className="rounded-2xl border border-border bg-surface-raised p-6">Loading executions...</div>;
-  if (query.isError) return <div className="rounded-2xl border border-rose-200 bg-rose-50 p-6 text-rose-700">Failed to load executions.</div>;
+  if (query.isError) return <div className="rounded-2xl border border-rose-500/30 bg-rose-500/10 p-6 text-rose-300">Failed to load executions.</div>;
 
   return (
     <section className="space-y-5">
@@ -28,7 +28,7 @@ export default function CapabilityExecutionsPage() {
           <tbody>
             {(query.data?.items || []).map((row: any) => (
               <tr key={row.execution_id} className="border-t border-border">
-                <td className="py-3"><Link href={`/capabilities/executions/${row.execution_id}`} className="text-accent-light">{row.execution_id.slice(0, 12)}...</Link></td>
+                <td className="py-3"><Link href={`/tech/capabilities/executions/${row.execution_id}`} className="text-accent-light">{row.execution_id.slice(0, 12)}...</Link></td>
                 <td className="py-3">{row.capability_key}</td>
                 <td className="py-3"><StatusBadge value={row.status} /></td>
                 <td className="py-3">{row.duration_ms || 0} ms</td>

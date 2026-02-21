@@ -9,7 +9,7 @@ export default function CapabilityExecutionDetailPage({ params }: { params: { ex
   const query = useQuery({ queryKey: ['capabilityExecutionDetail', params.executionId], queryFn: () => fetchCapabilityExecution(params.executionId) });
 
   if (query.isLoading) return <div className="rounded-2xl border border-border bg-surface-raised p-6">Loading execution...</div>;
-  if (query.isError) return <div className="rounded-2xl border border-rose-200 bg-rose-50 p-6 text-rose-700">Failed to load execution detail.</div>;
+  if (query.isError) return <div className="rounded-2xl border border-rose-500/30 bg-rose-500/10 p-6 text-rose-300">Failed to load execution detail.</div>;
 
   const execution = query.data;
 

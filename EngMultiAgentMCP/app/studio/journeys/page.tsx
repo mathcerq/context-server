@@ -9,7 +9,7 @@ export default function JourneysListPage() {
   const query = useQuery({ queryKey: ['journeysList'], queryFn: fetchJourneys });
 
   if (query.isLoading) return <div className="rounded-2xl border border-border bg-surface-raised p-6">Loading journeys...</div>;
-  if (query.isError) return <div className="rounded-2xl border border-rose-200 bg-rose-50 p-6 text-rose-700">Failed to load journeys.</div>;
+  if (query.isError) return <div className="rounded-2xl border border-rose-500/30 bg-rose-500/10 p-6 text-rose-300">Failed to load journeys.</div>;
 
   return (
     <section className="space-y-5">
