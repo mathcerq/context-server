@@ -1,12 +1,24 @@
 import express from 'express';
 import dotenv from 'dotenv';
 import { randomUUID } from 'crypto';
+import pg from 'pg';
 
 dotenv.config();
 
 const app = express();
 const port = Number(process.env.PORT || 4000);
 const opsBaseUrl = process.env.OPS_BASE_URL || 'http://localhost:4100';
+
+// Database connection (optional — degrades gracefully if not configured)
+const pool = process.env.DB_HOST
+  ? new pg.Pool({
+      host: process.env.DB_HOST,
+      port: Number(process.env.DB_PORT || 5432),
+      database: process.env.DB_NAME || 'buddy',
+      user: process.env.DB_USER || 'buddy',
+      password: process.env.DB_PASSWORD || ''
+    })
+  : null;
 
 app.use(express.json());
 
@@ -233,6 +245,589 @@ app.get('/api/customers/:cpf/next-best-action', async (req, res) => {
     return res.json({ cpf: req.params.cpf, recommendedActions: actions });
   } catch (error) {
     return res.status(500).json({ message: 'Unable to get recommendations', error: error.message });
+  }
+});
+
+// ─── Customer CRUD (PostgreSQL) ───────────────────────────────────────────────
+
+function ensureDb(res) {
+  if (!pool) return res.status(503).json({ message: 'Database not configured' });
+  return null;
+}
+
+// List customers (with pagination & search)
+app.get('/api/customers', async (req, res) => {
+  const err = ensureDb(res); if (err) return err;
+  try {
+    const { q, limit = '50', offset = '0' } = req.query;
+    const values = [];
+    let where = '';
+    if (q) {
+      values.push(`%${q}%`);
+      where = `WHERE full_name ILIKE $1 OR cpf LIKE $1`;
+    }
+    const countResult = await pool.query(`SELECT COUNT(*) FROM customers ${where}`, values);
+    const total = Number(countResult.rows[0].count);
+
+    values.push(Number(limit), Number(offset));
+    const dataResult = await pool.query(
+      `SELECT * FROM customers ${where} ORDER BY created_at DESC LIMIT $${values.length - 1} OFFSET $${values.length}`,
+      values
+    );
+
+    return res.json({ items: dataResult.rows, total, limit: Number(limit), offset: Number(offset) });
+  } catch (error) {
+    return res.status(500).json({ message: 'Unable to list customers', error: error.message });
+  }
+});
+
+// Get customer by ID or CPF
+app.get('/api/customers/:idOrCpf', async (req, res) => {
+  const err = ensureDb(res); if (err) return err;
+  try {
+    const param = req.params.idOrCpf;
+    // If it looks like a UUID, search by customer_id; otherwise by CPF
+    const isUuid = param.includes('-') && param.length === 36;
+    const result = isUuid
+      ? await pool.query('SELECT * FROM customers WHERE customer_id = $1', [param])
+      : await pool.query('SELECT * FROM customers WHERE cpf = $1', [param]);
+
+    if (!result.rowCount) return res.status(404).json({ message: 'Customer not found' });
+    return res.json(result.rows[0]);
+  } catch (error) {
+    return res.status(500).json({ message: 'Unable to get customer', error: error.message });
+  }
+});
+
+// Create customer
+app.post('/api/customers', async (req, res) => {
+  const err = ensureDb(res); if (err) return err;
+  try {
+    const {
+      cpf, fullName, birthDate, gender, maritalStatus, segment = 'STANDARD',
+      lifetimeValue = 0, churnScore = 0, riskLevel = 'LOW',
+      addressCep, addressState, addressCity, addressStreet, addressNumber, addressComplement
+    } = req.body;
+
+    if (!cpf || !fullName) {
+      return res.status(400).json({ message: 'Missing required fields: cpf, fullName' });
+    }
+
+    const result = await pool.query(
+      `INSERT INTO customers
+        (cpf, full_name, birth_date, gender, marital_status, segment,
+         lifetime_value, churn_score, risk_level,
+         address_cep, address_state, address_city, address_street, address_number, address_complement)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)
+       RETURNING *`,
+      [cpf, fullName, birthDate || null, gender || null, maritalStatus || null, segment,
+       lifetimeValue, churnScore, riskLevel,
+       addressCep || null, addressState || null, addressCity || null, addressStreet || null, addressNumber || null, addressComplement || null]
+    );
+
+    return res.status(201).json(result.rows[0]);
+  } catch (error) {
+    if (error.code === '23505') return res.status(409).json({ message: 'CPF already exists' });
+    return res.status(500).json({ message: 'Unable to create customer', error: error.message });
+  }
+});
+
+// Update customer
+app.put('/api/customers/:id', async (req, res) => {
+  const err = ensureDb(res); if (err) return err;
+  try {
+    const current = await pool.query('SELECT * FROM customers WHERE customer_id = $1', [req.params.id]);
+    if (!current.rowCount) return res.status(404).json({ message: 'Customer not found' });
+
+    const c = current.rows[0];
+    const b = req.body;
+    const result = await pool.query(
+      `UPDATE customers SET
+        full_name = $2, birth_date = $3, gender = $4, marital_status = $5, segment = $6,
+        lifetime_value = $7, churn_score = $8, risk_level = $9,
+        address_cep = $10, address_state = $11, address_city = $12, address_street = $13,
+        address_number = $14, address_complement = $15, updated_at = NOW()
+       WHERE customer_id = $1 RETURNING *`,
+      [req.params.id,
+       b.fullName ?? c.full_name, b.birthDate ?? c.birth_date, b.gender ?? c.gender,
+       b.maritalStatus ?? c.marital_status, b.segment ?? c.segment,
+       b.lifetimeValue ?? c.lifetime_value, b.churnScore ?? c.churn_score, b.riskLevel ?? c.risk_level,
+       b.addressCep ?? c.address_cep, b.addressState ?? c.address_state, b.addressCity ?? c.address_city,
+       b.addressStreet ?? c.address_street, b.addressNumber ?? c.address_number, b.addressComplement ?? c.address_complement]
+    );
+
+    return res.json(result.rows[0]);
+  } catch (error) {
+    return res.status(500).json({ message: 'Unable to update customer', error: error.message });
+  }
+});
+
+// Delete customer
+app.delete('/api/customers/:id', async (req, res) => {
+  const err = ensureDb(res); if (err) return err;
+  try {
+    const result = await pool.query('DELETE FROM customers WHERE customer_id = $1 RETURNING customer_id', [req.params.id]);
+    if (!result.rowCount) return res.status(404).json({ message: 'Customer not found' });
+    return res.json({ message: 'Customer deleted' });
+  } catch (error) {
+    return res.status(500).json({ message: 'Unable to delete customer', error: error.message });
+  }
+});
+
+// ─── CRM: Customer Phones ──────────────────────────────────────────────────────
+
+app.get('/api/crm/customers/:customerId/phones', async (req, res) => {
+  const err = ensureDb(res); if (err) return err;
+  try {
+    const result = await pool.query(
+      'SELECT * FROM customer_phones WHERE customer_id = $1 ORDER BY created_at', [req.params.customerId]
+    );
+    return res.json({ items: result.rows });
+  } catch (error) {
+    return res.status(500).json({ message: 'Unable to list phones', error: error.message });
+  }
+});
+
+app.post('/api/crm/customers/:customerId/phones', async (req, res) => {
+  const err = ensureDb(res); if (err) return err;
+  try {
+    const { phoneNumber, label = 'PRINCIPAL' } = req.body;
+    if (!phoneNumber) return res.status(400).json({ message: 'phoneNumber is required' });
+    const result = await pool.query(
+      'INSERT INTO customer_phones (customer_id, phone_number, label) VALUES ($1,$2,$3) RETURNING *',
+      [req.params.customerId, phoneNumber, label]
+    );
+    return res.status(201).json(result.rows[0]);
+  } catch (error) {
+    return res.status(500).json({ message: 'Unable to add phone', error: error.message });
+  }
+});
+
+app.delete('/api/crm/customers/:customerId/phones/:phoneId', async (req, res) => {
+  const err = ensureDb(res); if (err) return err;
+  try {
+    const result = await pool.query(
+      'DELETE FROM customer_phones WHERE phone_id = $1 AND customer_id = $2 RETURNING phone_id',
+      [req.params.phoneId, req.params.customerId]
+    );
+    if (!result.rowCount) return res.status(404).json({ message: 'Phone not found' });
+    return res.json({ message: 'Phone deleted' });
+  } catch (error) {
+    return res.status(500).json({ message: 'Unable to delete phone', error: error.message });
+  }
+});
+
+// ─── CRM: Customer Products ────────────────────────────────────────────────────
+
+app.get('/api/crm/customers/:customerId/products', async (req, res) => {
+  const err = ensureDb(res); if (err) return err;
+  try {
+    const result = await pool.query(
+      'SELECT * FROM product_instances WHERE customer_id = $1 ORDER BY contract_date DESC', [req.params.customerId]
+    );
+    return res.json({ items: result.rows });
+  } catch (error) {
+    return res.status(500).json({ message: 'Unable to list products', error: error.message });
+  }
+});
+
+app.post('/api/crm/customers/:customerId/products', async (req, res) => {
+  const err = ensureDb(res); if (err) return err;
+  try {
+    const { productName, status = 'ACTIVE', contractDate, monthlyValue, journeyStage = 'ONBOARDING', lifecycleStage = 'NEW' } = req.body;
+    if (!productName || !contractDate || monthlyValue == null) {
+      return res.status(400).json({ message: 'productName, contractDate and monthlyValue are required' });
+    }
+    const result = await pool.query(
+      `INSERT INTO product_instances (customer_id, product_name, status, contract_date, monthly_value, journey_stage, lifecycle_stage)
+       VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING *`,
+      [req.params.customerId, productName, status, contractDate, monthlyValue, journeyStage, lifecycleStage]
+    );
+    return res.status(201).json(result.rows[0]);
+  } catch (error) {
+    return res.status(500).json({ message: 'Unable to add product', error: error.message });
+  }
+});
+
+app.put('/api/crm/customers/:customerId/products/:productId', async (req, res) => {
+  const err = ensureDb(res); if (err) return err;
+  try {
+    const current = await pool.query(
+      'SELECT * FROM product_instances WHERE product_id = $1 AND customer_id = $2',
+      [req.params.productId, req.params.customerId]
+    );
+    if (!current.rowCount) return res.status(404).json({ message: 'Product not found' });
+    const c = current.rows[0];
+    const b = req.body;
+    const result = await pool.query(
+      `UPDATE product_instances SET product_name=$2, status=$3, contract_date=$4, monthly_value=$5, journey_stage=$6, lifecycle_stage=$7
+       WHERE product_id=$1 RETURNING *`,
+      [req.params.productId,
+       b.productName ?? c.product_name, b.status ?? c.status, b.contractDate ?? c.contract_date,
+       b.monthlyValue ?? c.monthly_value, b.journeyStage ?? c.journey_stage, b.lifecycleStage ?? c.lifecycle_stage]
+    );
+    return res.json(result.rows[0]);
+  } catch (error) {
+    return res.status(500).json({ message: 'Unable to update product', error: error.message });
+  }
+});
+
+app.delete('/api/crm/customers/:customerId/products/:productId', async (req, res) => {
+  const err = ensureDb(res); if (err) return err;
+  try {
+    const result = await pool.query(
+      'DELETE FROM product_instances WHERE product_id = $1 AND customer_id = $2 RETURNING product_id',
+      [req.params.productId, req.params.customerId]
+    );
+    if (!result.rowCount) return res.status(404).json({ message: 'Product not found' });
+    return res.json({ message: 'Product deleted' });
+  } catch (error) {
+    return res.status(500).json({ message: 'Unable to delete product', error: error.message });
+  }
+});
+
+// ─── CRM: Tickets (Chamados) ───────────────────────────────────────────────────
+
+// List tickets for a customer (filter by type, product, status)
+app.get('/api/crm/customers/:customerId/tickets', async (req, res) => {
+  const err = ensureDb(res); if (err) return err;
+  try {
+    const { type, productId, status, limit = '50', offset = '0' } = req.query;
+    const values = [req.params.customerId];
+    const conditions = ['t.customer_id = $1'];
+    if (type) { values.push(type); conditions.push(`t.type = $${values.length}`); }
+    if (productId) { values.push(productId); conditions.push(`t.product_id = $${values.length}`); }
+    if (status) { values.push(status); conditions.push(`t.status = $${values.length}`); }
+
+    const where = conditions.join(' AND ');
+    const countResult = await pool.query(`SELECT COUNT(*) FROM tickets t WHERE ${where}`, values);
+
+    values.push(Number(limit), Number(offset));
+    const result = await pool.query(
+      `SELECT t.*, p.product_name,
+        (SELECT COUNT(*) FROM ticket_comments tc WHERE tc.ticket_id = t.ticket_id) AS comment_count
+       FROM tickets t
+       LEFT JOIN product_instances p ON p.product_id = t.product_id
+       WHERE ${where}
+       ORDER BY t.created_at DESC
+       LIMIT $${values.length - 1} OFFSET $${values.length}`,
+      values
+    );
+
+    return res.json({ items: result.rows, total: Number(countResult.rows[0].count) });
+  } catch (error) {
+    return res.status(500).json({ message: 'Unable to list tickets', error: error.message });
+  }
+});
+
+// Get ticket detail with comments
+app.get('/api/crm/tickets/:ticketId', async (req, res) => {
+  const err = ensureDb(res); if (err) return err;
+  try {
+    const ticketResult = await pool.query(
+      `SELECT t.*, p.product_name, c.full_name AS customer_name, c.cpf
+       FROM tickets t
+       LEFT JOIN product_instances p ON p.product_id = t.product_id
+       JOIN customers c ON c.customer_id = t.customer_id
+       WHERE t.ticket_id = $1`,
+      [req.params.ticketId]
+    );
+    if (!ticketResult.rowCount) return res.status(404).json({ message: 'Ticket not found' });
+
+    const commentsResult = await pool.query(
+      'SELECT * FROM ticket_comments WHERE ticket_id = $1 ORDER BY created_at ASC',
+      [req.params.ticketId]
+    );
+
+    return res.json({ ...ticketResult.rows[0], comments: commentsResult.rows });
+  } catch (error) {
+    return res.status(500).json({ message: 'Unable to get ticket', error: error.message });
+  }
+});
+
+// Create ticket
+app.post('/api/crm/customers/:customerId/tickets', async (req, res) => {
+  const err = ensureDb(res); if (err) return err;
+  try {
+    const { productId, phoneNumber, type, subject, description } = req.body;
+    if (!type || !subject) return res.status(400).json({ message: 'type and subject are required' });
+    const result = await pool.query(
+      `INSERT INTO tickets (customer_id, product_id, phone_number, type, status, subject, description)
+       VALUES ($1,$2,$3,$4,'ABERTO',$5,$6) RETURNING *`,
+      [req.params.customerId, productId || null, phoneNumber || null, type, subject, description || null]
+    );
+    return res.status(201).json(result.rows[0]);
+  } catch (error) {
+    return res.status(500).json({ message: 'Unable to create ticket', error: error.message });
+  }
+});
+
+// Update ticket (status, subject, etc.)
+app.put('/api/crm/tickets/:ticketId', async (req, res) => {
+  const err = ensureDb(res); if (err) return err;
+  try {
+    const current = await pool.query('SELECT * FROM tickets WHERE ticket_id = $1', [req.params.ticketId]);
+    if (!current.rowCount) return res.status(404).json({ message: 'Ticket not found' });
+    const c = current.rows[0];
+    const b = req.body;
+    const result = await pool.query(
+      `UPDATE tickets SET status=$2, subject=$3, description=$4, phone_number=$5, product_id=$6, type=$7, updated_at=NOW()
+       WHERE ticket_id=$1 RETURNING *`,
+      [req.params.ticketId,
+       b.status ?? c.status, b.subject ?? c.subject, b.description ?? c.description,
+       b.phoneNumber ?? c.phone_number, b.productId !== undefined ? b.productId : c.product_id, b.type ?? c.type]
+    );
+    return res.json(result.rows[0]);
+  } catch (error) {
+    return res.status(500).json({ message: 'Unable to update ticket', error: error.message });
+  }
+});
+
+// ─── CRM: Ticket Comments ──────────────────────────────────────────────────────
+
+app.get('/api/crm/tickets/:ticketId/comments', async (req, res) => {
+  const err = ensureDb(res); if (err) return err;
+  try {
+    const result = await pool.query(
+      'SELECT * FROM ticket_comments WHERE ticket_id = $1 ORDER BY created_at ASC',
+      [req.params.ticketId]
+    );
+    return res.json({ items: result.rows });
+  } catch (error) {
+    return res.status(500).json({ message: 'Unable to list comments', error: error.message });
+  }
+});
+
+app.post('/api/crm/tickets/:ticketId/comments', async (req, res) => {
+  const err = ensureDb(res); if (err) return err;
+  try {
+    const { author, content } = req.body;
+    if (!author || !content) return res.status(400).json({ message: 'author and content are required' });
+    const result = await pool.query(
+      'INSERT INTO ticket_comments (ticket_id, author, content) VALUES ($1,$2,$3) RETURNING *',
+      [req.params.ticketId, author, content]
+    );
+    return res.status(201).json(result.rows[0]);
+  } catch (error) {
+    return res.status(500).json({ message: 'Unable to add comment', error: error.message });
+  }
+});
+
+// ─── Billing: Invoices ─────────────────────────────────────────────────────────
+
+// List invoices for a customer
+app.get('/api/billing/customers/:customerId/invoices', async (req, res) => {
+  const err = ensureDb(res); if (err) return err;
+  try {
+    const { status, year, limit = '50', offset = '0' } = req.query;
+    const values = [req.params.customerId];
+    const conditions = ['i.customer_id = $1'];
+    if (status) { values.push(status); conditions.push(`i.status = $${values.length}`); }
+    if (year) { values.push(Number(year)); conditions.push(`i.reference_year = $${values.length}`); }
+
+    const where = conditions.join(' AND ');
+    const countResult = await pool.query(`SELECT COUNT(*) FROM invoices i WHERE ${where}`, values);
+
+    values.push(Number(limit), Number(offset));
+    const result = await pool.query(
+      `SELECT i.*,
+        (SELECT json_agg(json_build_object('item_id', ii.item_id, 'product_id', ii.product_id, 'product_name', ii.product_name, 'amount', ii.amount))
+         FROM invoice_items ii WHERE ii.invoice_id = i.invoice_id) AS items
+       FROM invoices i
+       WHERE ${where}
+       ORDER BY i.reference_year DESC, i.reference_month DESC
+       LIMIT $${values.length - 1} OFFSET $${values.length}`,
+      values
+    );
+
+    return res.json({ items: result.rows, total: Number(countResult.rows[0].count) });
+  } catch (error) {
+    return res.status(500).json({ message: 'Unable to list invoices', error: error.message });
+  }
+});
+
+// Get single invoice with items
+app.get('/api/billing/invoices/:invoiceId', async (req, res) => {
+  const err = ensureDb(res); if (err) return err;
+  try {
+    const invResult = await pool.query(
+      `SELECT i.*, c.full_name AS customer_name, c.cpf
+       FROM invoices i JOIN customers c ON c.customer_id = i.customer_id
+       WHERE i.invoice_id = $1`,
+      [req.params.invoiceId]
+    );
+    if (!invResult.rowCount) return res.status(404).json({ message: 'Invoice not found' });
+
+    const itemsResult = await pool.query(
+      'SELECT * FROM invoice_items WHERE invoice_id = $1 ORDER BY product_name',
+      [req.params.invoiceId]
+    );
+
+    return res.json({ ...invResult.rows[0], items: itemsResult.rows });
+  } catch (error) {
+    return res.status(500).json({ message: 'Unable to get invoice', error: error.message });
+  }
+});
+
+// Create invoice
+app.post('/api/billing/customers/:customerId/invoices', async (req, res) => {
+  const err = ensureDb(res); if (err) return err;
+  try {
+    const { referenceYear, referenceMonth, issueDate, dueDate, graceLimitDate, status = 'PENDENTE', items = [] } = req.body;
+    if (!referenceYear || !referenceMonth || !issueDate || !dueDate || !graceLimitDate) {
+      return res.status(400).json({ message: 'referenceYear, referenceMonth, issueDate, dueDate, graceLimitDate are required' });
+    }
+    const totalAmount = items.reduce((sum, it) => sum + Number(it.amount || 0), 0);
+
+    const invResult = await pool.query(
+      `INSERT INTO invoices (customer_id, reference_year, reference_month, issue_date, due_date, grace_limit_date, total_amount, status)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *`,
+      [req.params.customerId, referenceYear, referenceMonth, issueDate, dueDate, graceLimitDate, totalAmount, status]
+    );
+    const invoice = invResult.rows[0];
+
+    for (const it of items) {
+      await pool.query(
+        'INSERT INTO invoice_items (invoice_id, product_id, product_name, amount) VALUES ($1,$2,$3,$4)',
+        [invoice.invoice_id, it.productId || null, it.productName, Number(it.amount)]
+      );
+    }
+
+    return res.status(201).json(invoice);
+  } catch (error) {
+    if (error.code === '23505') return res.status(409).json({ message: 'Invoice for this month already exists' });
+    return res.status(500).json({ message: 'Unable to create invoice', error: error.message });
+  }
+});
+
+// Update invoice status
+app.put('/api/billing/invoices/:invoiceId', async (req, res) => {
+  const err = ensureDb(res); if (err) return err;
+  try {
+    const current = await pool.query('SELECT * FROM invoices WHERE invoice_id = $1', [req.params.invoiceId]);
+    if (!current.rowCount) return res.status(404).json({ message: 'Invoice not found' });
+    const c = current.rows[0];
+    const b = req.body;
+    const result = await pool.query(
+      `UPDATE invoices SET status=$2, due_date=$3, grace_limit_date=$4
+       WHERE invoice_id=$1 RETURNING *`,
+      [req.params.invoiceId, b.status ?? c.status, b.dueDate ?? c.due_date, b.graceLimitDate ?? c.grace_limit_date]
+    );
+    return res.json(result.rows[0]);
+  } catch (error) {
+    return res.status(500).json({ message: 'Unable to update invoice', error: error.message });
+  }
+});
+
+// Add item to invoice
+app.post('/api/billing/invoices/:invoiceId/items', async (req, res) => {
+  const err = ensureDb(res); if (err) return err;
+  try {
+    const { productId, productName, amount } = req.body;
+    if (!productName || amount == null) return res.status(400).json({ message: 'productName and amount are required' });
+    const result = await pool.query(
+      'INSERT INTO invoice_items (invoice_id, product_id, product_name, amount) VALUES ($1,$2,$3,$4) RETURNING *',
+      [req.params.invoiceId, productId || null, productName, Number(amount)]
+    );
+    // Update total
+    await pool.query(
+      'UPDATE invoices SET total_amount = (SELECT COALESCE(SUM(amount),0) FROM invoice_items WHERE invoice_id = $1) WHERE invoice_id = $1',
+      [req.params.invoiceId]
+    );
+    return res.status(201).json(result.rows[0]);
+  } catch (error) {
+    return res.status(500).json({ message: 'Unable to add item', error: error.message });
+  }
+});
+
+// Delete item from invoice
+app.delete('/api/billing/invoices/:invoiceId/items/:itemId', async (req, res) => {
+  const err = ensureDb(res); if (err) return err;
+  try {
+    const result = await pool.query(
+      'DELETE FROM invoice_items WHERE item_id = $1 AND invoice_id = $2 RETURNING item_id',
+      [req.params.itemId, req.params.invoiceId]
+    );
+    if (!result.rowCount) return res.status(404).json({ message: 'Item not found' });
+    // Update total
+    await pool.query(
+      'UPDATE invoices SET total_amount = (SELECT COALESCE(SUM(amount),0) FROM invoice_items WHERE invoice_id = $1) WHERE invoice_id = $1',
+      [req.params.invoiceId]
+    );
+    return res.json({ message: 'Item deleted' });
+  } catch (error) {
+    return res.status(500).json({ message: 'Unable to delete item', error: error.message });
+  }
+});
+
+// Billing summary for a customer
+app.get('/api/billing/customers/:customerId/summary', async (req, res) => {
+  const err = ensureDb(res); if (err) return err;
+  try {
+    const custResult = await pool.query('SELECT customer_id, full_name, cpf FROM customers WHERE customer_id = $1', [req.params.customerId]);
+    if (!custResult.rowCount) return res.status(404).json({ message: 'Customer not found' });
+
+    const invoicesResult = await pool.query(
+      `SELECT i.*,
+        (SELECT json_agg(json_build_object('item_id', ii.item_id, 'product_name', ii.product_name, 'amount', ii.amount))
+         FROM invoice_items ii WHERE ii.invoice_id = i.invoice_id) AS items
+       FROM invoices i WHERE i.customer_id = $1
+       ORDER BY i.reference_year DESC, i.reference_month DESC`,
+      [req.params.customerId]
+    );
+
+    const rows = invoicesResult.rows;
+    return res.json({
+      customer: custResult.rows[0],
+      invoices: rows,
+      stats: {
+        totalInvoices: rows.length,
+        paid: rows.filter(r => r.status === 'PAGA').length,
+        pending: rows.filter(r => r.status === 'PENDENTE').length,
+        overdue: rows.filter(r => r.status === 'ATRASADA').length,
+        totalBilled: rows.reduce((s, r) => s + Number(r.total_amount), 0),
+        totalPaid: rows.filter(r => r.status === 'PAGA').reduce((s, r) => s + Number(r.total_amount), 0)
+      }
+    });
+  } catch (error) {
+    return res.status(500).json({ message: 'Unable to get billing summary', error: error.message });
+  }
+});
+
+// ─── CRM: Summary for a customer ───────────────────────────────────────────────
+
+app.get('/api/crm/customers/:customerId/summary', async (req, res) => {
+  const err = ensureDb(res); if (err) return err;
+  try {
+    const custResult = await pool.query('SELECT * FROM customers WHERE customer_id = $1', [req.params.customerId]);
+    if (!custResult.rowCount) return res.status(404).json({ message: 'Customer not found' });
+
+    const [phones, products, tickets] = await Promise.all([
+      pool.query('SELECT * FROM customer_phones WHERE customer_id = $1 ORDER BY created_at', [req.params.customerId]),
+      pool.query('SELECT * FROM product_instances WHERE customer_id = $1 ORDER BY contract_date DESC', [req.params.customerId]),
+      pool.query(
+        `SELECT t.*, p.product_name,
+          (SELECT COUNT(*) FROM ticket_comments tc WHERE tc.ticket_id = t.ticket_id) AS comment_count
+         FROM tickets t LEFT JOIN product_instances p ON p.product_id = t.product_id
+         WHERE t.customer_id = $1 ORDER BY t.created_at DESC`,
+        [req.params.customerId]
+      )
+    ]);
+
+    return res.json({
+      customer: custResult.rows[0],
+      phones: phones.rows,
+      products: products.rows,
+      tickets: tickets.rows,
+      stats: {
+        totalProducts: products.rowCount,
+        activeProducts: products.rows.filter(p => p.status === 'ACTIVE').length,
+        totalTickets: tickets.rowCount,
+        openTickets: tickets.rows.filter(t => ['ABERTO','EM_ANDAMENTO','PENDENTE'].includes(t.status)).length
+      }
+    });
+  } catch (error) {
+    return res.status(500).json({ message: 'Unable to get CRM summary', error: error.message });
   }
 });
 

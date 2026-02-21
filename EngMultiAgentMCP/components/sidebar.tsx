@@ -20,7 +20,8 @@ import {
   Play,
   Search,
   FileText,
-  Lock
+  Lock,
+  UserCheck
 } from 'lucide-react';
 
 const sections = [
@@ -40,6 +41,7 @@ const sections = [
   {
     title: 'Taxonomy',
     items: [
+      { label: 'Clientes', route: '/taxonomy/customers', icon: UserCheck },
       { label: 'Domínios', route: '/taxonomy/domains', icon: Layers },
       { label: 'Produtos', route: '/taxonomy/products', icon: Package },
       { label: 'Usuários', route: '/taxonomy/users', icon: Users },

@@ -144,9 +144,16 @@ services:
     environment:
       PORT: 4000
       OPS_BASE_URL: http://ops-mock:4100
+      DB_HOST: db
+      DB_PORT: 5432
+      DB_NAME: ${DB_NAME:-buddy}
+      DB_USER: ${DB_USER:-buddy}
+      DB_PASSWORD: ${DB_PASSWORD}
     ports:
       - "4600:4000"
     depends_on:
+      db:
+        condition: service_healthy
       ops-mock:
         condition: service_started
 
