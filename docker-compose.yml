@@ -58,7 +58,7 @@ services:
       NEXT_PUBLIC_JOURNEY_API: ${NEXT_PUBLIC_JOURNEY_API:-http://localhost:4400/api}
       JOURNEY_API_INTERNAL: http://journey-designer:4400/api
     ports:
-      - "3000:3000"
+      - "3400:3000"
     depends_on:
       journey-designer:
         condition: service_started
