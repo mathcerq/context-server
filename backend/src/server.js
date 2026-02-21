@@ -8,6 +8,7 @@ dotenv.config();
 const app = express();
 const port = Number(process.env.PORT || 4000);
 const opsBaseUrl = process.env.OPS_BASE_URL || 'http://localhost:4100';
+const resourceRegistryUrl = process.env.RESOURCE_REGISTRY_URL || 'http://localhost:4500';
 
 // Database connection (optional — degrades gracefully if not configured)
 const pool = process.env.DB_HOST
@@ -1101,6 +1102,338 @@ app.get('/api/crm/customers/:customerId/summary', async (req, res) => {
     });
   } catch (error) {
     return res.status(500).json({ message: 'Unable to get CRM summary', error: error.message });
+  }
+});
+
+// ─── Assistants: CRUD ─────────────────────────────────────────────────────────
+
+app.get('/api/assistants', async (req, res) => {
+  const err = ensureDb(res); if (err) return err;
+  try {
+    const conditions = [];
+    const params = [];
+    if (req.query.status) { params.push(req.query.status); conditions.push(`status = $${params.length}`); }
+    if (req.query.q) { params.push(`%${req.query.q}%`); conditions.push(`(name ILIKE $${params.length} OR persona ILIKE $${params.length})`); }
+    const where = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
+    const result = await pool.query(`SELECT * FROM assistants ${where} ORDER BY created_at DESC`, params);
+    return res.json(result.rows);
+  } catch (error) {
+    return res.status(500).json({ message: 'Unable to list assistants', error: error.message });
+  }
+});
+
+app.get('/api/assistants/:assistantId', async (req, res) => {
+  const err = ensureDb(res); if (err) return err;
+  try {
+    const result = await pool.query('SELECT * FROM assistants WHERE assistant_id = $1', [req.params.assistantId]);
+    if (!result.rowCount) return res.status(404).json({ message: 'Assistant not found' });
+    return res.json(result.rows[0]);
+  } catch (error) {
+    return res.status(500).json({ message: 'Unable to get assistant', error: error.message });
+  }
+});
+
+app.post('/api/assistants', async (req, res) => {
+  const err = ensureDb(res); if (err) return err;
+  try {
+    const { name, persona, tone = 'Technical', responseFormat = 'JSON', temperature = 1.0, maxTokens, tokensIn = 0, tokensOut = 0, interpretationContext, guardrails = [] } = req.body;
+    if (!name) return res.status(400).json({ message: 'name is required' });
+    const result = await pool.query(
+      `INSERT INTO assistants (name, persona, tone, response_format, temperature, max_tokens, tokens_in, tokens_out, interpretation_context, guardrails)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+       RETURNING *`,
+      [name, persona || null, tone, responseFormat, temperature, maxTokens || null, tokensIn, tokensOut, interpretationContext || null, guardrails]
+    );
+    return res.status(201).json(result.rows[0]);
+  } catch (error) {
+    return res.status(500).json({ message: 'Unable to create assistant', error: error.message });
+  }
+});
+
+app.put('/api/assistants/:assistantId', async (req, res) => {
+  const err = ensureDb(res); if (err) return err;
+  try {
+    const { name, persona, tone, responseFormat, temperature, maxTokens, tokensIn, tokensOut, interpretationContext, guardrails, status } = req.body;
+    const result = await pool.query(
+      `UPDATE assistants SET
+        name = COALESCE($2, name),
+        persona = COALESCE($3, persona),
+        tone = COALESCE($4, tone),
+        response_format = COALESCE($5, response_format),
+        temperature = COALESCE($6, temperature),
+        max_tokens = $7,
+        tokens_in = COALESCE($8, tokens_in),
+        tokens_out = COALESCE($9, tokens_out),
+        interpretation_context = COALESCE($10, interpretation_context),
+        guardrails = COALESCE($11, guardrails),
+        status = COALESCE($12, status),
+        updated_at = NOW()
+       WHERE assistant_id = $1 RETURNING *`,
+      [req.params.assistantId, name, persona, tone, responseFormat, temperature, maxTokens !== undefined ? maxTokens : null,
+       tokensIn, tokensOut, interpretationContext, guardrails, status]
+    );
+    if (!result.rowCount) return res.status(404).json({ message: 'Assistant not found' });
+    return res.json(result.rows[0]);
+  } catch (error) {
+    return res.status(500).json({ message: 'Unable to update assistant', error: error.message });
+  }
+});
+
+app.delete('/api/assistants/:assistantId', async (req, res) => {
+  const err = ensureDb(res); if (err) return err;
+  try {
+    const result = await pool.query('DELETE FROM assistants WHERE assistant_id = $1 RETURNING assistant_id', [req.params.assistantId]);
+    if (!result.rowCount) return res.status(404).json({ message: 'Assistant not found' });
+    return res.json({ deleted: true });
+  } catch (error) {
+    return res.status(500).json({ message: 'Unable to delete assistant', error: error.message });
+  }
+});
+
+// ─── LLM Helper: fetch resource from registry + call LLM ──────────────────────
+
+async function callLLM(resourceKey, messages) {
+  // 1. Fetch resource + active version from resource-registry
+  const resResource = await fetch(`${resourceRegistryUrl}/api/resources/${encodeURIComponent(resourceKey)}`, {
+    headers: { 'x-role': 'admin' }
+  });
+  if (!resResource.ok) throw new Error(`LLM resource "${resourceKey}" not found in Resource Registry`);
+  const resource = await resResource.json();
+
+  const activeVersion = resource.activeVersions && resource.activeVersions.length > 0
+    ? resource.activeVersions[0]
+    : null;
+  if (!activeVersion) throw new Error(`LLM resource "${resourceKey}" has no active version`);
+
+  const endpointUrl = activeVersion.endpointUrl;
+  const authRef = activeVersion.authRef || '';
+  const connection = activeVersion.connection || {};
+  const model = connection.model || 'gpt-4o-mini';
+  const temperature = connection.temperature ?? 0.7;
+
+  // 2. Call OpenAI-compatible chat completions endpoint
+  const llmRes = await fetch(endpointUrl, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'Authorization': `Bearer ${authRef}`
+    },
+    body: JSON.stringify({
+      model,
+      temperature,
+      messages,
+      response_format: { type: 'json_object' }
+    })
+  });
+
+  if (!llmRes.ok) {
+    const errBody = await llmRes.text();
+    throw new Error(`LLM call failed (${llmRes.status}): ${errBody}`);
+  }
+
+  const llmData = await llmRes.json();
+  const content = llmData.choices?.[0]?.message?.content || '{}';
+  return JSON.parse(content);
+}
+
+// ─── Tools: CRUD ──────────────────────────────────────────────────────────────
+
+app.get('/api/tools', async (req, res) => {
+  const err = ensureDb(res); if (err) return err;
+  try {
+    const conditions = [];
+    const params = [];
+    if (req.query.status) { params.push(req.query.status); conditions.push(`status = $${params.length}`); }
+    if (req.query.service) { params.push(req.query.service); conditions.push(`api_service = $${params.length}`); }
+    const where = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
+    const result = await pool.query(`SELECT * FROM tools ${where} ORDER BY api_service, name`, params);
+    return res.json(result.rows);
+  } catch (error) {
+    return res.status(500).json({ message: 'Unable to list tools', error: error.message });
+  }
+});
+
+app.get('/api/tools/:toolId', async (req, res) => {
+  const err = ensureDb(res); if (err) return err;
+  try {
+    const result = await pool.query('SELECT * FROM tools WHERE tool_id = $1', [req.params.toolId]);
+    if (!result.rowCount) return res.status(404).json({ message: 'Tool not found' });
+    return res.json(result.rows[0]);
+  } catch (error) {
+    return res.status(500).json({ message: 'Unable to get tool', error: error.message });
+  }
+});
+
+app.post('/api/tools', async (req, res) => {
+  const err = ensureDb(res); if (err) return err;
+  try {
+    const { name, displayName, description, apiService, apiMethod, apiPath, inputSchema = {}, outputDescription, requiredRoles } = req.body;
+    if (!name || !displayName || !description || !apiService || !apiMethod || !apiPath) {
+      return res.status(400).json({ message: 'name, displayName, description, apiService, apiMethod, apiPath are required' });
+    }
+    const result = await pool.query(
+      `INSERT INTO tools (name, display_name, description, api_service, api_method, api_path, input_schema, output_description, required_roles)
+       VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, $9)
+       RETURNING *`,
+      [name, displayName, description, apiService, apiMethod, apiPath, JSON.stringify(inputSchema), outputDescription || null, requiredRoles || ['AGENT','SUPERVISOR','ADMIN']]
+    );
+    return res.status(201).json(result.rows[0]);
+  } catch (error) {
+    if (error.code === '23505') return res.status(409).json({ message: `Tool "${req.body.name}" already exists` });
+    return res.status(500).json({ message: 'Unable to create tool', error: error.message });
+  }
+});
+
+app.put('/api/tools/:toolId', async (req, res) => {
+  const err = ensureDb(res); if (err) return err;
+  try {
+    const { displayName, description, inputSchema, outputDescription, requiredRoles } = req.body;
+    const result = await pool.query(
+      `UPDATE tools SET display_name = COALESCE($2, display_name), description = COALESCE($3, description),
+       input_schema = COALESCE($4::jsonb, input_schema), output_description = COALESCE($5, output_description),
+       required_roles = COALESCE($6, required_roles), updated_at = NOW()
+       WHERE tool_id = $1 RETURNING *`,
+      [req.params.toolId, displayName, description, inputSchema ? JSON.stringify(inputSchema) : null, outputDescription, requiredRoles]
+    );
+    if (!result.rowCount) return res.status(404).json({ message: 'Tool not found' });
+    return res.json(result.rows[0]);
+  } catch (error) {
+    return res.status(500).json({ message: 'Unable to update tool', error: error.message });
+  }
+});
+
+app.delete('/api/tools/:toolId', async (req, res) => {
+  const err = ensureDb(res); if (err) return err;
+  try {
+    const result = await pool.query('DELETE FROM tools WHERE tool_id = $1 RETURNING tool_id', [req.params.toolId]);
+    if (!result.rowCount) return res.status(404).json({ message: 'Tool not found' });
+    return res.json({ deleted: true });
+  } catch (error) {
+    return res.status(500).json({ message: 'Unable to delete tool', error: error.message });
+  }
+});
+
+app.put('/api/tools/:toolId/status', async (req, res) => {
+  const err = ensureDb(res); if (err) return err;
+  try {
+    const { status } = req.body;
+    if (!['DRAFT','ACTIVE','DEPRECATED'].includes(status)) return res.status(400).json({ message: 'Invalid status' });
+    const result = await pool.query('UPDATE tools SET status = $2, updated_at = NOW() WHERE tool_id = $1 RETURNING *', [req.params.toolId, status]);
+    if (!result.rowCount) return res.status(404).json({ message: 'Tool not found' });
+    return res.json(result.rows[0]);
+  } catch (error) {
+    return res.status(500).json({ message: 'Unable to update tool status', error: error.message });
+  }
+});
+
+// ─── Tools: AI Generation ─────────────────────────────────────────────────────
+
+app.post('/api/tools/generate', async (req, res) => {
+  const err = ensureDb(res); if (err) return err;
+  try {
+    const { endpoints, llmResourceKey } = req.body;
+    if (!endpoints?.length) return res.status(400).json({ message: 'endpoints array is required' });
+    if (!llmResourceKey) return res.status(400).json({ message: 'llmResourceKey is required' });
+
+    const endpointList = endpoints.map(e => `- ${e.method} ${e.path} (${e.service}): ${e.description}`).join('\n');
+
+    const messages = [
+      {
+        role: 'system',
+        content: `You are an MCP Tool designer for a customer service platform. Given API endpoints, generate Tool definitions.
+A Tool is a technical connector — one API call, one tool.
+
+For each endpoint, return in a JSON object with key "tools" containing an array. Each tool has:
+- name: camelCase function name (e.g., getCustomerPhones)
+- displayName: Human-readable name in Portuguese
+- description: What this tool does for a customer service agent (Portuguese)
+- apiService: The service name
+- apiMethod: HTTP method
+- apiPath: The API path
+- inputSchema: JSON Schema object with "type": "object", "properties" and "required" array
+- outputDescription: What the response contains (Portuguese)
+
+Infer the input parameters from the API path (e.g., :id becomes customerId). Include query params where relevant.
+Return ONLY valid JSON with key "tools".`
+      },
+      {
+        role: 'user',
+        content: `Generate MCP Tool definitions for these API endpoints:\n\n${endpointList}`
+      }
+    ];
+
+    const result = await callLLM(llmResourceKey, messages);
+    const tools = result.tools || result;
+
+    // Save generated tools to DB with status DRAFT
+    const saved = [];
+    for (const tool of (Array.isArray(tools) ? tools : [])) {
+      try {
+        const row = await pool.query(
+          `INSERT INTO tools (name, display_name, description, api_service, api_method, api_path, input_schema, output_description, generated_by, status)
+           VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, $9, 'DRAFT')
+           ON CONFLICT (name) DO UPDATE SET display_name = $2, description = $3, input_schema = $7::jsonb, output_description = $8, generated_by = $9, updated_at = NOW()
+           RETURNING *`,
+          [tool.name, tool.displayName || tool.name, tool.description, tool.apiService, tool.apiMethod, tool.apiPath,
+           JSON.stringify(tool.inputSchema || {}), tool.outputDescription || null, llmResourceKey]
+        );
+        saved.push(row.rows[0]);
+      } catch (e) {
+        saved.push({ name: tool.name, error: e.message });
+      }
+    }
+
+    return res.json({ generated: tools, saved });
+  } catch (error) {
+    return res.status(500).json({ message: 'Tool generation failed', error: error.message });
+  }
+});
+
+app.post('/api/tools/generate-capability', async (req, res) => {
+  const err = ensureDb(res); if (err) return err;
+  try {
+    const { toolIds, businessContext, llmResourceKey } = req.body;
+    if (!toolIds?.length) return res.status(400).json({ message: 'toolIds array is required' });
+    if (!llmResourceKey) return res.status(400).json({ message: 'llmResourceKey is required' });
+
+    // Fetch tools from DB
+    const placeholders = toolIds.map((_, i) => `$${i + 1}`).join(',');
+    const toolsResult = await pool.query(`SELECT * FROM tools WHERE tool_id IN (${placeholders})`, toolIds);
+    if (!toolsResult.rowCount) return res.status(404).json({ message: 'No tools found' });
+
+    const toolDescriptions = toolsResult.rows.map(t =>
+      `- ${t.name} (${t.api_method} ${t.api_path}): ${t.description}\n  Input: ${JSON.stringify(t.input_schema)}`
+    ).join('\n');
+
+    const messages = [
+      {
+        role: 'system',
+        content: `You are a business Capability designer for a customer service platform. Given Tools (technical API connectors), design a Capability that composes them into a business behavior.
+
+A Capability uses 1+ Tools via MCP orchestration. The MCP orchestrator calls each tool in sequence or parallel.
+
+Return a JSON object with:
+- capabilityKey: kebab-case identifier
+- displayName: Human-readable name in Portuguese
+- description: Business-level behavior description (Portuguese)
+- domain: Business domain (e.g., "atendimento", "cobranca", "retencao")
+- inputSchema: JSON Schema for capability input
+- outputSchema: JSON Schema for capability output
+- tools: Array of objects with { name, role } explaining each tool's role
+- executionSteps: Array of strings describing the orchestration workflow in order
+
+Return ONLY valid JSON.`
+      },
+      {
+        role: 'user',
+        content: `Design a business Capability using these Tools:\n\n${toolDescriptions}\n\nBusiness context: ${businessContext || 'General customer service workflow'}`
+      }
+    ];
+
+    const capability = await callLLM(llmResourceKey, messages);
+    return res.json({ capability, tools: toolsResult.rows });
+  } catch (error) {
+    return res.status(500).json({ message: 'Capability generation failed', error: error.message });
   }
 });
 

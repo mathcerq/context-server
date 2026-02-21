@@ -144,6 +144,7 @@ services:
     environment:
       PORT: 4000
       OPS_BASE_URL: http://ops-mock:4100
+      RESOURCE_REGISTRY_URL: http://resource-registry:4500
       DB_HOST: db
       DB_PORT: 5432
       DB_NAME: ${DB_NAME:-buddy}
@@ -155,6 +156,8 @@ services:
       db:
         condition: service_healthy
       ops-mock:
+        condition: service_started
+      resource-registry:
         condition: service_started
 
   bff:

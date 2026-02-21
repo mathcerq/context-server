@@ -6,7 +6,7 @@ import { useMutation } from '@tanstack/react-query';
 import { useQuery } from '@/hooks/use-query';
 import { PageHeader } from '@/components/page-header';
 import { StatusBadge } from '@/components/status-badge';
-import { createResource, listResources } from '@/lib/resource-registry-api';
+import { createResource, listResources, updateResource } from '@/lib/resource-registry-api';
 
 type ResourceRow = {
   id: string;
@@ -14,8 +14,10 @@ type ResourceRow = {
   name: string;
   type: string;
   ownerTeam: string;
+  description: string;
   isSensitive: boolean;
   tags: string[];
+  dataClass: string;
   status: string;
 };
 
@@ -39,6 +41,17 @@ export default function ResourcesPage() {
     tags: '',
     isSensitive: false,
     dataClass: 'INTERNAL'
+  });
+
+  // Edit state
+  const [editingKey, setEditingKey] = useState<string | null>(null);
+  const [editForm, setEditForm] = useState({
+    name: '',
+    ownerTeam: '',
+    description: '',
+    tags: '',
+    isSensitive: false,
+    dataClass: ''
   });
 
   const queryKey = useMemo(() => ['resourceList', q, type, owner, tag], [q, type, owner, tag]);
@@ -65,6 +78,35 @@ export default function ResourcesPage() {
       query.refetch();
     }
   });
+
+  const updateMutation = useMutation({
+    mutationFn: async (resourceKey: string) => {
+      return updateResource(resourceKey, {
+        name: editForm.name,
+        ownerTeam: editForm.ownerTeam,
+        description: editForm.description || null,
+        tags: editForm.tags ? editForm.tags.split(',').map((v) => v.trim()).filter(Boolean) : [],
+        isSensitive: editForm.isSensitive,
+        dataClass: editForm.dataClass
+      });
+    },
+    onSuccess: () => {
+      setEditingKey(null);
+      query.refetch();
+    }
+  });
+
+  const startEdit = (resource: ResourceRow) => {
+    setEditingKey(resource.resourceKey);
+    setEditForm({
+      name: resource.name,
+      ownerTeam: resource.ownerTeam,
+      description: resource.description || '',
+      tags: (resource.tags || []).join(', '),
+      isSensitive: resource.isSensitive,
+      dataClass: resource.dataClass || 'INTERNAL'
+    });
+  };
 
   return (
     <section className="space-y-5">
@@ -114,6 +156,35 @@ export default function ResourcesPage() {
         </button>
       </div>
 
+      {/* Edit Panel */}
+      {editingKey && (
+        <div className="rounded-2xl border border-accent/30 bg-surface-raised p-4 shadow-soft">
+          <div className="flex items-center justify-between mb-3">
+            <p className="text-sm font-semibold text-slate-100">Editar Resource: <span className="text-accent-light font-mono">{editingKey}</span></p>
+            <button onClick={() => setEditingKey(null)} className="text-muted text-xs hover:text-slate-200">Cancelar</button>
+          </div>
+          <div className="grid gap-2 md:grid-cols-3">
+            <input value={editForm.name} onChange={(e) => setEditForm((s) => ({ ...s, name: e.target.value }))} placeholder="name" className={INPUT_CLS} />
+            <input value={editForm.ownerTeam} onChange={(e) => setEditForm((s) => ({ ...s, ownerTeam: e.target.value }))} placeholder="ownerTeam" className={INPUT_CLS} />
+            <input value={editForm.dataClass} onChange={(e) => setEditForm((s) => ({ ...s, dataClass: e.target.value }))} placeholder="dataClass" className={INPUT_CLS} />
+            <input value={editForm.tags} onChange={(e) => setEditForm((s) => ({ ...s, tags: e.target.value }))} placeholder="tags (csv)" className={INPUT_CLS} />
+            <input value={editForm.description} onChange={(e) => setEditForm((s) => ({ ...s, description: e.target.value }))} placeholder="description" className={`${INPUT_CLS} md:col-span-2`} />
+            <label className="flex items-center gap-2 rounded-lg border border-border bg-surface px-3 py-2 text-sm text-slate-200">
+              <input type="checkbox" checked={editForm.isSensitive} onChange={(e) => setEditForm((s) => ({ ...s, isSensitive: e.target.checked }))} className="accent-accent" />
+              Sensitive
+            </label>
+          </div>
+          {updateMutation.isError ? <p className="mt-2 text-sm text-rose-300">{(updateMutation.error as Error).message}</p> : null}
+          <button
+            onClick={() => updateMutation.mutate(editingKey)}
+            disabled={updateMutation.isPending}
+            className="mt-3 rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:opacity-90 transition-opacity disabled:opacity-50"
+          >
+            {updateMutation.isPending ? 'Salvando…' : 'Salvar'}
+          </button>
+        </div>
+      )}
+
       <div className="rounded-2xl border border-border bg-surface-raised p-4 shadow-soft overflow-x-auto">
         {query.isLoading ? (
           <p className="text-muted text-sm animate-pulse py-4 text-center">Loading resources…</p>
@@ -130,6 +201,7 @@ export default function ResourcesPage() {
                 <th className="pb-2 px-2">Sensitive</th>
                 <th className="pb-2 px-2">Tags</th>
                 <th className="pb-2 px-2">Status</th>
+                <th className="pb-2 px-2"></th>
               </tr>
             </thead>
             <tbody>
@@ -148,10 +220,18 @@ export default function ResourcesPage() {
                   <td className="py-3 px-2">{resource.isSensitive ? <span className="text-amber-300 text-xs">yes</span> : <span className="text-muted text-xs">no</span>}</td>
                   <td className="py-3 px-2 text-xs text-muted">{(resource.tags || []).join(', ') || '—'}</td>
                   <td className="py-3 px-2"><StatusBadge value={resource.status} /></td>
+                  <td className="py-3 px-2">
+                    <button
+                      onClick={() => startEdit(resource)}
+                      className="px-2.5 py-1 rounded text-xs font-semibold bg-slate-500/20 text-slate-300 hover:bg-slate-500/30 transition-colors"
+                    >
+                      Editar
+                    </button>
+                  </td>
                 </tr>
               ))}
               {(query.data?.items || []).length === 0 && (
-                <tr><td colSpan={7} className="py-6 text-center text-muted text-sm">No resources found.</td></tr>
+                <tr><td colSpan={8} className="py-6 text-center text-muted text-sm">No resources found.</td></tr>
               )}
             </tbody>
           </table>

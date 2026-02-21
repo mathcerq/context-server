@@ -15,6 +15,7 @@ import {
   Database,
   Globe,
   Wrench,
+  Bot,
   BarChart3,
   Lightbulb,
   Play,
@@ -54,7 +55,8 @@ const sections = [
       { label: 'Capabilities', route: '/tech/capabilities', icon: Cpu },
       { label: 'Resources', route: '/tech/resources', icon: Database },
       { label: 'API Catalog', route: '/tech/apis', icon: Globe },
-      { label: 'MCP Tools', route: '/tech/tools', icon: Wrench }
+      { label: 'MCP Tools', route: '/tech/tools', icon: Wrench },
+      { label: 'Assistants', route: '/tech/assistants', icon: Bot }
     ]
   },
   {
