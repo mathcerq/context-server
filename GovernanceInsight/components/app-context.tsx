@@ -26,21 +26,29 @@ interface AppContextShape {
 
 const AppContext = createContext<AppContextShape | null>(null);
 
+function clearSessionCookie() {
+  document.cookie = 'gi_session=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT';
+}
+
 export function AppContextProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<AuthUser | null>(null);
   const [tenant, setTenant] = useState('default');
   const [environment, setEnvironment] = useState<'DEV' | 'PRD'>('DEV');
-  const [loadingAuth, setLoadingAuth] = useState(true);
+  const [loadingAuth, setLoadingAuth] = useState(false);
 
   const refreshUser = async () => {
     setLoadingAuth(true);
     try {
       const ctrl = new AbortController();
-      const timer = setTimeout(() => ctrl.abort(), 4000);
+      const timer = setTimeout(() => ctrl.abort(), 3000);
       const res = await fetch('/api/auth/me', { cache: 'no-store', signal: ctrl.signal });
       clearTimeout(timer);
       if (!res.ok) {
         setUser(null);
+        clearSessionCookie();
+        if (window.location.pathname !== '/login') {
+          window.location.replace('/login');
+        }
         return;
       }
       const body = await res.json();
@@ -48,14 +56,19 @@ export function AppContextProvider({ children }: { children: React.ReactNode }) 
       if (body.user?.tenant) setTenant(body.user.tenant);
     } catch {
       setUser(null);
+      clearSessionCookie();
+      if (window.location.pathname !== '/login') {
+        window.location.replace('/login');
+      }
     } finally {
       setLoadingAuth(false);
     }
   };
 
   const logout = async () => {
-    await fetch('/api/auth/logout', { method: 'POST' });
+    try { await fetch('/api/auth/logout', { method: 'POST' }); } catch {}
     setUser(null);
+    clearSessionCookie();
   };
 
   useEffect(() => {
