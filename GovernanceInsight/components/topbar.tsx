@@ -1,10 +1,8 @@
 'use client';
 
-import { useRouter } from 'next/navigation';
 import { useAppContext } from '@/components/app-context';
 
 export default function Topbar() {
-  const router = useRouter();
   const { user, role, tenant, environment, setTenant, setEnvironment, logout } = useAppContext();
 
   const handleLogout = async () => {
@@ -13,8 +11,7 @@ export default function Topbar() {
     } catch {
       // logout fetch failed — still redirect
     }
-    router.push('/login');
-    router.refresh();
+    window.location.replace('/login');
   };
 
   return (
