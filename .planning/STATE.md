@@ -10,11 +10,11 @@ See: .planning/PROJECT.md (updated 2026-02-20)
 ## Current Position
 
 Phase: 3 of 4 (CI/CD Pipeline)
-Plan: 0 of 2 in current phase
-Status: Not started
-Last activity: 2026-02-20 — Completed Phase 2 (VPS Environment)
+Plan: 1 of 2 in current phase
+Status: In progress
+Last activity: 2026-02-20 — Completed 03-01-PLAN.md (Deploy Workflow + Script)
 
-Progress: [█████░░░░░] 50% (2/4 phases complete)
+Progress: [██████░░░░] 62% (4/7 plans complete — counting individual plans across all phases)
 
 ## Performance Metrics
 
@@ -29,11 +29,11 @@ Progress: [█████░░░░░] 50% (2/4 phases complete)
 |-------|-------|-------|----------|
 | 01-ssh-foundation | 2/2 complete | ~46 min | ~23 min |
 | 02-vps-environment | 2/2 complete | ~14 min | ~7 min |
-| 03-ci-cd-pipeline | 0/2 | — | — |
+| 03-ci-cd-pipeline | 1/2 | ~1 min | ~1 min |
 | 04-production-hardening | 0/1 | — | — |
 
 **Recent Trend:**
-- Last 5 plans: [01-01: ~1 min, 01-02: ~45 min (human-interactive), 02-01: ~2 min, 02-02: ~12 min (human-interactive)]
+- Last 5 plans: [01-01: ~1 min, 01-02: ~45 min (human-interactive), 02-01: ~2 min, 02-02: ~12 min (human-interactive), 03-01: ~1 min]
 - Trend: Tracking
 
 *Updated after each plan completion*
@@ -62,15 +62,21 @@ Recent decisions affecting current work:
 - [02-02]: backend remapped to host:4600 — host process occupies port 4000
 - [02-02]: deploy user has no sudo — VPS admin requires root login
 - [02-02]: VPS has 31GB RAM — docker compose build can use high parallelism
+- [03-01]: deploy.sh uses separate build + up -d commands (not up -d --build) for clear log separation
+- [03-01]: command_timeout: 30m (not default 10m) — 12-service Next.js builds can exceed 10 min on cold cache
+- [03-01]: Workflow calls bash /opt/context-server/scripts/deploy.sh instead of inlining script for independent testability
+- [03-01]: docker image prune -f (not docker system prune) — preserves build cache for faster subsequent deploys
 
 ### Pending Todos
 
 - Open service ports in Hostinger hPanel firewall for external access (3100, 3200, 3300, 3400, 4100-4500, 4600, 5000)
 - User should regenerate GitHub PAT that was exposed in chat
+- Configure git remote URL on VPS to embed GitHub PAT before first automated deploy (pre-condition for 03-02): `cd /opt/context-server && git remote set-url origin https://<PAT>@github.com/maxcardoso-git/context-server.git`
 
 ### Blockers/Concerns
 
-- [Phase 3]: deploy.sh must use remapped ports (3400 for journey-designer-web, 4600 for backend) in any health checks
+- [Phase 3/03-02]: git pull will fail on VPS if PAT not embedded in remote URL — configure before triggering deploy
+- [Phase 3]: deploy.sh has no health checks (by design) — remapped ports (3400, 4600) only matter if 03-02 adds health checks
 - [Phase 4]: `NEXT_PUBLIC_*` variable inventory is complete — Phase 4 must account for remapped ports (NEXT_PUBLIC_CONTEXT uses 4600, not 4000)
 - [Phase 4]: NEXT_PUBLIC_JOURNEY_API in .env still uses default port 4400 (unchanged)
 - [Hostinger]: Provider-level firewall requires explicit port rules in hPanel — service ports need to be opened before services are accessible externally
@@ -78,5 +84,5 @@ Recent decisions affecting current work:
 ## Session Continuity
 
 Last session: 2026-02-20
-Stopped at: Completed Phase 2 — all 12 services running on VPS, DB initialized, volume persistence verified
+Stopped at: Completed 03-01-PLAN.md — deploy.yml and deploy.sh committed, pipeline automation wired
 Resume file: None
