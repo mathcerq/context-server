@@ -1459,13 +1459,6 @@ const INTERNAL_SERVICE_MAP = {
   resource: process.env.RESOURCE_INTERNAL_BASE_URL || 'http://resource-registry:4500',
 };
 
-const BFF_BUILTIN_TOOLS = [
-  { name: 'getCustomerContext', display_name: 'Contexto do Cliente', description: 'Snapshot completo do contexto do cliente (segmento, lifecycle, produtos, risco, alertas, timeline). Requer CPF.', api_service: 'bff', api_method: 'POST', api_path: '/mcp/getCustomerContext', input_schema: { type: 'object', properties: { cpf: { type: 'string', description: 'CPF do cliente' } }, required: ['cpf'] } },
-  { name: 'getLifecycleStage', display_name: 'Lifecycle do Cliente', description: 'Estágio do ciclo de vida do cliente (onboarding, active, at-risk, churned). Requer CPF.', api_service: 'bff', api_method: 'POST', api_path: '/mcp/getLifecycleStage', input_schema: { type: 'object', properties: { cpf: { type: 'string', description: 'CPF do cliente' } }, required: ['cpf'] } },
-  { name: 'getRiskScore', display_name: 'Score de Risco', description: 'Score de risco de churn (0-100) e nível (LOW/MEDIUM/HIGH). Requer CPF.', api_service: 'bff', api_method: 'POST', api_path: '/mcp/getRiskScore', input_schema: { type: 'object', properties: { cpf: { type: 'string', description: 'CPF do cliente' } }, required: ['cpf'] } },
-  { name: 'recommendNextBestAction', display_name: 'Próxima Melhor Ação', description: 'Lista ranqueada de próximas melhores ações para o agente. Requer CPF.', api_service: 'bff', api_method: 'POST', api_path: '/mcp/recommendNextBestAction', input_schema: { type: 'object', properties: { cpf: { type: 'string', description: 'CPF do cliente' } }, required: ['cpf'] } },
-];
-
 app.post('/api/tools/chat', async (req, res) => {
   const err = ensureDb(res); if (err) return err;
   try {
@@ -1478,7 +1471,7 @@ app.post('/api/tools/chat', async (req, res) => {
     const dbTools = toolsResult.rows;
 
     // 2. Build tool catalog for prompt
-    const allTools = [...BFF_BUILTIN_TOOLS, ...dbTools];
+    const allTools = dbTools;
     const toolCatalog = allTools.map(t =>
       `- ${t.name} (${t.api_method} ${t.api_path}) [service: ${t.api_service}]\n  Description: ${t.description}\n  Input: ${JSON.stringify(t.input_schema)}`
     ).join('\n\n');

@@ -90,15 +90,6 @@ async function updateToolStatus(toolId: string, status: string) {
   });
 }
 
-/* ─── Built-in MCP tools (BFF) ──────────────────────────────────────────────── */
-
-const BFF_TOOLS = [
-  { name: 'getCustomerContext', description: 'Snapshot completo do contexto do cliente (segmento, lifecycle, produtos, risco, alertas, timeline).', endpoint: '/api/proxy/bff/mcp/getCustomerContext' },
-  { name: 'getLifecycleStage', description: 'Estágio do ciclo de vida do cliente (onboarding, active, at-risk, churned).', endpoint: '/api/proxy/bff/mcp/getLifecycleStage' },
-  { name: 'getRiskScore', description: 'Score de risco de churn (0-100) e nível (LOW/MEDIUM/HIGH).', endpoint: '/api/proxy/bff/mcp/getRiskScore' },
-  { name: 'recommendNextBestAction', description: 'Lista ranqueada de próximas melhores ações para o agente.', endpoint: '/api/proxy/bff/mcp/recommendNextBestAction' },
-];
-
 /* ─── Tab 1: Tools List ─────────────────────────────────────────────────────── */
 
 function ToolsTab({ tools, loading, onRefresh }: { tools: ToolRow[]; loading: boolean; onRefresh: () => void }) {
@@ -116,27 +107,10 @@ function ToolsTab({ tools, loading, onRefresh }: { tools: ToolRow[]; loading: bo
 
   return (
     <div className="space-y-6">
-      {/* Built-in BFF Tools */}
-      <div>
-        <h3 className="text-slate-300 text-xs font-semibold uppercase tracking-wide mb-3">Built-in MCP Tools (BFF)</h3>
-        <div className="grid gap-3 sm:grid-cols-2">
-          {BFF_TOOLS.map((t) => (
-            <div key={t.name} className="card p-4 space-y-2">
-              <div className="flex items-center gap-2">
-                <span className="text-cyan-400 font-mono text-sm font-semibold">{t.name}</span>
-                <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-cyan-500/20 text-cyan-300">BUILT-IN</span>
-              </div>
-              <p className="text-muted text-xs leading-relaxed">{t.description}</p>
-              <code className="text-[10px] text-slate-400 font-mono">POST {t.endpoint}</code>
-            </div>
-          ))}
-        </div>
-      </div>
-
-      {/* Generated / DB Tools */}
+      {/* DB Tools */}
       <div>
         <div className="flex items-center justify-between mb-3">
-          <h3 className="text-slate-300 text-xs font-semibold uppercase tracking-wide">Generated Tools</h3>
+          <h3 className="text-slate-300 text-xs font-semibold uppercase tracking-wide">Tools</h3>
           <span className="text-muted text-xs">{tools.length} tools</span>
         </div>
 
@@ -927,11 +901,7 @@ export default function MCPToolsPage() {
       {/* Stats row */}
       <div className="flex items-center gap-4 flex-wrap">
         <div className="px-3 py-1.5 rounded-md bg-surface-raised border border-border text-sm">
-          <span className="text-muted">Built-in:</span>{' '}
-          <span className="text-slate-200 font-semibold">{BFF_TOOLS.length}</span>
-        </div>
-        <div className="px-3 py-1.5 rounded-md bg-surface-raised border border-border text-sm">
-          <span className="text-muted">Generated:</span>{' '}
+          <span className="text-muted">Tools:</span>{' '}
           <span className="text-slate-200 font-semibold">{tools.length}</span>
         </div>
         <div className="px-3 py-1.5 rounded-md bg-surface-raised border border-border text-sm">
