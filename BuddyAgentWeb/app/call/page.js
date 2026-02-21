@@ -8,10 +8,10 @@ const ROLES = ['AGENT', 'SUPERVISOR', 'ADMIN'];
 function RiskBadge({ level }) {
   const color =
     level === 'HIGH'
-      ? 'bg-rose-100 text-rose-700'
+      ? 'bg-rose-500/20 text-rose-300'
       : level === 'MEDIUM'
-        ? 'bg-amber-100 text-amber-400'
-        : 'bg-emerald-100 text-emerald-700';
+        ? 'bg-amber-500/20 text-amber-300'
+        : 'bg-emerald-500/20 text-emerald-300';
   return <span className={`rounded-lg px-2 py-1 text-xs font-semibold ${color}`}>{level || 'LOW'}</span>;
 }
 
@@ -55,42 +55,42 @@ export default function CallPage() {
   return (
     <section className="space-y-5">
       <div className="card">
-        <h2 className="text-2xl font-semibold">Main Call Screen</h2>
-        <p className="mt-1 text-sm text-slate-400">Busque por CPF e carregue contexto completo para suporte ao operador.</p>
+        <h2 className="text-2xl font-semibold text-slate-100">Main Call Screen</h2>
+        <p className="mt-1 text-sm text-muted">Busque por CPF e carregue contexto completo para suporte ao operador.</p>
         <form onSubmit={onLoadContext} className="mt-4 grid gap-3 md:grid-cols-4">
           <input
             value={cpf}
             onChange={(e) => setCpf(e.target.value)}
             placeholder="CPF"
-            className="rounded-xl border border-border px-3 py-2 text-sm"
+            className="rounded-xl border border-border bg-surface px-3 py-2 text-sm text-slate-200 placeholder:text-muted"
             required
           />
-          <select value={role} onChange={(e) => setRole(e.target.value)} className="rounded-xl border border-border px-3 py-2 text-sm">
+          <select value={role} onChange={(e) => setRole(e.target.value)} className="rounded-xl border border-border bg-surface px-3 py-2 text-sm text-slate-200">
             {ROLES.map((r) => (
               <option key={r} value={r}>
                 {r}
               </option>
             ))}
           </select>
-          <button type="submit" disabled={loading} className="rounded-xl bg-slate-950 px-4 py-2 text-sm font-semibold text-white disabled:opacity-60">
+          <button type="submit" disabled={loading} className="rounded-xl bg-accent px-4 py-2 text-sm font-semibold text-white hover:bg-accent-light transition disabled:opacity-60">
             {loading ? 'Carregando...' : 'Load Context'}
           </button>
         </form>
       </div>
 
-      {error ? <div className="card border-rose-200 bg-rose-50 text-rose-700">{error}</div> : null}
+      {error ? <div className="card border-rose-500/30 bg-rose-500/10 text-rose-300">{error}</div> : null}
 
       {snapshot ? (
         <>
           <div className="grid gap-4 xl:grid-cols-3">
             <div className="card xl:col-span-2">
               <p className="text-xs uppercase tracking-[0.2em] text-muted">Customer Summary</p>
-              <h3 className="mt-2 text-2xl font-semibold">{customer?.fullName || '-'}</h3>
-              <div className="mt-3 grid gap-2 text-sm md:grid-cols-2">
-                <p><strong>CPF:</strong> {customer?.cpf || '-'}</p>
-                <p><strong>Segment:</strong> {customer?.segment || '-'}</p>
-                <p><strong>Lifecycle:</strong> {lifecycle?.lifecycleStage || '-'}</p>
-                <p><strong>Churn Score:</strong> {risk?.riskScore ?? customer?.churnScore ?? '-'}</p>
+              <h3 className="mt-2 text-2xl font-semibold text-slate-100">{customer?.fullName || '-'}</h3>
+              <div className="mt-3 grid gap-2 text-sm text-slate-300 md:grid-cols-2">
+                <p><strong className="text-slate-100">CPF:</strong> {customer?.cpf || '-'}</p>
+                <p><strong className="text-slate-100">Segment:</strong> {customer?.segment || '-'}</p>
+                <p><strong className="text-slate-100">Lifecycle:</strong> {lifecycle?.lifecycleStage || '-'}</p>
+                <p><strong className="text-slate-100">Churn Score:</strong> {risk?.riskScore ?? customer?.churnScore ?? '-'}</p>
               </div>
             </div>
             <div className="card">
@@ -108,8 +108,8 @@ export default function CallPage() {
               <div className="mt-3 space-y-3">
                 {products.length === 0 ? <p className="text-sm text-slate-400">Sem produtos.</p> : null}
                 {products.map((p) => (
-                  <div key={p.productId} className="rounded-xl border border-border p-3 text-sm">
-                    <p className="font-semibold">{p.productName}</p>
+                  <div key={p.productId} className="rounded-xl border border-border bg-surface p-3 text-sm text-slate-300">
+                    <p className="font-semibold text-slate-100">{p.productName}</p>
                     <p>Status: {p.status}</p>
                     <p>Lifecycle: {p.lifecycleStage}</p>
                     <p>Mensal: R$ {p.monthlyValue}</p>
@@ -123,7 +123,7 @@ export default function CallPage() {
               <ul className="mt-3 space-y-2 text-sm">
                 {actions.length === 0 ? <li className="text-slate-400">Sem recomendacoes.</li> : null}
                 {actions.map((action, index) => (
-                  <li key={`${action}-${index}`} className="rounded-xl border border-cyan-200 bg-cyan-50 p-3 text-cyan-900">
+                  <li key={`${action}-${index}`} className="rounded-xl border border-cyan-500/30 bg-cyan-500/10 p-3 text-cyan-300">
                     {action}
                   </li>
                 ))}
@@ -137,8 +137,8 @@ export default function CallPage() {
               <div className="mt-3 space-y-2">
                 {alerts.length === 0 ? <p className="text-sm text-slate-400">Sem alertas.</p> : null}
                 {alerts.map((alert, index) => (
-                  <div key={`${alert.type}-${index}`} className="rounded-xl border border-amber-200 bg-amber-900/30 p-3 text-sm text-amber-900">
-                    <p className="font-semibold">{alert.type} ({alert.severity})</p>
+                  <div key={`${alert.type}-${index}`} className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-sm text-amber-300">
+                    <p className="font-semibold text-amber-200">{alert.type} ({alert.severity})</p>
                     <p>{alert.message}</p>
                   </div>
                 ))}
@@ -150,8 +150,8 @@ export default function CallPage() {
               <div className="mt-3 space-y-2">
                 {timeline.length === 0 ? <p className="text-sm text-slate-400">Sem eventos.</p> : null}
                 {timeline.slice(0, 12).map((event) => (
-                  <div key={event.eventId} className="rounded-xl border border-border p-3 text-sm">
-                    <p className="font-semibold">{event.type}</p>
+                  <div key={event.eventId} className="rounded-xl border border-border bg-surface p-3 text-sm text-slate-300">
+                    <p className="font-semibold text-slate-100">{event.type}</p>
                     <p className="text-xs text-muted">{event.timestamp}</p>
                     <p>{event.description}</p>
                   </div>
