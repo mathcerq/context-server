@@ -26,7 +26,7 @@ interface ProductForm {
   description: string;
 }
 
-const STATIC_DOMAINS = ['Vendas', 'Suporte', 'Atendimento', 'Cobranca', 'Onboarding'];
+const FALLBACK_DOMAINS = ['Vendas', 'Suporte', 'Atendimento', 'Cobranca', 'Onboarding'];
 
 function getKey(p: Product) {
   return p.product_key ?? p.productKey ?? '';
@@ -55,9 +55,20 @@ export default function ProductsPage() {
   const [creating, setCreating] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
+  const [domains, setDomains] = useState<string[]>(FALLBACK_DOMAINS);
+
+  useEffect(() => {
+    fetch('/api/domains')
+      .then(r => r.json())
+      .then(d => {
+        const names = (d.items || []).filter((dom: any) => dom.isActive).map((dom: any) => dom.name);
+        if (names.length > 0) setDomains(names);
+      })
+      .catch(() => {});
+  }, []);
 
   // Create form
-  const emptyForm: ProductForm = { productKey: '', name: '', domain: STATIC_DOMAINS[0], ownerTeam: '', description: '' };
+  const emptyForm: ProductForm = { productKey: '', name: '', domain: '', ownerTeam: '', description: '' };
   const [form, setForm] = useState<ProductForm>(emptyForm);
 
   // Edit state
@@ -120,7 +131,7 @@ export default function ProductsPage() {
     setEditingKey(getKey(p));
     setEditForm({
       name: getName(p),
-      domain: p.domain ?? STATIC_DOMAINS[0],
+      domain: p.domain ?? domains[0] ?? '',
       ownerTeam: getOwnerTeam(p),
       description: getDescription(p),
     });
@@ -259,7 +270,8 @@ export default function ProductsPage() {
               <div>
                 <label className="block text-slate-300 text-sm font-medium mb-1.5">Domain <span className="text-rose-400">*</span></label>
                 <select value={form.domain} onChange={(e) => handleFormChange('domain', e.target.value)} className={SELECT_CLS}>
-                  {STATIC_DOMAINS.map((d) => <option key={d} value={d}>{d}</option>)}
+                  <option value="">Selecione o domínio...</option>
+                  {domains.map((d) => <option key={d} value={d}>{d}</option>)}
                 </select>
               </div>
               <div>
@@ -331,7 +343,7 @@ export default function ProductsPage() {
                         </td>
                         <td className="px-4 py-2">
                           <select value={editForm.domain} onChange={(e) => setEditForm((f) => ({ ...f, domain: e.target.value }))} className={SELECT_CLS}>
-                            {STATIC_DOMAINS.map((d) => <option key={d} value={d}>{d}</option>)}
+                            {domains.map((d) => <option key={d} value={d}>{d}</option>)}
                           </select>
                         </td>
                         <td className="px-4 py-2">
