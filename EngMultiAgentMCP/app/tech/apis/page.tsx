@@ -99,7 +99,10 @@ const SERVICES: ServiceDef[] = [
       { method: 'GET', path: '/api/journeys/:id/versions', description: 'Get journey versions' },
       { method: 'POST', path: '/api/journeys/:id/simulate', description: 'Simulate a journey run' },
       { method: 'GET', path: '/api/products', description: 'List all products' },
+      { method: 'GET', path: '/api/products/:productKey', description: 'Get product by key' },
       { method: 'POST', path: '/api/products', description: 'Create a product' },
+      { method: 'PUT', path: '/api/products/:productKey', description: 'Update a product' },
+      { method: 'DELETE', path: '/api/products/:productKey', description: 'Delete inactive product' },
     ],
   },
   {
@@ -115,6 +118,35 @@ const SERVICES: ServiceDef[] = [
       { method: 'POST', path: '/resources', description: 'Register a new resource' },
       { method: 'PUT', path: '/resources/:id', description: 'Update an existing resource' },
       { method: 'DELETE', path: '/resources/:id', description: 'Delete a resource' },
+    ],
+  },
+  {
+    name: 'Domains (Internal)',
+    proxyKey: '_domains',
+    port: 3100,
+    healthPath: '/api/domains',
+    description: 'Internal API for managing business domains (Vendas, Suporte, Atendimento, etc.).',
+    endpoints: [
+      { method: 'GET', path: '/api/domains', description: 'List all domains' },
+      { method: 'POST', path: '/api/domains', description: 'Create a new domain' },
+      { method: 'PATCH', path: '/api/domains/:domainId', description: 'Update a domain' },
+      { method: 'DELETE', path: '/api/domains/:domainId', description: 'Delete a domain' },
+    ],
+  },
+  {
+    name: 'Users & Auth (Internal)',
+    proxyKey: '_auth',
+    port: 3100,
+    healthPath: '/api/auth/me',
+    description: 'Internal API for user management, authentication, sessions and access profiles.',
+    endpoints: [
+      { method: 'POST', path: '/api/auth/login', description: 'Authenticate user and create session' },
+      { method: 'POST', path: '/api/auth/logout', description: 'Destroy current session' },
+      { method: 'GET', path: '/api/auth/me', description: 'Get current authenticated user' },
+      { method: 'GET', path: '/api/auth/users', description: 'List all users' },
+      { method: 'POST', path: '/api/auth/users', description: 'Create a new user' },
+      { method: 'PATCH', path: '/api/auth/users/:userId', description: 'Update user (name, role, tenant, isActive)' },
+      { method: 'DELETE', path: '/api/auth/users/:userId', description: 'Delete a user' },
     ],
   },
 ];
@@ -133,7 +165,10 @@ export default function APICatalogPage() {
       await Promise.allSettled(
         SERVICES.map(async (svc) => {
           try {
-            const res = await fetch(`/api/proxy/${svc.proxyKey}${svc.healthPath}`, {
+            const healthUrl = svc.proxyKey.startsWith('_')
+              ? svc.healthPath
+              : `/api/proxy/${svc.proxyKey}${svc.healthPath}`;
+            const res = await fetch(healthUrl, {
               signal: AbortSignal.timeout(5000),
             });
             updates[svc.proxyKey] = res.ok ? 'up' : 'down';
@@ -198,7 +233,7 @@ export default function APICatalogPage() {
                     <h3 className="text-slate-100 font-semibold text-sm">{svc.name}</h3>
                     <span className="text-muted text-xs font-mono">:{svc.port}</span>
                     <span className="text-muted text-xs font-mono bg-surface-raised px-2 py-0.5 rounded border border-border">
-                      /api/proxy/{svc.proxyKey}
+                      {svc.proxyKey.startsWith('_') ? 'internal' : `/api/proxy/${svc.proxyKey}`}
                     </span>
                   </div>
                   <p className="text-muted text-xs mt-1">{svc.description}</p>
@@ -257,7 +292,7 @@ export default function APICatalogPage() {
                   <div className="mt-3 flex items-center gap-2 text-xs text-muted">
                     <span>Health endpoint:</span>
                     <code className="font-mono bg-surface-raised px-1.5 py-0.5 rounded border border-border text-slate-300">
-                      GET /api/proxy/{svc.proxyKey}{svc.healthPath}
+                      GET {svc.proxyKey.startsWith('_') ? svc.healthPath : `/api/proxy/${svc.proxyKey}${svc.healthPath}`}
                     </code>
                   </div>
                 </div>
