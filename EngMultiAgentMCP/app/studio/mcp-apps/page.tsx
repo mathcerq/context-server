@@ -140,16 +140,21 @@ export default function McpAppsListPage() {
                 </div>
                 <div>
                   <label className="text-xs text-muted uppercase tracking-wide">Product</label>
-                  <select value={form.product_key} onChange={(e) => setForm(f => ({ ...f, product_key: e.target.value }))}
-                    className="w-full mt-1 rounded-md px-3 py-2 bg-surface-hover text-slate-100 border border-slate-600/40 text-sm focus:outline-none focus:ring-2 focus:ring-accent/60">
-                    <option value="">Selecione o produto...</option>
+                  <input
+                    list="product-options"
+                    value={form.product_key}
+                    onChange={(e) => setForm(f => ({ ...f, product_key: e.target.value }))}
+                    placeholder="Digite ou selecione..."
+                    className="w-full mt-1 rounded-md px-3 py-2 bg-surface-hover text-slate-100 border border-slate-600/40 text-sm focus:outline-none focus:ring-2 focus:ring-accent/60"
+                  />
+                  <datalist id="product-options">
                     {(form.domain
                       ? products.filter((p: any) => p.domain === form.domain)
                       : products
                     ).map((p: any) => (
                       <option key={p.product_key} value={p.product_key}>{p.name}</option>
                     ))}
-                  </select>
+                  </datalist>
                 </div>
               </div>
               <div>

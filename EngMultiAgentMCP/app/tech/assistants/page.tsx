@@ -465,22 +465,35 @@ export default function AssistantsPage() {
               <div>
                 <label className={LABEL_CLS}>Produtos (selecione um ou mais)</label>
                 <div className="max-h-40 overflow-y-auto rounded-md border border-slate-600/40 bg-surface-hover p-2 space-y-1">
-                  {(genDomain ? products.filter((p: any) => p.domain === genDomain) : products).length === 0 ? (
-                    <p className="text-xs text-muted py-2 text-center">{genDomain ? 'Nenhum produto neste domínio' : 'Selecione um domínio primeiro'}</p>
-                  ) : (
-                    (genDomain ? products.filter((p: any) => p.domain === genDomain) : products).map((p: any) => (
-                      <label key={p.product_key} className="flex items-center gap-2 px-2 py-1.5 rounded hover:bg-surface-raised/50 cursor-pointer">
-                        <input
-                          type="checkbox"
-                          checked={genProducts.includes(p.product_key)}
-                          onChange={() => toggleGenProduct(p.product_key)}
-                          className="accent-accent"
-                        />
-                        <span className="text-sm text-slate-200">{p.name}</span>
-                        <span className="text-xs text-muted ml-auto">{p.product_key}</span>
-                      </label>
-                    ))
-                  )}
+                  {(genDomain ? products.filter((p: any) => p.domain === genDomain) : products).map((p: any) => (
+                    <label key={p.product_key} className="flex items-center gap-2 px-2 py-1.5 rounded hover:bg-surface-raised/50 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={genProducts.includes(p.product_key)}
+                        onChange={() => toggleGenProduct(p.product_key)}
+                        className="accent-accent"
+                      />
+                      <span className="text-sm text-slate-200">{p.name}</span>
+                      <span className="text-xs text-muted ml-auto">{p.product_key}</span>
+                    </label>
+                  ))}
+                  {/* Manual product input */}
+                  <div className="flex items-center gap-2 px-2 py-1.5">
+                    <input
+                      type="text"
+                      placeholder="Adicionar produto manualmente..."
+                      className="flex-1 rounded px-2 py-1 bg-surface text-slate-200 border border-slate-600/40 text-xs focus:outline-none focus:ring-1 focus:ring-accent/60"
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          const val = (e.target as HTMLInputElement).value.trim();
+                          if (val && !genProducts.includes(val)) {
+                            toggleGenProduct(val);
+                            (e.target as HTMLInputElement).value = '';
+                          }
+                        }
+                      }}
+                    />
+                  </div>
                 </div>
                 {genProducts.length > 0 && (
                   <p className="text-xs text-accent-light mt-1">{genProducts.length} produto(s) selecionado(s)</p>
