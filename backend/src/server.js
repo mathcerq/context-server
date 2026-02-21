@@ -1448,6 +1448,29 @@ Return ONLY valid JSON.`
   }
 });
 
+// ─── Test Connection (server-side proxy to avoid CORS) ───────────────────────
+
+app.post('/api/test-connection', async (req, res) => {
+  try {
+    const { url, method = 'GET', authType, authRef } = req.body;
+    if (!url) return res.status(400).json({ message: 'url is required' });
+
+    const headers = {};
+    if (authType === 'JWT' && authRef) headers['Authorization'] = `Bearer ${authRef}`;
+    if (authType === 'API_KEY' && authRef) headers['x-api-key'] = authRef;
+
+    const upstream = await fetch(url, {
+      method: method === 'POST' ? 'POST' : 'GET',
+      headers,
+      signal: AbortSignal.timeout(10000)
+    });
+
+    return res.json({ ok: upstream.ok, status: upstream.status, statusText: upstream.statusText });
+  } catch (error) {
+    return res.json({ ok: false, status: 0, statusText: error.message });
+  }
+});
+
 // ─── Transcriptions ──────────────────────────────────────────────────────────
 
 app.post('/api/transcriptions', async (req, res) => {

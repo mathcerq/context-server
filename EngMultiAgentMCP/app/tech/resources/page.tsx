@@ -283,11 +283,13 @@ function ResourceDrawer({
     setTestResult(null);
     try {
       if (!endpointUrl) throw new Error('Endpoint/URL não definido');
-      const headers: Record<string, string> = {};
-      if (authType === 'JWT' && authRef) headers['Authorization'] = `Bearer ${authRef}`;
-      if (authType === 'API_KEY' && authRef) headers['x-api-key'] = authRef;
-      const res = await fetch(endpointUrl, { method: httpMethod === 'POST' ? 'POST' : 'GET', headers, signal: AbortSignal.timeout(10000) });
-      setTestResult({ ok: res.ok, msg: `Status: ${res.status} ${res.statusText}` });
+      const res = await fetch('/api/proxy/context/api/test-connection', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ url: endpointUrl, method: httpMethod, authType, authRef }),
+      });
+      const data = await res.json();
+      setTestResult({ ok: data.ok, msg: `Status: ${data.status} ${data.statusText}` });
     } catch (err) {
       setTestResult({ ok: false, msg: (err as Error).message });
     } finally {
