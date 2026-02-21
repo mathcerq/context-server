@@ -95,24 +95,29 @@ const LABEL = 'text-slate-300 text-xs font-semibold mb-1 block';
 const HINT = 'text-muted text-[10px] mt-1';
 const JSON_AREA = 'w-full min-h-[100px] rounded-lg border border-slate-600/40 bg-[#151926] px-3 py-2.5 font-mono text-xs text-slate-200 placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-accent/60 resize-y transition-colors';
 
-/* ─── Drawer Component ───────────────────────────────────────── */
+/* ─── Drawer Component (Create + Edit) ───────────────────────── */
 
-function EditDrawer({
+function ResourceDrawer({
+  mode,
   resourceKey,
   onClose,
   onSaved,
 }: {
-  resourceKey: string;
+  mode: 'create' | 'edit';
+  resourceKey?: string;
   onClose: () => void;
   onSaved: () => void;
 }) {
-  const detailQ = useQuery({ queryKey: ['drawerDetail', resourceKey], queryFn: () => getResource(resourceKey) });
-  const versionsQ = useQuery({ queryKey: ['drawerVersions', resourceKey], queryFn: () => listResourceVersions(resourceKey) });
+  const isEdit = mode === 'edit' && !!resourceKey;
+  const detailQ = useQuery({ queryKey: ['drawerDetail', resourceKey], queryFn: () => getResource(resourceKey!), enabled: isEdit });
+  const versionsQ = useQuery({ queryKey: ['drawerVersions', resourceKey], queryFn: () => listResourceVersions(resourceKey!), enabled: isEdit });
 
   // Form state
+  const [rKey, setRKey] = useState('');
   const [name, setName] = useState('');
   const [rType, setRType] = useState('HTTP_API');
   const [subtype, setSubtype] = useState('');
+  const [ownerTeam, setOwnerTeam] = useState('');
   const [llmProvider, setLlmProvider] = useState('OpenAI');
   const [llmModel, setLlmModel] = useState('gpt-4o');
   const [endpointUrl, setEndpointUrl] = useState('');
@@ -127,16 +132,17 @@ function EditDrawer({
   const [activeVersionId, setActiveVersionId] = useState<string | null>(null);
   const [activeVersionStatus, setActiveVersionStatus] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
-  const [initialized, setInitialized] = useState(false);
+  const [initialized, setInitialized] = useState(!isEdit);
   const [testResult, setTestResult] = useState<{ ok: boolean; msg: string } | null>(null);
   const [testing, setTesting] = useState(false);
 
-  // Init form from data
+  // Init form from data (edit mode only)
   useEffect(() => {
-    if (!detailQ.data || initialized) return;
+    if (!isEdit || !detailQ.data || initialized) return;
     const r = detailQ.data.resource;
     setName(r.name || '');
     setRType(r.type || 'HTTP_API');
+    setOwnerTeam(r.ownerTeam || '');
     setTags((r.tags || []).join(', '));
 
     const subtypeTag = (r.tags || []).find((t: string) => t.startsWith('subtype:'));
@@ -176,20 +182,13 @@ function EditDrawer({
       setMetadataJson(JSON.stringify(meta, null, 2));
     }
     setInitialized(true);
-  }, [detailQ.data, versionsQ.data, initialized]);
+  }, [isEdit, detailQ.data, versionsQ.data, initialized]);
 
-  // Save mutations
+  // Save mutation
   const saveMutation = useMutation({
     mutationFn: async () => {
       const tagsArr = tags ? tags.split(',').map((v) => v.trim()).filter(Boolean) : [];
       if (subtype && !tagsArr.some((t) => t.startsWith('subtype:'))) tagsArr.push(`subtype:${subtype}`);
-
-      await updateResource(resourceKey, {
-        name,
-        tags: tagsArr,
-        isSensitive: false,
-        dataClass: 'INTERNAL',
-      });
 
       let conn: Record<string, unknown> = {};
       try { conn = JSON.parse(connectionJson || '{}'); } catch { /* keep empty */ }
@@ -221,16 +220,44 @@ function EditDrawer({
         notes: JSON.stringify(meta),
       };
 
-      if (activeVersionId && activeVersionStatus === 'DRAFT') {
-        // Update existing DRAFT version
-        await updateResourceVersion(resourceKey, activeVersionId, versionPayload);
+      if (isEdit) {
+        // Edit: update resource + version
+        await updateResource(resourceKey!, {
+          name,
+          ownerTeam,
+          tags: tagsArr,
+          isSensitive: false,
+          dataClass: 'INTERNAL',
+        });
+
+        if (activeVersionId && activeVersionStatus === 'DRAFT') {
+          await updateResourceVersion(resourceKey!, activeVersionId, versionPayload);
+        } else {
+          const versions = versionsQ.data?.items || [];
+          const latestVersion = versions[0]?.version || '0.0.0';
+          const parts = latestVersion.split('.').map(Number);
+          const nextVersion = `${parts[0] || 1}.${(parts[1] || 0) + 1}.0`;
+          await createResourceVersion(resourceKey!, { ...versionPayload, env, version: versions.length ? nextVersion : '1.0.0' });
+        }
       } else {
-        // Create new version (bumps from existing or starts at 1.0.0)
-        const versions = versionsQ.data?.items || [];
-        const latestVersion = versions[0]?.version || '0.0.0';
-        const parts = latestVersion.split('.').map(Number);
-        const nextVersion = `${parts[0] || 1}.${(parts[1] || 0) + 1}.0`;
-        await createResourceVersion(resourceKey, { ...versionPayload, env, version: versions.length ? nextVersion : '1.0.0' });
+        // Create: create resource + first version
+        if (!rKey.trim()) throw new Error('Resource Key é obrigatório');
+        if (!name.trim()) throw new Error('Nome é obrigatório');
+
+        await createResource({
+          resourceKey: rKey.trim(),
+          name: name.trim(),
+          type: rType,
+          ownerTeam: ownerTeam || null,
+          description: null,
+          tags: tagsArr,
+          isSensitive: false,
+          dataClass: 'INTERNAL',
+        });
+
+        if (endpointUrl) {
+          await createResourceVersion(rKey.trim(), { ...versionPayload, env, version: '1.0.0' });
+        }
       }
     },
     onSuccess: () => onSaved(),
@@ -238,7 +265,7 @@ function EditDrawer({
 
   const publishMutation = useMutation({
     mutationFn: async () => {
-      if (!activeVersionId) return;
+      if (!activeVersionId || !resourceKey) return;
       return publishResourceVersion(resourceKey, activeVersionId);
     },
     onSuccess: () => {
@@ -270,7 +297,7 @@ function EditDrawer({
   };
 
   const versionStatus = activeVersionStatus;
-  const loading = detailQ.isLoading || versionsQ.isLoading;
+  const loading = isEdit && (detailQ.isLoading || versionsQ.isLoading);
 
   return (
     <>
@@ -281,7 +308,7 @@ function EditDrawer({
       <div className="fixed top-0 right-0 h-full w-full max-w-md z-50 bg-surface-raised border-l border-border shadow-2xl flex flex-col animate-in slide-in-from-right duration-200">
         {/* Header */}
         <div className="flex items-center justify-between px-5 py-4 border-b border-border">
-          <h2 className="text-base font-semibold text-slate-100">Editar Resource</h2>
+          <h2 className="text-base font-semibold text-slate-100">{isEdit ? 'Editar Resource' : 'Novo Resource'}</h2>
           <button onClick={onClose} className="text-muted hover:text-slate-200 text-lg leading-none transition-colors">&times;</button>
         </div>
 
@@ -291,20 +318,31 @@ function EditDrawer({
             <p className="text-muted text-sm animate-pulse text-center py-10">Carregando...</p>
           ) : (
             <>
-              {/* Resource ID */}
-              <div className="flex items-center gap-2 text-xs text-muted">
-                <span>Resource ID:</span>
-                <span className="font-mono text-slate-300">{detailQ.data?.resource?.id}</span>
-                <button onClick={copyId} className="ml-auto px-2 py-0.5 rounded border border-border text-[10px] text-muted hover:text-slate-200 transition-colors">
-                  {copied ? 'Copiado!' : 'Copiar'}
-                </button>
-              </div>
+              {/* Resource ID (edit only) */}
+              {isEdit && detailQ.data?.resource?.id && (
+                <div className="flex items-center gap-2 text-xs text-muted">
+                  <span>Resource ID:</span>
+                  <span className="font-mono text-slate-300">{detailQ.data.resource.id}</span>
+                  <button onClick={copyId} className="ml-auto px-2 py-0.5 rounded border border-border text-[10px] text-muted hover:text-slate-200 transition-colors">
+                    {copied ? 'Copiado!' : 'Copiar'}
+                  </button>
+                </div>
+              )}
+
+              {/* Resource Key (create only) */}
+              {!isEdit && (
+                <div>
+                  <label className={LABEL}>Resource Key *</label>
+                  <input value={rKey} onChange={(e) => setRKey(e.target.value)} placeholder="ex: openai_llm, billing_api" className={INPUT} />
+                  <p className={HINT}>Identificador único do recurso (slug)</p>
+                </div>
+              )}
 
               {/* Nome + Tipo */}
               <div className="grid gap-3 grid-cols-[1fr_1fr]">
                 <div>
                   <label className={LABEL}>Nome do Resource *</label>
-                  <input value={name} onChange={(e) => setName(e.target.value)} className={INPUT} />
+                  <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Ex: OpenAI API" className={INPUT} />
                 </div>
                 <div>
                   <label className={LABEL}>Tipo</label>
@@ -321,6 +359,12 @@ function EditDrawer({
                   <option value="">— Selecione —</option>
                   {SUBTYPES.map((s) => <option key={s} value={s}>{s}</option>)}
                 </select>
+              </div>
+
+              {/* Owner */}
+              <div>
+                <label className={LABEL}>Owner / Team</label>
+                <input value={ownerTeam} onChange={(e) => setOwnerTeam(e.target.value)} placeholder="Ex: ai_platform" className={INPUT} />
               </div>
 
               {/* LLM Config */}
@@ -351,7 +395,7 @@ function EditDrawer({
               {/* Endpoint + Method */}
               <div className="grid gap-3 grid-cols-[1fr_120px]">
                 <div>
-                  <label className={LABEL}>Endpoint/URL *</label>
+                  <label className={LABEL}>Endpoint/URL {isEdit ? '*' : ''}</label>
                   <input value={endpointUrl} onChange={(e) => setEndpointUrl(e.target.value)} placeholder="https://api.example.com/v1/..." className={INPUT} />
                 </div>
                 <div>
@@ -449,9 +493,9 @@ function EditDrawer({
                 disabled={saveMutation.isPending}
                 className="flex-1 px-4 py-2.5 rounded-lg bg-accent text-white text-sm font-semibold hover:opacity-90 transition-opacity disabled:opacity-50"
               >
-                {saveMutation.isPending ? 'Salvando...' : 'Salvar Alterações'}
+                {saveMutation.isPending ? 'Salvando...' : isEdit ? 'Salvar Alterações' : 'Criar Resource'}
               </button>
-              {activeVersionId && versionStatus === 'DRAFT' && (
+              {isEdit && activeVersionId && versionStatus === 'DRAFT' && (
                 <button
                   onClick={() => publishMutation.mutate()}
                   disabled={publishMutation.isPending}
@@ -475,18 +519,7 @@ export default function ResourcesPage() {
   const [filterType, setFilterType] = useState('');
   const [owner, setOwner] = useState('');
   const [tag, setTag] = useState('');
-  const [drawerKey, setDrawerKey] = useState<string | null>(null);
-
-  const [form, setForm] = useState({
-    resourceKey: '',
-    name: '',
-    type: 'HTTP_API',
-    ownerTeam: '',
-    description: '',
-    tags: '',
-    isSensitive: false,
-    dataClass: 'INTERNAL',
-  });
+  const [drawer, setDrawer] = useState<{ mode: 'create' | 'edit'; key?: string } | null>(null);
 
   const queryKey = useMemo(() => ['resourceList', q, filterType, owner, tag], [q, filterType, owner, tag]);
   const query = useQuery({
@@ -494,40 +527,28 @@ export default function ResourcesPage() {
     queryFn: () => listResources({ q, type: filterType || undefined, owner: owner || undefined, tag: tag || undefined }),
   });
 
-  const createMutation = useMutation({
-    mutationFn: async () => {
-      return createResource({
-        resourceKey: form.resourceKey,
-        name: form.name,
-        type: form.type,
-        ownerTeam: form.ownerTeam,
-        description: form.description || null,
-        tags: form.tags ? form.tags.split(',').map((v) => v.trim()).filter(Boolean) : [],
-        isSensitive: form.isSensitive,
-        dataClass: form.dataClass,
-      });
-    },
-    onSuccess: () => {
-      setForm({ resourceKey: '', name: '', type: 'HTTP_API', ownerTeam: '', description: '', tags: '', isSensitive: false, dataClass: 'INTERNAL' });
-      query.refetch();
-    },
-  });
-
-  const openDrawer = (key: string) => setDrawerKey(key);
-  const closeDrawer = () => setDrawerKey(null);
+  const closeDrawer = () => setDrawer(null);
   const handleSaved = () => {
     closeDrawer();
     query.refetch();
   };
 
   return (
-    <section className="space-y-5">
-      <PageHeader title="Resources" description="Cadastro e listagem de recursos do Resource Registry" />
+    <section className="space-y-5 max-w-full overflow-hidden">
+      <div className="flex items-center justify-between gap-4 flex-wrap">
+        <PageHeader title="Resources" description="Cadastro e listagem de recursos do Resource Registry" />
+        <button
+          onClick={() => setDrawer({ mode: 'create' })}
+          className="shrink-0 rounded-lg bg-accent px-4 py-2 text-sm font-semibold text-white hover:opacity-90 transition-opacity"
+        >
+          + Novo Resource
+        </button>
+      </div>
 
       {/* Filters */}
       <div className="rounded-2xl border border-border bg-surface-raised p-4 shadow-soft">
         <p className="text-sm font-semibold text-slate-100">Filtros</p>
-        <div className="mt-3 grid gap-2 md:grid-cols-4">
+        <div className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
           <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Buscar por nome/key" className={INPUT} />
           <select value={filterType} onChange={(e) => setFilterType(e.target.value)} className={SELECT}>
             <option value="">Todos os tipos</option>
@@ -538,36 +559,6 @@ export default function ResourcesPage() {
           <input value={owner} onChange={(e) => setOwner(e.target.value)} placeholder="Owner" className={INPUT} />
           <input value={tag} onChange={(e) => setTag(e.target.value)} placeholder="Tag" className={INPUT} />
         </div>
-      </div>
-
-      {/* Create */}
-      <div className="rounded-2xl border border-border bg-surface-raised p-4 shadow-soft">
-        <p className="text-sm font-semibold text-slate-100">Novo Resource</p>
-        <div className="mt-3 grid gap-2 md:grid-cols-3">
-          <input value={form.resourceKey} onChange={(e) => setForm((s) => ({ ...s, resourceKey: e.target.value }))} placeholder="resourceKey" className={INPUT} />
-          <input value={form.name} onChange={(e) => setForm((s) => ({ ...s, name: e.target.value }))} placeholder="name" className={INPUT} />
-          <input value={form.ownerTeam} onChange={(e) => setForm((s) => ({ ...s, ownerTeam: e.target.value }))} placeholder="ownerTeam" className={INPUT} />
-          <select value={form.type} onChange={(e) => setForm((s) => ({ ...s, type: e.target.value }))} className={SELECT}>
-            {RESOURCE_TYPES.map((t) => (
-              <option key={t.value} value={t.value}>{t.label}</option>
-            ))}
-          </select>
-          <input value={form.dataClass} onChange={(e) => setForm((s) => ({ ...s, dataClass: e.target.value }))} placeholder="dataClass" className={INPUT} />
-          <input value={form.tags} onChange={(e) => setForm((s) => ({ ...s, tags: e.target.value }))} placeholder="tags (csv)" className={INPUT} />
-          <input value={form.description} onChange={(e) => setForm((s) => ({ ...s, description: e.target.value }))} placeholder="description" className={`${INPUT} md:col-span-2`} />
-          <label className="flex items-center gap-2 rounded-lg border border-slate-600/40 bg-surface-hover px-3 py-2.5 text-sm text-slate-100 cursor-pointer">
-            <input type="checkbox" checked={form.isSensitive} onChange={(e) => setForm((s) => ({ ...s, isSensitive: e.target.checked }))} className="accent-accent w-4 h-4" />
-            Sensitive
-          </label>
-        </div>
-        {createMutation.isError && <p className="mt-2 text-sm text-rose-300">{(createMutation.error as Error).message}</p>}
-        <button
-          onClick={() => createMutation.mutate()}
-          disabled={createMutation.isPending}
-          className="mt-3 rounded-lg bg-accent px-4 py-2 text-sm font-semibold text-white hover:opacity-90 transition-opacity disabled:opacity-50"
-        >
-          {createMutation.isPending ? 'Criando...' : 'Criar'}
-        </button>
       </div>
 
       {/* Table */}
@@ -584,7 +575,7 @@ export default function ResourcesPage() {
                 <th className="pb-2 px-2">Name</th>
                 <th className="pb-2 px-2">Type</th>
                 <th className="pb-2 px-2">Owner</th>
-                <th className="pb-2 px-2">Tags</th>
+                <th className="pb-2 px-2 hidden lg:table-cell">Tags</th>
                 <th className="pb-2 px-2">Status</th>
                 <th className="pb-2 px-2"></th>
               </tr>
@@ -593,7 +584,7 @@ export default function ResourcesPage() {
               {(query.data?.items || []).map((resource: ResourceRow) => (
                 <tr key={resource.id} className="border-t border-border hover:bg-surface-hover/30 transition-colors">
                   <td className="py-3 px-2 font-medium">
-                    <button onClick={() => openDrawer(resource.resourceKey)} className="text-accent-light hover:underline text-left">
+                    <button onClick={() => setDrawer({ mode: 'edit', key: resource.resourceKey })} className="text-accent-light hover:underline text-left">
                       {resource.resourceKey}
                     </button>
                   </td>
@@ -602,11 +593,11 @@ export default function ResourcesPage() {
                     <span className="px-2 py-0.5 rounded bg-accent/20 text-accent-light text-xs font-medium">{resource.type}</span>
                   </td>
                   <td className="py-3 px-2 text-slate-300">{resource.ownerTeam}</td>
-                  <td className="py-3 px-2 text-xs text-muted">{(resource.tags || []).join(', ') || '—'}</td>
+                  <td className="py-3 px-2 text-xs text-muted hidden lg:table-cell">{(resource.tags || []).join(', ') || '—'}</td>
                   <td className="py-3 px-2"><StatusBadge value={resource.status} /></td>
                   <td className="py-3 px-2">
                     <button
-                      onClick={() => openDrawer(resource.resourceKey)}
+                      onClick={() => setDrawer({ mode: 'edit', key: resource.resourceKey })}
                       className="px-2.5 py-1 rounded text-xs font-semibold bg-slate-500/20 text-slate-300 hover:bg-slate-500/30 transition-colors"
                     >
                       Editar
@@ -623,8 +614,8 @@ export default function ResourcesPage() {
       </div>
 
       {/* Drawer */}
-      {drawerKey && (
-        <EditDrawer resourceKey={drawerKey} onClose={closeDrawer} onSaved={handleSaved} />
+      {drawer && (
+        <ResourceDrawer mode={drawer.mode} resourceKey={drawer.key} onClose={closeDrawer} onSaved={handleSaved} />
       )}
     </section>
   );
