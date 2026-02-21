@@ -1,7 +1,7 @@
 'use client';
 
 import { zodResolver } from '@hookform/resolvers/zod';
-import { useMutation, useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useForm } from 'react-hook-form';
 import { useState } from 'react';
 import { z } from 'zod';
@@ -22,6 +22,10 @@ type ProfileLevel = 'NONE' | 'READ' | 'WRITE' | 'ADMIN';
 
 const levels: ProfileLevel[] = ['NONE', 'READ', 'WRITE', 'ADMIN'];
 
+const INPUT_CLS = 'w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-slate-200 placeholder:text-muted focus:outline-none focus:ring-2 focus:ring-accent/50';
+const SELECT_CLS = 'w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-slate-200 focus:outline-none focus:ring-2 focus:ring-accent/50';
+const SELECT_SMALL_CLS = 'rounded-lg border border-border bg-surface px-2 py-1 text-xs text-slate-200 focus:outline-none focus:ring-2 focus:ring-accent/50';
+
 async function fetchUsers() {
   const res = await fetch('/api/auth/users', { cache: 'no-store' });
   const body = await res.json();
@@ -30,10 +34,12 @@ async function fetchUsers() {
 }
 
 export default function UsersAdminPage() {
+  const queryClient = useQueryClient();
   const users = useQuery({ queryKey: ['authUsers'], queryFn: fetchUsers });
   const [profiles, setProfiles] = useState<Record<string, ProfileLevel>>(
     Object.fromEntries(APP_KEYS.map((key) => [key, 'READ']))
   );
+  const [successMsg, setSuccessMsg] = useState<string | null>(null);
 
   const form = useForm<FormData>({
     resolver: zodResolver(schema),
@@ -63,11 +69,13 @@ export default function UsersAdminPage() {
     onSuccess: () => {
       form.reset({ name: '', email: '', password: '', role: 'operator', tenant: 'default' });
       setProfiles(Object.fromEntries(APP_KEYS.map((key) => [key, 'READ'])));
-      users.refetch();
+      setSuccessMsg('User created successfully.');
+      queryClient.invalidateQueries({ queryKey: ['authUsers'] });
     }
   });
 
   const onSubmit = form.handleSubmit(async (values) => {
+    setSuccessMsg(null);
     await createUser.mutateAsync(values);
   });
 
@@ -75,36 +83,45 @@ export default function UsersAdminPage() {
     <section className="space-y-5">
       <PageHeader title="Users & Access Profiles" description="Cadastro de usuarios e perfis por aplicação" />
 
+      {successMsg && (
+        <div className="card p-3 border border-emerald-500/30 bg-emerald-500/10">
+          <p className="text-emerald-300 text-sm">{successMsg}</p>
+        </div>
+      )}
+
       <div className="grid gap-5 lg:grid-cols-2">
         <form onSubmit={onSubmit} className="rounded-2xl border border-border bg-surface-raised p-4 shadow-soft">
-          <h3 className="text-lg font-semibold">Novo Usuario</h3>
+          <h3 className="text-lg font-semibold text-slate-100">Novo Usuario</h3>
           <div className="mt-3 space-y-2">
-            <input {...form.register('name')} placeholder="Nome" className="w-full rounded-lg border border-border px-3 py-2 text-sm" />
-            <input {...form.register('email')} placeholder="Email" className="w-full rounded-lg border border-border px-3 py-2 text-sm" />
-            <input {...form.register('password')} type="password" placeholder="Senha" className="w-full rounded-lg border border-border px-3 py-2 text-sm" />
-            <select {...form.register('role')} className="w-full rounded-lg border border-border px-3 py-2 text-sm">
+            <input {...form.register('name')} placeholder="Nome" className={INPUT_CLS} />
+            <input {...form.register('email')} placeholder="Email" className={INPUT_CLS} />
+            <input {...form.register('password')} type="password" placeholder="Senha" className={INPUT_CLS} />
+            <select {...form.register('role')} className={SELECT_CLS}>
               <option value="operator">operator</option>
               <option value="ops_lead">ops_lead</option>
               <option value="tech_lead">tech_lead</option>
               <option value="auditor">auditor</option>
               <option value="admin">admin</option>
             </select>
-            <input {...form.register('tenant')} placeholder="Tenant" className="w-full rounded-lg border border-border px-3 py-2 text-sm" />
+            <input {...form.register('tenant')} placeholder="Tenant" className={INPUT_CLS} />
           </div>
-          {createUser.isError ? <p className="mt-2 text-sm text-rose-600">{(createUser.error as Error).message}</p> : null}
-          <button type="submit" className="mt-4 rounded-lg bg-foreground px-4 py-2 text-sm text-white">Cadastrar</button>
+          {createUser.isError ? <p className="mt-2 text-sm text-rose-300">{(createUser.error as Error).message}</p> : null}
+          <button type="submit" disabled={createUser.isPending} className="mt-4 rounded-lg bg-accent px-4 py-2 text-sm font-semibold text-white hover:opacity-90 transition-opacity disabled:opacity-50">
+            {createUser.isPending ? 'Criando…' : 'Cadastrar'}
+          </button>
         </form>
 
         <div className="rounded-2xl border border-border bg-surface-raised p-4 shadow-soft">
-          <h3 className="text-lg font-semibold">Perfis por Aplicacao</h3>
-          <div className="mt-3 grid grid-cols-1 gap-2 text-sm">
+          <h3 className="text-lg font-semibold text-slate-100">Perfis por Aplicacao</h3>
+          <p className="text-xs text-muted mt-1 mb-3">Define o nível de acesso do novo usuário em cada serviço.</p>
+          <div className="grid grid-cols-1 gap-2 text-sm">
             {APP_KEYS.map((app) => (
-              <div key={app} className="flex items-center justify-between rounded-lg border border-border px-3 py-2">
-                <span>{app}</span>
+              <div key={app} className="flex items-center justify-between rounded-lg border border-border bg-surface px-3 py-2">
+                <span className="text-slate-200 font-mono text-xs">{app}</span>
                 <select
                   value={profiles[app] || 'READ'}
                   onChange={(e) => setProfiles((prev) => ({ ...prev, [app]: e.target.value as ProfileLevel }))}
-                  className="rounded-lg border border-border px-2 py-1 text-xs"
+                  className={SELECT_SMALL_CLS}
                 >
                   {levels.map((level) => (
                     <option key={level} value={level}>{level}</option>
@@ -117,29 +134,35 @@ export default function UsersAdminPage() {
       </div>
 
       <div className="rounded-2xl border border-border bg-surface-raised p-4 shadow-soft overflow-x-auto">
-        <h3 className="mb-3 text-lg font-semibold">Usuarios</h3>
-        <table className="w-full text-sm">
-          <thead className="text-left text-xs uppercase tracking-[0.2em] text-muted">
-            <tr>
-              <th className="pb-2">Nome</th>
-              <th className="pb-2">Email</th>
-              <th className="pb-2">Role</th>
-              <th className="pb-2">Tenant</th>
-              <th className="pb-2">Profiles</th>
-            </tr>
-          </thead>
-          <tbody>
-            {(users.data || []).map((u: any) => (
-              <tr key={u.id} className="border-t border-border">
-                <td className="py-3 font-medium">{u.name}</td>
-                <td className="py-3">{u.email}</td>
-                <td className="py-3"><StatusBadge value={u.role} /></td>
-                <td className="py-3">{u.tenant}</td>
-                <td className="py-3 text-xs text-muted">{Object.keys(u.appProfiles || {}).length} apps</td>
+        <h3 className="mb-3 text-lg font-semibold text-slate-100">Usuarios</h3>
+        {users.isLoading ? (
+          <p className="text-muted text-sm animate-pulse py-4 text-center">Loading users…</p>
+        ) : (users.data || []).length === 0 ? (
+          <p className="text-muted text-sm py-4 text-center">No users found.</p>
+        ) : (
+          <table className="w-full text-sm">
+            <thead className="text-left text-xs uppercase tracking-[0.2em] text-muted">
+              <tr>
+                <th className="pb-2 px-2">Nome</th>
+                <th className="pb-2 px-2">Email</th>
+                <th className="pb-2 px-2">Role</th>
+                <th className="pb-2 px-2">Tenant</th>
+                <th className="pb-2 px-2">Profiles</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {(users.data || []).map((u: any) => (
+                <tr key={u.id} className="border-t border-border hover:bg-surface-raised/50 transition-colors">
+                  <td className="py-3 px-2 font-medium text-slate-100">{u.name}</td>
+                  <td className="py-3 px-2 text-slate-300">{u.email}</td>
+                  <td className="py-3 px-2"><StatusBadge value={u.role} /></td>
+                  <td className="py-3 px-2 text-slate-300">{u.tenant}</td>
+                  <td className="py-3 px-2 text-xs text-muted">{Object.keys(u.appProfiles || {}).length} apps</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
       </div>
     </section>
   );
