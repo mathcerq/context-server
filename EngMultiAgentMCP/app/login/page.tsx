@@ -33,7 +33,7 @@ export default function LoginPage() {
     }
 
     await refreshUser();
-    router.push('/dashboard');
+    router.push('/governance/dashboard');
   });
 
   return (
