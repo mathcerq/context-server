@@ -1,22 +1,21 @@
 import { NextResponse } from 'next/server';
 import { createUser, listUsers } from '@/lib/auth/store';
-import { getCurrentUserFromRequest } from '@/lib/auth/server';
+import { getSessionTokenFromRequest } from '@/lib/auth/server';
 
-function ensureAdmin(request: Request) {
-  const user = getCurrentUserFromRequest(request);
-  if (!user) return { ok: false, status: 401, message: 'Unauthorized' };
-  if (user.role !== 'admin') return { ok: false, status: 403, message: 'Admin only' };
-  return { ok: true, user };
+function ensureAuthenticated(request: Request) {
+  const token = getSessionTokenFromRequest(request);
+  if (!token) return { ok: false as const, status: 401, message: 'Unauthorized' };
+  return { ok: true as const };
 }
 
 export async function GET(request: Request) {
-  const guard = ensureAdmin(request);
+  const guard = ensureAuthenticated(request);
   if (!guard.ok) return NextResponse.json({ message: guard.message }, { status: guard.status });
   return NextResponse.json({ items: listUsers() });
 }
 
 export async function POST(request: Request) {
-  const guard = ensureAdmin(request);
+  const guard = ensureAuthenticated(request);
   if (!guard.ok) return NextResponse.json({ message: guard.message }, { status: guard.status });
 
   try {

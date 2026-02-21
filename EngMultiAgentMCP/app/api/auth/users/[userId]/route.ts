@@ -1,16 +1,15 @@
 import { NextResponse } from 'next/server';
-import { getCurrentUserFromRequest } from '@/lib/auth/server';
+import { getSessionTokenFromRequest } from '@/lib/auth/server';
 import { updateUser, deleteUser } from '@/lib/auth/store';
 
-function ensureAdmin(request: Request) {
-  const user = getCurrentUserFromRequest(request);
-  if (!user) return { ok: false as const, status: 401, message: 'Unauthorized' };
-  if (user.role !== 'admin') return { ok: false as const, status: 403, message: 'Admin only' };
-  return { ok: true as const, user };
+function ensureAuthenticated(request: Request) {
+  const token = getSessionTokenFromRequest(request);
+  if (!token) return { ok: false as const, status: 401, message: 'Unauthorized' };
+  return { ok: true as const };
 }
 
 export async function PATCH(request: Request, { params }: { params: { userId: string } }) {
-  const guard = ensureAdmin(request);
+  const guard = ensureAuthenticated(request);
   if (!guard.ok) return NextResponse.json({ message: guard.message }, { status: guard.status });
 
   try {
@@ -24,7 +23,7 @@ export async function PATCH(request: Request, { params }: { params: { userId: st
 }
 
 export async function DELETE(request: Request, { params }: { params: { userId: string } }) {
-  const guard = ensureAdmin(request);
+  const guard = ensureAuthenticated(request);
   if (!guard.ok) return NextResponse.json({ message: guard.message }, { status: guard.status });
 
   const deleted = deleteUser(params.userId);
