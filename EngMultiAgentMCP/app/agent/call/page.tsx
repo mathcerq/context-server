@@ -390,6 +390,12 @@ export default function AgentCallPage() {
               >
                 {transcriptionSaved ? 'Salvo' : 'Salvar'}
               </button>
+              <button
+                onClick={() => { setTranscription(null); setTranscriptionSaved(false); }}
+                className="px-3 py-1.5 rounded-md bg-slate-500/20 text-slate-300 text-xs font-medium hover:bg-slate-500/30 transition-colors"
+              >
+                Limpar
+              </button>
             </div>
           )}
         </div>
