@@ -6,7 +6,6 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import {
   Workflow,
-  GitBranch,
   Headset,
   Layers,
   Package,
@@ -23,7 +22,6 @@ import {
   MessageSquare,
   Zap,
   Palette,
-  Settings,
   ShieldCheck,
   Server,
   PanelLeftClose,
@@ -50,7 +48,6 @@ const sections: SectionDef[] = [
     icon: Palette,
     items: [
       { label: 'Journeys', route: '/studio/journeys', icon: Workflow },
-      { label: 'Orchestration', route: '/studio/orchestration', icon: GitBranch },
       { label: 'Capabilities', route: '/tech/capabilities', icon: Cpu },
       { label: 'MCP Tools', route: '/tech/tools', icon: Wrench },
       { label: 'Assistants', route: '/tech/assistants', icon: Bot },

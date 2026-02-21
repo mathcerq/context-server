@@ -16,17 +16,6 @@ async function request(url: string) {
   return body;
 }
 
-export async function fetchPlans() {
-  return request(`${API_PROXY}/orchestrator/plans?page=1&pageSize=50`);
-}
-
-export async function fetchPlan(planId: string) {
-  const [plan, steps] = await Promise.all([
-    request(`${API_PROXY}/orchestrator/plans/${planId}`),
-    request(`${API_PROXY}/orchestrator/plans/${planId}/steps`)
-  ]);
-  return { plan, steps: steps.items || [] };
-}
 
 export async function fetchCapabilities() {
   return request(`${API_PROXY}/registry/capabilities?page=1&pageSize=100`);
