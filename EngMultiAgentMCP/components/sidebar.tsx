@@ -1,5 +1,6 @@
 'use client';
 
+import { useState } from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
@@ -19,12 +20,34 @@ import {
   FileText,
   Lock,
   UserCheck,
-  MessageSquare
+  MessageSquare,
+  Zap,
+  Palette,
+  Settings,
+  ShieldCheck,
+  Server,
+  PanelLeftClose,
+  PanelLeftOpen,
+  type LucideIcon
 } from 'lucide-react';
 
-const sections = [
+interface SectionDef {
+  title: string;
+  icon: LucideIcon;
+  items: { label: string; route: string; icon: LucideIcon }[];
+}
+
+const sections: SectionDef[] = [
+  {
+    title: 'Platform Agent',
+    icon: Zap,
+    items: [
+      { label: 'Call Screen', route: '/agent/call', icon: Headset }
+    ]
+  },
   {
     title: 'Estúdio',
+    icon: Palette,
     items: [
       { label: 'Journeys', route: '/studio/journeys', icon: Workflow },
       { label: 'Orchestration', route: '/studio/orchestration', icon: GitBranch },
@@ -35,13 +58,8 @@ const sections = [
     ]
   },
   {
-    title: 'Platform Agent',
-    items: [
-      { label: 'Call Screen', route: '/agent/call', icon: Headset }
-    ]
-  },
-  {
     title: 'Taxonomy',
+    icon: Layers,
     items: [
       { label: 'Clientes', route: '/taxonomy/customers', icon: UserCheck },
       { label: 'Domínios', route: '/taxonomy/domains', icon: Layers },
@@ -50,6 +68,7 @@ const sections = [
   },
   {
     title: 'Tech',
+    icon: Server,
     items: [
       { label: 'Resources', route: '/tech/resources', icon: Database },
       { label: 'API Catalog', route: '/tech/apis', icon: Globe }
@@ -57,6 +76,7 @@ const sections = [
   },
   {
     title: 'Governance',
+    icon: ShieldCheck,
     items: [
       { label: 'Usuários', route: '/taxonomy/users', icon: Users },
       { label: 'Perfis', route: '/taxonomy/profiles', icon: Shield },
@@ -68,36 +88,75 @@ const sections = [
 
 export default function Sidebar() {
   const pathname = usePathname();
+  const [collapsed, setCollapsed] = useState(false);
 
   return (
-    <aside className="min-h-screen w-72 border-r border-border bg-surface-raised p-5">
-      <div className="mb-6 rounded-2xl bg-gradient-to-br from-indigo-600 via-violet-600 to-cyan-500 p-4 text-white shadow-glow">
-        <Image src="/eng-logo.png" alt="eng" width={80} height={32} className="mb-3 brightness-0 invert" />
-        <p className="text-xs uppercase tracking-[0.2em] text-indigo-200">Platform</p>
-        <h1 className="mt-1 text-xl font-bold">Eng Multi Agent AI</h1>
+    <aside
+      className={`min-h-screen border-r border-border bg-surface-raised transition-all duration-300 flex flex-col ${collapsed ? 'w-16' : 'w-72'}`}
+    >
+      {/* Header */}
+      <div className={`shrink-0 ${collapsed ? 'px-2 py-4' : 'p-5'}`}>
+        <div className={`rounded-2xl bg-gradient-to-br from-indigo-600 via-violet-600 to-cyan-500 text-white shadow-glow ${collapsed ? 'p-2 flex items-center justify-center' : 'p-4'}`}>
+          {collapsed ? (
+            <Image src="/eng-logo.png" alt="eng" width={28} height={28} className="brightness-0 invert" />
+          ) : (
+            <>
+              <Image src="/eng-logo.png" alt="eng" width={80} height={32} className="mb-3 brightness-0 invert" />
+              <p className="text-xs uppercase tracking-[0.2em] text-indigo-200">Platform</p>
+              <h1 className="mt-1 text-xl font-bold">Eng Multi Agent AI</h1>
+            </>
+          )}
+        </div>
       </div>
-      <div className="space-y-4 overflow-y-auto" style={{ maxHeight: 'calc(100vh - 200px)' }}>
-        {sections.map((section) => (
-          <div key={section.title}>
-            <p className="mb-2 px-2 text-xs font-semibold uppercase tracking-[0.2em] text-muted">{section.title}</p>
-            <div className="space-y-1">
-              {section.items.map((item) => {
-                const Icon = item.icon;
-                const active = pathname === item.route || pathname.startsWith(`${item.route}/`);
-                return (
-                  <Link
-                    key={item.route}
-                    href={item.route}
-                    className={`flex items-center gap-2 rounded-xl px-3 py-2 text-sm transition ${active ? 'bg-accent text-white shadow-glow' : 'text-muted hover:bg-surface-hover hover:text-white'}`}
-                  >
-                    <Icon size={16} />
-                    {item.label}
-                  </Link>
-                );
-              })}
+
+      {/* Navigation */}
+      <div className={`flex-1 overflow-y-auto space-y-4 ${collapsed ? 'px-1.5 py-2' : 'px-5 pb-5'}`}>
+        {sections.map((section) => {
+          const SectionIcon = section.icon;
+          return (
+            <div key={section.title}>
+              {collapsed ? (
+                <div className="flex items-center justify-center py-2">
+                  <SectionIcon size={14} className="text-muted" />
+                </div>
+              ) : (
+                <p className="mb-2 px-2 text-xs font-semibold uppercase tracking-[0.2em] text-muted flex items-center gap-1.5">
+                  <SectionIcon size={12} />
+                  {section.title}
+                </p>
+              )}
+              <div className="space-y-1">
+                {section.items.map((item) => {
+                  const Icon = item.icon;
+                  const active = pathname === item.route || pathname.startsWith(`${item.route}/`);
+                  return (
+                    <Link
+                      key={item.route}
+                      href={item.route}
+                      title={collapsed ? item.label : undefined}
+                      className={`flex items-center gap-2 rounded-xl text-sm transition ${
+                        collapsed ? 'justify-center px-2 py-2' : 'px-3 py-2'
+                      } ${active ? 'bg-accent text-white shadow-glow' : 'text-muted hover:bg-surface-hover hover:text-white'}`}
+                    >
+                      <Icon size={16} />
+                      {!collapsed && item.label}
+                    </Link>
+                  );
+                })}
+              </div>
             </div>
-          </div>
-        ))}
+          );
+        })}
+      </div>
+
+      {/* Toggle */}
+      <div className={`shrink-0 border-t border-border ${collapsed ? 'px-1.5 py-3' : 'px-5 py-3'}`}>
+        <button
+          onClick={() => setCollapsed(c => !c)}
+          className={`flex items-center gap-2 rounded-xl px-3 py-2 text-sm text-muted hover:bg-surface-hover hover:text-white transition w-full ${collapsed ? 'justify-center' : ''}`}
+        >
+          {collapsed ? <PanelLeftOpen size={16} /> : <><PanelLeftClose size={16} /> Recolher</>}
+        </button>
       </div>
     </aside>
   );

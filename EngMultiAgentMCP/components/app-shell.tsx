@@ -16,7 +16,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
     <AuthGate>
       <div className="flex min-h-screen">
         <Sidebar />
-        <main className="flex-1 p-6">
+        <main className="flex-1 min-w-0 p-6">
           <Topbar />
           {children}
         </main>
