@@ -1452,11 +1452,11 @@ Return ONLY valid JSON.`
 
 const INTERNAL_SERVICE_MAP = {
   context: `http://localhost:${port}`,
-  bff: process.env.BFF_INTERNAL_BASE_URL || 'http://localhost:5000',
-  orchestrator: process.env.ORCH_INTERNAL_BASE_URL || 'http://localhost:4300',
-  registry: process.env.REGISTRY_INTERNAL_BASE_URL || 'http://localhost:4200',
-  journey: process.env.JOURNEY_INTERNAL_BASE_URL || 'http://localhost:4400',
-  resource: process.env.RESOURCE_INTERNAL_BASE_URL || 'http://localhost:4500',
+  bff: process.env.BFF_INTERNAL_BASE_URL || 'http://bff:5000',
+  orchestrator: process.env.ORCH_INTERNAL_BASE_URL || 'http://orchestrator:4300',
+  registry: process.env.REGISTRY_INTERNAL_BASE_URL || 'http://capability-registry:4200',
+  journey: process.env.JOURNEY_INTERNAL_BASE_URL || 'http://journey-designer:4400',
+  resource: process.env.RESOURCE_INTERNAL_BASE_URL || 'http://resource-registry:4500',
 };
 
 const BFF_BUILTIN_TOOLS = [
