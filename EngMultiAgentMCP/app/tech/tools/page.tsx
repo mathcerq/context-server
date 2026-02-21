@@ -278,7 +278,7 @@ function GenerateToolsTab({ llmResources, onRefresh }: { llmResources: LLMResour
         body: JSON.stringify({ endpoints: selectedEndpoints, llmResourceKey: selectedLLM }),
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.message || 'Generation failed');
+      if (!res.ok) throw new Error(data.error ? `${data.message}: ${data.error}` : (data.message || 'Generation failed'));
       setResult(data);
       onRefresh();
     } catch (err) {
@@ -432,7 +432,7 @@ function GenerateCapabilityTab({ tools, llmResources }: { tools: ToolRow[]; llmR
         body: JSON.stringify({ toolIds: selectedToolIds, businessContext, llmResourceKey: selectedLLM }),
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.message || 'Generation failed');
+      if (!res.ok) throw new Error(data.error ? `${data.message}: ${data.error}` : (data.message || 'Generation failed'));
       setCapability(data.capability);
     } catch (err) {
       setError((err as Error).message);

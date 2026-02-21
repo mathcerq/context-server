@@ -1193,25 +1193,36 @@ app.delete('/api/assistants/:assistantId', async (req, res) => {
 // ─── LLM Helper: fetch resource from registry + call LLM ──────────────────────
 
 async function callLLM(resourceKey, messages) {
-  // 1. Fetch resource + active version from resource-registry
+  // 1. Fetch resource + active version summary from resource-registry
   const resResource = await fetch(`${resourceRegistryUrl}/api/resources/${encodeURIComponent(resourceKey)}`, {
     headers: { 'x-role': 'admin' }
   });
   if (!resResource.ok) throw new Error(`LLM resource "${resourceKey}" not found in Resource Registry`);
   const resource = await resResource.json();
 
-  const activeVersion = resource.activeVersions && resource.activeVersions.length > 0
-    ? resource.activeVersions[0]
-    : null;
-  if (!activeVersion) throw new Error(`LLM resource "${resourceKey}" has no active version`);
+  // activeVersions is an object keyed by env (LOCAL, DEV, QA, STG, PRD), not an array
+  const activeVersions = resource.activeVersions || {};
+  const firstActive = Object.entries(activeVersions).find(([, v]) => v !== null);
+  if (!firstActive) throw new Error(`LLM resource "${resourceKey}" has no active version`);
 
-  const endpointUrl = activeVersion.endpointUrl;
-  const authRef = activeVersion.authRef || '';
-  const connection = activeVersion.connection || {};
+  const [activeEnv, activeVersionSummary] = firstActive;
+
+  // 2. Fetch full version details (summary only has versionId/version/status)
+  const resVersion = await fetch(
+    `${resourceRegistryUrl}/api/resources/${encodeURIComponent(resourceKey)}/versions/${encodeURIComponent(activeVersionSummary.versionId)}`,
+    { headers: { 'x-role': 'admin' } }
+  );
+  if (!resVersion.ok) throw new Error(`Unable to fetch version details for "${resourceKey}" env=${activeEnv}`);
+  const version = await resVersion.json();
+
+  const endpointUrl = version.endpointUrl;
+  if (!endpointUrl) throw new Error(`LLM resource "${resourceKey}" version has no endpointUrl configured`);
+  const authRef = version.authRef || '';
+  const connection = version.connection || {};
   const model = connection.model || 'gpt-4o-mini';
   const temperature = connection.temperature ?? 0.7;
 
-  // 2. Call OpenAI-compatible chat completions endpoint
+  // 3. Call OpenAI-compatible chat completions endpoint
   const llmRes = await fetch(endpointUrl, {
     method: 'POST',
     headers: {
