@@ -16,10 +16,6 @@ import {
   Globe,
   Wrench,
   Bot,
-  BarChart3,
-  Lightbulb,
-  Play,
-  Search,
   FileText,
   Lock,
   UserCheck
@@ -62,10 +58,6 @@ const sections = [
   {
     title: 'Governance',
     items: [
-      { label: 'Dashboard', route: '/governance/dashboard', icon: BarChart3 },
-      { label: 'Insights', route: '/governance/insights', icon: Lightbulb },
-      { label: 'Execution Plans', route: '/governance/plans', icon: Play },
-      { label: 'Trace Explorer', route: '/governance/traces', icon: Search },
       { label: 'Audit', route: '/governance/audit', icon: FileText },
       { label: 'Policies', route: '/governance/policies', icon: Lock }
     ]
