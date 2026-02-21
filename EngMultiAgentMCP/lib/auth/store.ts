@@ -32,7 +32,7 @@ function bootstrap(): StoreShape {
   const now = new Date().toISOString();
   const admin: UserRecord = {
     id: randomUUID(),
-    name: 'Buddy Admin',
+    name: 'Platform Admin',
     email: 'admin@buddy.local',
     password: 'admin123',
     role: 'admin',

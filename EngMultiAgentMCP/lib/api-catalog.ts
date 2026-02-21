@@ -15,7 +15,7 @@ export interface ServiceDef {
 
 export const SERVICES: ServiceDef[] = [
   {
-    name: 'BFF (Buddy Agent BFF)',
+    name: 'BFF (Platform Agent BFF)',
     proxyKey: 'bff',
     port: 5000,
     healthPath: '/health',

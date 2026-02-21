@@ -30,7 +30,7 @@ const sections = [
     ]
   },
   {
-    title: 'Buddy Agent',
+    title: 'Platform Agent',
     items: [
       { label: 'Call Screen', route: '/agent/call', icon: Headset }
     ]
@@ -71,8 +71,8 @@ export default function Sidebar() {
     <aside className="min-h-screen w-72 border-r border-border bg-surface-raised p-5">
       <div className="mb-6 rounded-2xl bg-gradient-to-br from-indigo-600 via-violet-600 to-cyan-500 p-4 text-white shadow-glow">
         <Image src="/eng-logo.png" alt="eng" width={80} height={32} className="mb-3 brightness-0 invert" />
-        <p className="text-xs uppercase tracking-[0.2em] text-indigo-200">Buddy Platform</p>
-        <h1 className="mt-1 text-xl font-bold">Eng Multi Agent MCP</h1>
+        <p className="text-xs uppercase tracking-[0.2em] text-indigo-200">Platform</p>
+        <h1 className="mt-1 text-xl font-bold">Eng Multi Agent AI</h1>
       </div>
       <div className="space-y-4 overflow-y-auto" style={{ maxHeight: 'calc(100vh - 200px)' }}>
         {sections.map((section) => (

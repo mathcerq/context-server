@@ -7,7 +7,7 @@ import AppShell from '@/components/app-shell';
 const inter = Inter({ subsets: ['latin'], variable: '--font-inter' });
 
 export const metadata: Metadata = {
-  title: 'Eng Multi Agent MCP',
+  title: 'Eng Multi Agent AI',
   description: 'Unified platform for multi-agent orchestration'
 };
 
