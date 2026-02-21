@@ -112,10 +112,16 @@ export async function updateJourney(journeyId: string, payload: Record<string, u
 }
 
 export async function createJourneyVersion(journeyId: string, graphJson: object) {
+  // Fetch existing versions to auto-calculate next version number
+  const existing = await request(`${API_PROXY}/journey/api/journeys/${journeyId}/versions`);
+  const versions = existing.items || [];
+  const maxVersion = versions.reduce((max: number, v: any) => Math.max(max, Number(v.version) || 0), 0);
+  const nextVersion = maxVersion + 1;
+
   const res = await fetch(`${API_PROXY}/journey/api/journeys/${journeyId}/versions`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'x-role': 'admin', 'x-actor-id': 'governance-console' },
-    body: JSON.stringify({ graph_json: graphJson }),
+    body: JSON.stringify({ version: nextVersion, graphJson }),
   });
   const body = await parseJson(res);
   if (!res.ok) throw new Error(body.message || 'Failed to create version');
@@ -126,7 +132,7 @@ export async function updateJourneyVersion(journeyId: string, versionId: string,
   const res = await fetch(`${API_PROXY}/journey/api/journeys/${journeyId}/versions/${versionId}`, {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json', 'x-role': 'admin', 'x-actor-id': 'governance-console' },
-    body: JSON.stringify({ graph_json: graphJson }),
+    body: JSON.stringify({ graphJson }),
   });
   const body = await parseJson(res);
   if (!res.ok) throw new Error(body.message || 'Failed to update version');
