@@ -1,17 +1,7 @@
 import { NextResponse } from 'next/server';
-import { getSessionTokenFromRequest } from '@/lib/auth/server';
 import { updateUser, deleteUser } from '@/lib/auth/store';
 
-function ensureAuthenticated(request: Request) {
-  const token = getSessionTokenFromRequest(request);
-  if (!token) return { ok: false as const, status: 401, message: 'Unauthorized' };
-  return { ok: true as const };
-}
-
 export async function PATCH(request: Request, { params }: { params: { userId: string } }) {
-  const guard = ensureAuthenticated(request);
-  if (!guard.ok) return NextResponse.json({ message: guard.message }, { status: guard.status });
-
   try {
     const body = await request.json();
     const updated = updateUser(params.userId, body);
@@ -22,10 +12,7 @@ export async function PATCH(request: Request, { params }: { params: { userId: st
   }
 }
 
-export async function DELETE(request: Request, { params }: { params: { userId: string } }) {
-  const guard = ensureAuthenticated(request);
-  if (!guard.ok) return NextResponse.json({ message: guard.message }, { status: guard.status });
-
+export async function DELETE(_request: Request, { params }: { params: { userId: string } }) {
   const deleted = deleteUser(params.userId);
   if (!deleted) return NextResponse.json({ message: 'User not found' }, { status: 404 });
   return NextResponse.json({ message: 'User deleted' });
