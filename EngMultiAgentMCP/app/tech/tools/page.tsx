@@ -741,47 +741,66 @@ function ChatTab({ llmResources }: { llmResources: LLMResource[] }) {
 
   return (
     <div className="flex flex-col" style={{ height: 'calc(100vh - 280px)', minHeight: '400px' }}>
-      {/* LLM Selector */}
-      <div className="flex items-center gap-3 mb-4">
-        <span className="text-muted text-xs">LLM:</span>
+      {/* Header bar */}
+      <div className="flex items-center gap-4 mb-4 p-3 rounded-lg bg-slate-800/60 border border-slate-700/50">
+        <div className="flex items-center gap-2">
+          <span className="text-lg">🤖</span>
+          <span className="text-slate-200 text-sm font-semibold">MCP Tools Chat</span>
+        </div>
+        <div className="h-5 w-px bg-slate-600" />
         {llmResources.length === 0 ? (
-          <span className="text-muted text-xs">Nenhum LLM_PROVIDER cadastrado.</span>
+          <span className="text-rose-400 text-xs">Nenhum LLM_PROVIDER cadastrado em Resources.</span>
         ) : (
           <select
             value={selectedLLM}
             onChange={(e) => setSelectedLLM(e.target.value)}
-            className="rounded-md px-3 py-2 bg-surface-hover text-slate-100 border border-slate-600/40 focus:outline-none focus:ring-2 focus:ring-accent/60 text-sm max-w-sm"
+            className="rounded-md px-3 py-1.5 bg-slate-900 text-slate-100 border border-slate-600 focus:outline-none focus:ring-2 focus:ring-cyan-500/60 focus:border-cyan-500/40 text-sm"
           >
-            <option value="">Selecionar...</option>
+            <option value="">Selecionar LLM...</option>
             {llmResources.map(r => (
               <option key={r.resourceKey} value={r.resourceKey}>{r.name}</option>
             ))}
           </select>
         )}
+        {selectedLLM && (
+          <span className="flex items-center gap-1.5 text-xs text-emerald-400">
+            <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
+            Conectado
+          </span>
+        )}
         {messages.length > 0 && (
           <button
             onClick={() => { setMessages([]); setExpandedResults(new Set()); }}
-            className="ml-auto text-muted text-xs hover:text-slate-200 transition-colors"
+            className="ml-auto flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-slate-700/60 border border-slate-600/50 text-slate-400 text-xs hover:text-slate-100 hover:border-slate-500 transition-colors"
           >
-            Limpar chat
+            Limpar
           </button>
         )}
       </div>
 
       {/* Messages area */}
-      <div className="flex-1 overflow-y-auto space-y-4 pr-1 mb-4">
+      <div className="flex-1 overflow-y-auto space-y-4 pr-1 mb-4 rounded-lg bg-slate-900/40 border border-slate-700/30 p-4">
         {messages.length === 0 && (
           <div className="flex items-center justify-center h-full">
-            <div className="text-center space-y-3">
-              <p className="text-muted text-sm">Digite uma mensagem para testar as MCP Tools</p>
-              <div className="flex flex-wrap gap-2 justify-center">
-                {['Listar o cliente com CPF 123.456.789-01', 'Qual o risco do cliente 123.456.789-01?', 'Listar todos os assistentes'].map((ex, i) => (
+            <div className="text-center space-y-5 max-w-lg">
+              <div className="space-y-2">
+                <p className="text-slate-300 text-base font-medium">Teste suas MCP Tools com linguagem natural</p>
+                <p className="text-slate-500 text-xs">Selecione um LLM acima e digite um comando. A IA vai identificar a tool correta e executar.</p>
+              </div>
+              <div className="flex flex-col gap-2">
+                <span className="text-slate-500 text-[10px] uppercase tracking-wider font-semibold">Exemplos</span>
+                {[
+                  { icon: '👤', text: 'Listar o cliente com CPF 123.456.789-01' },
+                  { icon: '📋', text: 'Listar todos os clientes' },
+                  { icon: '🤖', text: 'Listar todos os assistentes' },
+                ].map((ex, i) => (
                   <button
                     key={i}
-                    onClick={() => setInput(ex)}
-                    className="px-3 py-1.5 rounded-md bg-surface-raised border border-border text-xs text-slate-300 hover:text-slate-100 hover:border-slate-500 transition-colors"
+                    onClick={() => setInput(ex.text)}
+                    className="flex items-center gap-3 px-4 py-3 rounded-lg bg-slate-800/80 border border-slate-700/60 text-sm text-slate-300 hover:text-white hover:border-cyan-500/40 hover:bg-slate-800 transition-all text-left"
                   >
-                    {ex}
+                    <span className="text-lg">{ex.icon}</span>
+                    <span>{ex.text}</span>
                   </button>
                 ))}
               </div>
@@ -791,21 +810,22 @@ function ChatTab({ llmResources }: { llmResources: LLMResource[] }) {
 
         {messages.map((msg, idx) => (
           <div key={idx} className={`flex ${msg.role === 'user' ? 'justify-end' : 'justify-start'}`}>
-            <div className={`max-w-[85%] rounded-lg px-4 py-3 ${
+            <div className={`max-w-[85%] rounded-xl px-4 py-3 ${
               msg.role === 'user'
-                ? 'bg-accent/20 border border-accent/30 text-slate-100'
-                : 'bg-surface-raised border border-border text-slate-200'
+                ? 'bg-cyan-600/20 border border-cyan-500/30 text-white'
+                : 'bg-slate-800/80 border border-slate-700/60 text-slate-100'
             }`}>
               {/* Tool badge */}
               {msg.toolCall && (
-                <div className="flex items-center gap-2 mb-2 flex-wrap">
+                <div className="flex items-center gap-2 mb-2.5 pb-2.5 border-b border-slate-600/30 flex-wrap">
+                  <span className="text-[10px] text-slate-500 uppercase tracking-wide font-semibold">Tool:</span>
                   <span className={`px-1.5 py-0.5 rounded text-[10px] font-bold font-mono ${METHOD_COLORS[msg.toolCall.method || 'GET'] ?? 'bg-slate-500/20 text-slate-300'}`}>
                     {msg.toolCall.method}
                   </span>
-                  <span className="text-cyan-400 font-mono text-xs font-semibold">{msg.toolCall.toolName}</span>
-                  <span className="text-muted text-[10px] font-mono">{msg.toolCall.path}</span>
+                  <span className="text-cyan-300 font-mono text-xs font-semibold">{msg.toolCall.toolName}</span>
+                  <span className="text-slate-500 text-[10px] font-mono">{msg.toolCall.path}</span>
                   {msg.toolCall.status && (
-                    <span className={`text-[10px] font-mono ${msg.toolCall.status < 300 ? 'text-emerald-400' : 'text-rose-400'}`}>
+                    <span className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${msg.toolCall.status < 300 ? 'bg-emerald-500/20 text-emerald-300' : 'bg-rose-500/20 text-rose-300'}`}>
                       {msg.toolCall.status}
                     </span>
                   )}
@@ -820,13 +840,13 @@ function ChatTab({ llmResources }: { llmResources: LLMResource[] }) {
                 <div className="mt-3">
                   <button
                     onClick={() => toggleResult(idx)}
-                    className="flex items-center gap-1.5 text-[10px] text-muted hover:text-slate-200 transition-colors"
+                    className="flex items-center gap-2 text-xs text-cyan-400 hover:text-cyan-300 transition-colors font-medium"
                   >
-                    <span className={`transition-transform ${expandedResults.has(idx) ? 'rotate-90' : ''}`}>›</span>
-                    {expandedResults.has(idx) ? 'Ocultar resultado' : 'Ver resultado'}
+                    <span className={`transition-transform text-[10px] ${expandedResults.has(idx) ? 'rotate-90' : ''}`}>▶</span>
+                    {expandedResults.has(idx) ? 'Ocultar resultado' : 'Ver resultado JSON'}
                   </button>
                   {expandedResults.has(idx) && (
-                    <pre className="mt-2 text-[11px] text-slate-200 bg-surface-hover rounded p-3 border border-slate-600/40 overflow-x-auto max-h-80 overflow-y-auto whitespace-pre-wrap">
+                    <pre className="mt-2 text-[11px] text-slate-200 bg-slate-950 rounded-lg p-3 border border-slate-700/60 overflow-x-auto max-h-80 overflow-y-auto whitespace-pre-wrap">
                       {JSON.stringify(msg.toolCall.result, null, 2)}
                     </pre>
                   )}
@@ -838,10 +858,14 @@ function ChatTab({ llmResources }: { llmResources: LLMResource[] }) {
 
         {sending && (
           <div className="flex justify-start">
-            <div className="bg-surface-raised border border-border rounded-lg px-4 py-3">
-              <div className="flex items-center gap-2">
-                <span className="w-2 h-2 rounded-full bg-accent animate-pulse" />
-                <span className="text-muted text-xs">Processando...</span>
+            <div className="bg-slate-800/80 border border-slate-700/60 rounded-xl px-4 py-3">
+              <div className="flex items-center gap-3">
+                <span className="flex gap-1">
+                  <span className="w-2 h-2 rounded-full bg-cyan-400 animate-bounce" style={{ animationDelay: '0ms' }} />
+                  <span className="w-2 h-2 rounded-full bg-cyan-400 animate-bounce" style={{ animationDelay: '150ms' }} />
+                  <span className="w-2 h-2 rounded-full bg-cyan-400 animate-bounce" style={{ animationDelay: '300ms' }} />
+                </span>
+                <span className="text-slate-400 text-xs">Analisando e executando tool...</span>
               </div>
             </div>
           </div>
@@ -851,22 +875,22 @@ function ChatTab({ llmResources }: { llmResources: LLMResource[] }) {
       </div>
 
       {/* Input bar */}
-      <div className="flex gap-2">
+      <div className="flex gap-2 p-3 rounded-lg bg-slate-800/60 border border-slate-700/50">
         <input
           type="text"
           value={input}
           onChange={(e) => setInput(e.target.value)}
           onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); handleSend(); } }}
-          placeholder={selectedLLM ? 'Digite uma mensagem...' : 'Selecione um LLM primeiro...'}
+          placeholder={selectedLLM ? 'Ex: Listar todos os clientes...' : 'Selecione um LLM acima para começar'}
           disabled={!selectedLLM || sending}
-          className="flex-1 rounded-md px-4 py-3 bg-surface-hover text-slate-100 placeholder:text-slate-500 border border-slate-600/40 focus:outline-none focus:ring-2 focus:ring-accent/60 focus:border-accent/40 transition-colors text-sm disabled:opacity-40"
+          className="flex-1 rounded-lg px-4 py-2.5 bg-slate-900 text-white placeholder:text-slate-500 border border-slate-600 focus:outline-none focus:ring-2 focus:ring-cyan-500/60 focus:border-cyan-500/40 transition-all text-sm disabled:opacity-30"
         />
         <button
           onClick={handleSend}
           disabled={!input.trim() || !selectedLLM || sending}
-          className="px-5 py-3 rounded-md bg-accent text-white text-sm font-semibold disabled:opacity-40 hover:opacity-90 transition-opacity"
+          className="px-6 py-2.5 rounded-lg bg-cyan-600 text-white text-sm font-semibold disabled:opacity-30 disabled:bg-slate-600 hover:bg-cyan-500 transition-all"
         >
-          Enviar
+          {sending ? '...' : 'Enviar'}
         </button>
       </div>
     </div>
