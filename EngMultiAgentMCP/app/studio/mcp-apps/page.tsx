@@ -26,17 +26,14 @@ export default function McpAppsListPage() {
       .then(r => r.json())
       .then(d => setLlmResources(d.items || []))
       .catch(() => {});
-    fetch(`${API_PROXY}/journey/api/journeys`)
-      .then(r => r.json())
-      .then(d => {
-        const items = d.items || [];
-        const uniqueDomains = [...new Set(items.map((j: any) => j.domain).filter(Boolean))] as string[];
-        setDomains(uniqueDomains);
-      })
-      .catch(() => {});
     fetch(`${API_PROXY}/journey/api/products`)
       .then(r => r.json())
-      .then(d => setProducts(d.items || d || []))
+      .then(d => {
+        const items = d.items || d || [];
+        setProducts(items);
+        const uniqueDomains = [...new Set(items.map((p: any) => p.domain).filter(Boolean))] as string[];
+        setDomains(uniqueDomains);
+      })
       .catch(() => {});
   }, []);
 
@@ -160,9 +157,9 @@ export default function McpAppsListPage() {
                 <label className="text-xs text-muted uppercase tracking-wide">LLM Resource</label>
                 <select value={form.llm_resource_key} onChange={(e) => setForm(f => ({ ...f, llm_resource_key: e.target.value }))}
                   className="w-full mt-1 rounded-md px-3 py-2 bg-surface-hover text-slate-100 border border-slate-600/40 text-sm focus:outline-none focus:ring-2 focus:ring-accent/60">
-                  <option value="">Select LLM resource...</option>
+                  <option value="">Selecione o LLM...</option>
                   {llmResources.map((r: any) => (
-                    <option key={r.resource_key} value={r.resource_key}>{r.display_name || r.resource_key}</option>
+                    <option key={r.resourceKey || r.resource_key} value={r.resourceKey || r.resource_key}>{r.name || r.display_name || r.resourceKey || r.resource_key}</option>
                   ))}
                 </select>
               </div>

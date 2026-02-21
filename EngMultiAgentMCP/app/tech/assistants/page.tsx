@@ -494,7 +494,7 @@ export default function AssistantsPage() {
                   className={SELECT_CLS}>
                   <option value="">Selecione o LLM...</option>
                   {llmResources.map((r: any) => (
-                    <option key={r.resource_key} value={r.resource_key}>{r.display_name || r.resource_key}</option>
+                    <option key={r.resourceKey || r.resource_key} value={r.resourceKey || r.resource_key}>{r.name || r.display_name || r.resourceKey || r.resource_key}</option>
                   ))}
                 </select>
               </div>
