@@ -125,6 +125,7 @@ function EditDrawer({
   const [tags, setTags] = useState('');
   const [env, setEnv] = useState('PRD');
   const [activeVersionId, setActiveVersionId] = useState<string | null>(null);
+  const [activeVersionStatus, setActiveVersionStatus] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [initialized, setInitialized] = useState(false);
   const [testResult, setTestResult] = useState<{ ok: boolean; msg: string } | null>(null);
@@ -145,6 +146,7 @@ function EditDrawer({
     const active: VersionRow | undefined = versions.find((v: VersionRow) => v.status === 'ACTIVE') || versions[0];
     if (active) {
       setActiveVersionId(active.id);
+      setActiveVersionStatus(active.status || null);
       setEnv(active.env || 'PRD');
       setEndpointUrl(active.endpointUrl || '');
       setAuthType(active.authType || 'NONE');
@@ -219,10 +221,16 @@ function EditDrawer({
         notes: JSON.stringify(meta),
       };
 
-      if (activeVersionId) {
+      if (activeVersionId && activeVersionStatus === 'DRAFT') {
+        // Update existing DRAFT version
         await updateResourceVersion(resourceKey, activeVersionId, versionPayload);
       } else {
-        await createResourceVersion(resourceKey, { ...versionPayload, env, version: '1.0.0' });
+        // Create new version (bumps from existing or starts at 1.0.0)
+        const versions = versionsQ.data?.items || [];
+        const latestVersion = versions[0]?.version || '0.0.0';
+        const parts = latestVersion.split('.').map(Number);
+        const nextVersion = `${parts[0] || 1}.${(parts[1] || 0) + 1}.0`;
+        await createResourceVersion(resourceKey, { ...versionPayload, env, version: versions.length ? nextVersion : '1.0.0' });
       }
     },
     onSuccess: () => onSaved(),
@@ -261,7 +269,7 @@ function EditDrawer({
     if (id) { navigator.clipboard.writeText(id); setCopied(true); setTimeout(() => setCopied(false), 2000); }
   };
 
-  const versionStatus = versionsQ.data?.items?.find((v: VersionRow) => v.id === activeVersionId)?.status;
+  const versionStatus = activeVersionStatus;
   const loading = detailQ.isLoading || versionsQ.isLoading;
 
   return (
