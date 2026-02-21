@@ -201,7 +201,7 @@ export default function CustomersPage() {
 
       {/* Create Form */}
       {showCreate && (
-        <div className="rounded-2xl border border-border bg-surface-raised p-4 shadow-soft">
+        <div className="card p-4">
           <h3 className="text-lg font-semibold text-slate-100 mb-3">Novo Cliente</h3>
           <div className="grid gap-2 md:grid-cols-3">
             <input value={form.cpf} onChange={(e) => setForm(s => ({ ...s, cpf: e.target.value }))} placeholder="CPF (somente números)" className={INPUT_CLS} />
@@ -240,7 +240,7 @@ export default function CustomersPage() {
       )}
 
       {/* Table */}
-      <div className="rounded-2xl border border-border bg-surface-raised p-4 shadow-soft overflow-x-auto">
+      <div className="card p-4 overflow-x-auto">
         {customers.isLoading ? (
           <p className="text-muted text-sm animate-pulse py-4 text-center">Carregando clientes…</p>
         ) : customers.isError ? (

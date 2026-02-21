@@ -149,7 +149,7 @@ export default function UsersAdminPage() {
       )}
 
       <div className="grid gap-5 lg:grid-cols-2">
-        <form onSubmit={onSubmit} className="rounded-2xl border border-border bg-surface-raised p-4 shadow-soft">
+        <form onSubmit={onSubmit} className="card p-4">
           <h3 className="text-lg font-semibold text-slate-100">Novo Usuario</h3>
           <div className="mt-3 space-y-2">
             <input {...form.register('name')} placeholder="Nome" className={INPUT_CLS} />
@@ -170,7 +170,7 @@ export default function UsersAdminPage() {
           </button>
         </form>
 
-        <div className="rounded-2xl border border-border bg-surface-raised p-4 shadow-soft">
+        <div className="card p-4">
           <h3 className="text-lg font-semibold text-slate-100">Perfis por Aplicacao</h3>
           <p className="text-xs text-muted mt-1 mb-3">Define o nível de acesso do novo usuário em cada serviço.</p>
           <div className="grid grid-cols-1 gap-2 text-sm">
@@ -192,7 +192,7 @@ export default function UsersAdminPage() {
         </div>
       </div>
 
-      <div className="rounded-2xl border border-border bg-surface-raised p-4 shadow-soft overflow-x-auto">
+      <div className="card p-4 overflow-x-auto">
         <h3 className="mb-3 text-lg font-semibold text-slate-100">Usuarios</h3>
         {users.isLoading ? (
           <p className="text-muted text-sm animate-pulse py-4 text-center">Loading users…</p>

@@ -16,12 +16,12 @@ export default function JourneyDetailPage({ params }: { params: { journeyId: str
   return (
     <section className="space-y-5">
       <PageHeader title="Journey Detail" description={journey.name} />
-      <div className="rounded-2xl border border-border bg-surface-raised p-4 shadow-soft">
+      <div className="card p-4">
         <p><strong>Domain:</strong> {journey.domain}</p>
         <p><strong>Product:</strong> {journey.product_key}</p>
         <p><strong>Owner:</strong> {journey.owner_team}</p>
       </div>
-      <div className="rounded-2xl border border-border bg-surface-raised p-4 shadow-soft">
+      <div className="card p-4">
         <h3 className="mb-3 text-lg font-semibold">Versions</h3>
         <div className="space-y-2">
           {versions.map((v: any) => (

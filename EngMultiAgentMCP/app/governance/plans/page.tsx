@@ -15,7 +15,7 @@ export default function ExecutionPlansPage() {
   return (
     <section className="space-y-5">
       <PageHeader title="Execution Plans" description="Lista de planos com drill-down de steps e eventos" />
-      <div className="rounded-2xl border border-border bg-surface-raised p-4 shadow-soft overflow-x-auto">
+      <div className="card p-4 overflow-x-auto">
         <table className="w-full text-sm">
           <thead className="text-left text-xs uppercase tracking-[0.2em] text-muted">
             <tr>

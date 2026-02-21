@@ -546,7 +546,7 @@ export default function ResourcesPage() {
       </div>
 
       {/* Filters */}
-      <div className="rounded-2xl border border-border bg-surface-raised p-4 shadow-soft">
+      <div className="card p-4">
         <p className="text-sm font-semibold text-slate-100">Filtros</p>
         <div className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
           <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Buscar por nome/key" className={INPUT} />
@@ -562,7 +562,7 @@ export default function ResourcesPage() {
       </div>
 
       {/* Table */}
-      <div className="rounded-2xl border border-border bg-surface-raised p-4 shadow-soft overflow-x-auto">
+      <div className="card p-4 overflow-x-auto">
         {query.isLoading ? (
           <p className="text-muted text-sm animate-pulse py-4 text-center">Carregando recursos...</p>
         ) : query.isError ? (

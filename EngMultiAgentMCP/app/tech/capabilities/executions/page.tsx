@@ -15,7 +15,7 @@ export default function CapabilityExecutionsPage() {
   return (
     <section className="space-y-5">
       <PageHeader title="Capability Executions" description="Historico operacional das execucoes de capability" />
-      <div className="rounded-2xl border border-border bg-surface-raised p-4 shadow-soft overflow-x-auto">
+      <div className="card p-4 overflow-x-auto">
         <table className="w-full text-sm">
           <thead className="text-left text-xs uppercase tracking-[0.2em] text-muted">
             <tr>

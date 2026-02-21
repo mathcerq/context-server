@@ -7,13 +7,13 @@ import { PageHeader } from '@/components/page-header';
 export default function AuditExplorerPage() {
   const query = useQuery({ queryKey: ['auditEvents'], queryFn: fetchRegistryAudit });
 
-  if (query.isLoading) return <div className="rounded-2xl border border-border bg-surface-raised p-6">Loading audit...</div>;
+  if (query.isLoading) return <div className="card p-6">Loading audit...</div>;
   if (query.isError) return <div className="rounded-2xl border border-rose-500/30 bg-rose-500/10 p-6 text-rose-300">Failed to load audit events.</div>;
 
   return (
     <section className="space-y-5">
       <PageHeader title="Audit Explorer" description="Eventos de governanca e execucao" />
-      <div className="rounded-2xl border border-border bg-surface-raised p-4 shadow-soft overflow-x-auto">
+      <div className="card p-4 overflow-x-auto">
         <table className="w-full text-sm">
           <thead className="text-left text-xs uppercase tracking-[0.2em] text-muted">
             <tr>

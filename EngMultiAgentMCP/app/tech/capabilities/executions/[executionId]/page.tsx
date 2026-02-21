@@ -16,16 +16,16 @@ export default function CapabilityExecutionDetailPage({ params }: { params: { ex
   return (
     <section className="space-y-5">
       <PageHeader title="Execution Detail" description={execution.execution_id} />
-      <div className="rounded-2xl border border-border bg-surface-raised p-4 shadow-soft">
+      <div className="card p-4">
         <p><strong>Capability:</strong> {execution.capability_key}</p>
         <p><strong>Version:</strong> {execution.version}</p>
         <p className="mt-2"><StatusBadge value={execution.status} /></p>
       </div>
-      <div className="rounded-2xl border border-border bg-surface-raised p-4 shadow-soft">
+      <div className="card p-4">
         <p className="text-xs uppercase tracking-[0.2em] text-muted">Input JSON</p>
         <pre className="mt-2 overflow-x-auto text-xs">{JSON.stringify(execution.input_json || {}, null, 2)}</pre>
       </div>
-      <div className="rounded-2xl border border-border bg-surface-raised p-4 shadow-soft">
+      <div className="card p-4">
         <p className="text-xs uppercase tracking-[0.2em] text-muted">Output JSON</p>
         <pre className="mt-2 overflow-x-auto text-xs">{JSON.stringify(execution.output_json || {}, null, 2)}</pre>
       </div>

@@ -17,12 +17,12 @@ export default function CapabilityDetailPage({ params }: { params: { capabilityK
   return (
     <section className="space-y-5">
       <PageHeader title="Capability Detail" description={capability?.capability_key} />
-      <div className="rounded-2xl border border-border bg-surface-raised p-4 shadow-soft">
+      <div className="card p-4">
         <p><strong>Name:</strong> {capability?.display_name}</p>
         <p><strong>Owner:</strong> {capability?.owner_team}</p>
         <p className="mt-2"><StatusBadge value={capability?.status || '-'} /></p>
       </div>
-      <div className="rounded-2xl border border-border bg-surface-raised p-4 shadow-soft">
+      <div className="card p-4">
         <h3 className="mb-3 text-lg font-semibold">Versions</h3>
         <div className="space-y-2">
           {versions.map((v: any) => (

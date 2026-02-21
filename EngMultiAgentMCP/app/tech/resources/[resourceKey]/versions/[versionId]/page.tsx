@@ -96,12 +96,12 @@ export default function ResourceVersionEditorPage({ params }: { params: { resour
     <section className="space-y-5">
       <PageHeader title={`Version Editor: ${resourceKey}`} description={`Version ${version.version} / ${version.env}`} />
 
-      <div className="rounded-2xl border border-border bg-surface-raised p-4 shadow-soft text-sm">
+      <div className="card p-4 text-sm">
         <p><strong>Status:</strong> <StatusBadge value={version.status} /></p>
         <p><strong>Created by:</strong> {version.createdBy}</p>
       </div>
 
-      <div className="rounded-2xl border border-border bg-surface-raised p-4 shadow-soft">
+      <div className="card p-4">
         <div className="grid gap-2 md:grid-cols-2">
           <input value={form.endpointUrl} onChange={(e) => setForm((s) => ({ ...s, endpointUrl: e.target.value }))} placeholder="endpointUrl" className="rounded-lg border border-slate-600/40 bg-surface-hover px-3 py-2.5 text-sm text-slate-100 placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-accent/60 focus:border-accent/40 transition-colors" />
           <input value={form.timeoutMs} onChange={(e) => setForm((s) => ({ ...s, timeoutMs: e.target.value }))} placeholder="timeoutMs" className="rounded-lg border border-slate-600/40 bg-surface-hover px-3 py-2.5 text-sm text-slate-100 placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-accent/60 focus:border-accent/40 transition-colors" />

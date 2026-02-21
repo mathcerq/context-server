@@ -54,7 +54,7 @@ export default function BindingsPage() {
     <section className="space-y-5">
       <PageHeader title="Capability Bindings" description="Vinculos capability -> resource + painel de resolve" />
 
-      <div className="rounded-2xl border border-border bg-surface-raised p-4 shadow-soft">
+      <div className="card p-4">
         <p className="text-sm font-semibold">Filters</p>
         <div className="mt-3 grid gap-2 md:grid-cols-3">
           <input value={filters.capabilityKey} onChange={(e) => setFilters((s) => ({ ...s, capabilityKey: e.target.value }))} placeholder="capabilityKey" className="rounded-lg border border-slate-600/40 bg-surface-hover px-3 py-2.5 text-sm text-slate-100 placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-accent/60 focus:border-accent/40 transition-colors" />
@@ -63,7 +63,7 @@ export default function BindingsPage() {
         </div>
       </div>
 
-      <div className="rounded-2xl border border-border bg-surface-raised p-4 shadow-soft">
+      <div className="card p-4">
         <p className="text-sm font-semibold">Create Binding</p>
         <div className="mt-3 grid gap-2 md:grid-cols-3">
           <input value={form.capabilityKey} onChange={(e) => setForm((s) => ({ ...s, capabilityKey: e.target.value }))} placeholder="capabilityKey" className="rounded-lg border border-slate-600/40 bg-surface-hover px-3 py-2.5 text-sm text-slate-100 placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-accent/60 focus:border-accent/40 transition-colors" />
@@ -81,7 +81,7 @@ export default function BindingsPage() {
         <button onClick={() => createMutation.mutate()} className="mt-2 rounded-lg bg-accent px-4 py-2 text-sm font-semibold text-white hover:opacity-90 transition-opacity">Create Binding</button>
       </div>
 
-      <div className="rounded-2xl border border-border bg-surface-raised p-4 shadow-soft overflow-x-auto">
+      <div className="card p-4 overflow-x-auto">
         <table className="w-full text-sm">
           <thead className="text-left text-xs uppercase tracking-[0.2em] text-muted">
             <tr>
@@ -112,7 +112,7 @@ export default function BindingsPage() {
         </table>
       </div>
 
-      <div className="rounded-2xl border border-border bg-surface-raised p-4 shadow-soft">
+      <div className="card p-4">
         <p className="text-sm font-semibold">Resolve Test</p>
         <div className="mt-2 grid gap-2 md:grid-cols-3">
           <input value={resolveForm.capabilityKey} onChange={(e) => setResolveForm((s) => ({ ...s, capabilityKey: e.target.value }))} placeholder="capabilityKey" className="rounded-lg border border-slate-600/40 bg-surface-hover px-3 py-2.5 text-sm text-slate-100 placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-accent/60 focus:border-accent/40 transition-colors" />
