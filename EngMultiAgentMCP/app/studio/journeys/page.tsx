@@ -21,14 +21,13 @@ export default function JourneysListPage() {
   const [assistants, setAssistants] = useState<any[]>([]);
 
   useEffect(() => {
+    fetch('/api/domains')
+      .then(r => r.json())
+      .then(d => setDomains((d.items || []).filter((dom: any) => dom.isActive).map((dom: any) => dom.name)))
+      .catch(() => {});
     fetch(`${API_PROXY}/journey/api/products`)
       .then(r => r.json())
-      .then(d => {
-        const items = d.items || d || [];
-        setProducts(items);
-        const uniqueDomains = [...new Set(items.map((p: any) => p.domain).filter(Boolean))] as string[];
-        setDomains(uniqueDomains);
-      })
+      .then(d => setProducts(d.items || d || []))
       .catch(() => {});
     fetch(`${API_PROXY}/context/api/assistants`)
       .then(r => r.json())

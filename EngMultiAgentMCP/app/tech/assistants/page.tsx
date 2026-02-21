@@ -281,14 +281,13 @@ export default function AssistantsPage() {
   useEffect(() => { loadData(); }, [loadData]);
 
   useEffect(() => {
+    fetch('/api/domains')
+      .then(r => r.json())
+      .then(d => setDomains((d.items || []).filter((dom: any) => dom.isActive).map((dom: any) => dom.name)))
+      .catch(() => {});
     fetch(`${PROXY}/journey/api/products`)
       .then(r => r.json())
-      .then(d => {
-        const items = d.items || d || [];
-        setProducts(items);
-        const uniqueDomains = [...new Set(items.map((p: any) => p.domain).filter(Boolean))] as string[];
-        setDomains(uniqueDomains);
-      })
+      .then(d => setProducts(d.items || d || []))
       .catch(() => {});
     fetch(`${PROXY}/resource/api/resources?type=LLM_PROVIDER&page=1&pageSize=50`)
       .then(r => r.json())
@@ -409,7 +408,7 @@ export default function AssistantsPage() {
   };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6 min-w-0 overflow-hidden">
       <PageHeader
         title="Assistants"
         description="Cadastro de AI Assistants — cada assistant pode ser associado a uma Jornada."
