@@ -12,13 +12,13 @@ const frontends = [
   {
     name: 'Governance Console',
     description: 'Governanca, auditoria, dashboard e administracao.',
-    port: 4400,
+    port: 3100,
     path: '/dashboard'
   },
   {
     name: 'Buddy Agent UI',
     description: 'Tela do operador para atendimento com contexto em tempo real.',
-    port: 3100,
+    port: 3300,
     path: '/call'
   },
   {
