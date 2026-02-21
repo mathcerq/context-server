@@ -361,6 +361,20 @@ router.put('/products/:productKey', async (req, res) => {
   }
 });
 
+router.delete('/products/:productKey', async (req, res) => {
+  try {
+    const current = await pool.query('SELECT * FROM products WHERE product_key = $1', [req.params.productKey]);
+    if (!current.rowCount) return res.status(404).json({ message: 'Product not found' });
+    if (current.rows[0].is_active) return res.status(400).json({ message: 'Cannot delete active product. Deactivate it first.' });
+
+    await pool.query('DELETE FROM products WHERE product_key = $1', [req.params.productKey]);
+    await addAudit('product.delete', req, null, null, { productKey: req.params.productKey });
+    return res.json({ message: 'Product deleted' });
+  } catch (error) {
+    return res.status(500).json({ message: 'Unable to delete product', error: error.message });
+  }
+});
+
 router.post('/journeys/:journeyId/versions', async (req, res) => {
   try {
     const { version, notes = null, graphJson = {} } = req.body || {};

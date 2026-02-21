@@ -29,6 +29,7 @@ const SELECT_SMALL_CLS = 'rounded-lg border border-border bg-surface px-2 py-1 t
 
 async function fetchUsers() {
   const res = await fetch('/api/auth/users', { cache: 'no-store' });
+  if (res.status === 401) { window.location.href = '/login'; return []; }
   const body = await res.json();
   if (!res.ok) throw new Error(body.message || 'Failed to fetch users');
   return body.items || [];
@@ -84,6 +85,7 @@ export default function UsersAdminPage() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ ...payload, appProfiles })
       });
+      if (res.status === 401) { window.location.href = '/login'; return; }
       const body = await res.json();
       if (!res.ok) throw new Error(body.message || 'Failed to create user');
       return body;

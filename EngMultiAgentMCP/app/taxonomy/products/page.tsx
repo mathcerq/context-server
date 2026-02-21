@@ -160,6 +160,29 @@ export default function ProductsPage() {
     }
   };
 
+  // Delete (inactive only)
+  const [confirmDeleteKey, setConfirmDeleteKey] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState(false);
+
+  const deleteProduct = async (p: Product) => {
+    const key = getKey(p);
+    setDeleting(true);
+    try {
+      const res = await fetch(`/api/proxy/journey/api/products/${encodeURIComponent(key)}`, { method: 'DELETE' });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        throw new Error(data?.message ?? `Failed: ${res.status}`);
+      }
+      setSuccessMsg(`Product "${getName(p)}" deleted.`);
+      setConfirmDeleteKey(null);
+      await loadProducts();
+    } catch (err) {
+      setFormError((err as Error).message);
+    } finally {
+      setDeleting(false);
+    }
+  };
+
   // Toggle active/inactive (soft delete)
   const toggleActive = async (p: Product) => {
     const key = getKey(p);
@@ -376,6 +399,32 @@ export default function ProductsPage() {
                           >
                             {active ? 'Deactivate' : 'Activate'}
                           </button>
+                          {!active && (
+                            confirmDeleteKey === key ? (
+                              <span className="inline-flex gap-1">
+                                <button
+                                  onClick={() => deleteProduct(product)}
+                                  disabled={deleting}
+                                  className="px-3 py-1 rounded-md bg-rose-600 text-white text-xs font-semibold disabled:opacity-50 hover:opacity-90 transition-opacity"
+                                >
+                                  Confirm
+                                </button>
+                                <button
+                                  onClick={() => setConfirmDeleteKey(null)}
+                                  className="px-3 py-1 rounded-md bg-surface-raised text-slate-300 text-xs border border-border hover:text-slate-100 transition-colors"
+                                >
+                                  No
+                                </button>
+                              </span>
+                            ) : (
+                              <button
+                                onClick={() => setConfirmDeleteKey(key)}
+                                className="px-3 py-1 rounded-md bg-rose-500/10 text-rose-300 text-xs border border-rose-500/30 hover:bg-rose-500/20 transition-colors"
+                              >
+                                Delete
+                              </button>
+                            )
+                          )}
                         </div>
                       </td>
                     </tr>
