@@ -9,13 +9,13 @@ import { StatusBadge } from '@/components/status-badge';
 export default function CapabilitiesCatalogPage() {
   const query = useQuery({ queryKey: ['capabilitiesList'], queryFn: fetchCapabilities });
 
-  if (query.isLoading) return <div className="rounded-2xl border border-border bg-white p-6">Loading capabilities...</div>;
+  if (query.isLoading) return <div className="rounded-2xl border border-border bg-surface-raised p-6">Loading capabilities...</div>;
   if (query.isError) return <div className="rounded-2xl border border-rose-200 bg-rose-50 p-6 text-rose-700">Failed to load capabilities.</div>;
 
   return (
     <section className="space-y-5">
       <PageHeader title="Capabilities Catalog" description="Catalogo com status, owner e versoes" />
-      <div className="rounded-2xl border border-border bg-white p-4 shadow-soft overflow-x-auto">
+      <div className="rounded-2xl border border-border bg-surface-raised p-4 shadow-soft overflow-x-auto">
         <table className="w-full text-sm">
           <thead className="text-left text-xs uppercase tracking-[0.2em] text-muted">
             <tr>
@@ -28,7 +28,7 @@ export default function CapabilitiesCatalogPage() {
           <tbody>
             {(query.data?.items || []).map((cap: any) => (
               <tr key={cap.capability_key} className="border-t border-border">
-                <td className="py-3 font-medium"><Link href={`/capabilities/catalog/${cap.capability_key}`} className="text-sky-700">{cap.capability_key}</Link></td>
+                <td className="py-3 font-medium"><Link href={`/capabilities/catalog/${cap.capability_key}`} className="text-accent-light">{cap.capability_key}</Link></td>
                 <td className="py-3">{cap.display_name}</td>
                 <td className="py-3">{cap.owner_team}</td>
                 <td className="py-3"><StatusBadge value={cap.status} /></td>

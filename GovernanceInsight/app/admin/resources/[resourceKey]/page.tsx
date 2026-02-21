@@ -60,7 +60,7 @@ export default function ResourceDetailPage({ params }: { params: { resourceKey: 
   const activeVersions = useMemo(() => detailQuery.data?.activeVersions || {}, [detailQuery.data]);
 
   if (detailQuery.isLoading || versionsQuery.isLoading) {
-    return <div className="rounded-2xl border border-border bg-white p-6">Loading resource...</div>;
+    return <div className="rounded-2xl border border-border bg-surface-raised p-6">Loading resource...</div>;
   }
 
   if (detailQuery.isError || versionsQuery.isError) {
@@ -74,14 +74,14 @@ export default function ResourceDetailPage({ params }: { params: { resourceKey: 
     <section className="space-y-5">
       <PageHeader title={`Resource: ${resource.resourceKey}`} description={`${resource.name} (${resource.type})`} />
 
-      <div className="rounded-2xl border border-border bg-white p-4 shadow-soft text-sm">
+      <div className="rounded-2xl border border-border bg-surface-raised p-4 shadow-soft text-sm">
         <p><strong>Owner:</strong> {resource.ownerTeam}</p>
         <p><strong>Status:</strong> <StatusBadge value={resource.status} /></p>
         <p><strong>Sensitive:</strong> {resource.isSensitive ? 'yes' : 'no'}</p>
         <p><strong>Tags:</strong> {(resource.tags || []).join(', ') || '-'}</p>
       </div>
 
-      <div className="rounded-2xl border border-border bg-white p-4 shadow-soft">
+      <div className="rounded-2xl border border-border bg-surface-raised p-4 shadow-soft">
         <p className="mb-2 text-sm font-semibold">Active versions by env</p>
         <div className="grid gap-2 md:grid-cols-5 text-sm">
           {environments.map((env) => {
@@ -96,7 +96,7 @@ export default function ResourceDetailPage({ params }: { params: { resourceKey: 
         </div>
       </div>
 
-      <div className="rounded-2xl border border-border bg-white p-4 shadow-soft">
+      <div className="rounded-2xl border border-border bg-surface-raised p-4 shadow-soft">
         <p className="text-sm font-semibold">Create draft version</p>
         <div className="mt-2 flex gap-2">
           <select value={newVersion.env} onChange={(e) => setNewVersion((s) => ({ ...s, env: e.target.value }))} className="rounded-lg border border-border px-3 py-2 text-sm">
@@ -112,7 +112,7 @@ export default function ResourceDetailPage({ params }: { params: { resourceKey: 
         {disableMutation.isError ? <p className="mt-2 text-sm text-rose-600">{(disableMutation.error as Error).message}</p> : null}
       </div>
 
-      <div className="rounded-2xl border border-border bg-white p-4 shadow-soft overflow-x-auto">
+      <div className="rounded-2xl border border-border bg-surface-raised p-4 shadow-soft overflow-x-auto">
         <table className="w-full text-sm">
           <thead className="text-left text-xs uppercase tracking-[0.2em] text-muted">
             <tr>
@@ -128,7 +128,7 @@ export default function ResourceDetailPage({ params }: { params: { resourceKey: 
             {versions.map((version: VersionRow) => (
               <tr key={version.id} className="border-t border-border">
                 <td className="py-3 font-medium">
-                  <Link href={`/admin/resources/${encodeURIComponent(resourceKey)}/versions/${version.id}`} className="text-sky-700">
+                  <Link href={`/admin/resources/${encodeURIComponent(resourceKey)}/versions/${version.id}`} className="text-accent-light">
                     {version.version}
                   </Link>
                 </td>

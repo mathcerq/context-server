@@ -47,7 +47,7 @@ export default function RunPage() {
     <section className="space-y-5">
       <div className="card">
         <h2 className="text-2xl font-semibold">Run Orchestration</h2>
-        <p className="mt-1 text-sm text-slate-600">Dispare um intent manualmente para testar o Orchestrator.</p>
+        <p className="mt-1 text-sm text-slate-400">Dispare um intent manualmente para testar o Orchestrator.</p>
       </div>
 
       <form onSubmit={onSubmit} className="card space-y-3">
@@ -58,22 +58,22 @@ export default function RunPage() {
             onChange={onChange}
             required
             placeholder="Intent (ex: billing.generate_offer)"
-            className="rounded-xl border border-slate-300 px-3 py-2 text-sm"
+            className="rounded-xl border border-border px-3 py-2 text-sm"
           />
           <input
             name="cpf"
             value={form.cpf}
             onChange={onChange}
             placeholder="CPF opcional (para carregar contexto)"
-            className="rounded-xl border border-slate-300 px-3 py-2 text-sm"
+            className="rounded-xl border border-border px-3 py-2 text-sm"
           />
           <input
             name="requestedBy"
             value={form.requestedBy}
             onChange={onChange}
-            className="rounded-xl border border-slate-300 px-3 py-2 text-sm"
+            className="rounded-xl border border-border px-3 py-2 text-sm"
           />
-          <select name="role" value={form.role} onChange={onChange} className="rounded-xl border border-slate-300 px-3 py-2 text-sm">
+          <select name="role" value={form.role} onChange={onChange} className="rounded-xl border border-border px-3 py-2 text-sm">
             <option value="admin">admin</option>
             <option value="tech_lead">tech_lead</option>
             <option value="agent">agent</option>

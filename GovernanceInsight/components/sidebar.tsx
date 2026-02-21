@@ -1,5 +1,6 @@
 'use client';
 
+import Image from 'next/image';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import {
@@ -79,9 +80,10 @@ export default function Sidebar() {
   const pathname = usePathname();
 
   return (
-    <aside className="min-h-screen w-72 border-r border-border bg-white p-5">
-      <div className="mb-6 rounded-2xl bg-gradient-to-br from-indigo-700 via-sky-700 to-cyan-500 p-4 text-white shadow-soft">
-        <p className="text-xs uppercase tracking-[0.2em] text-cyan-100">Buddy Platform</p>
+    <aside className="min-h-screen w-72 border-r border-border bg-surface-raised p-5">
+      <div className="mb-6 rounded-2xl bg-gradient-to-br from-indigo-600 via-violet-600 to-cyan-500 p-4 text-white shadow-glow">
+        <Image src="/eng-logo.png" alt="eng" width={80} height={32} className="mb-3 brightness-0 invert" />
+        <p className="text-xs uppercase tracking-[0.2em] text-indigo-200">Buddy Platform</p>
         <h1 className="mt-2 text-2xl font-bold">Governance Console</h1>
       </div>
       <div className="space-y-4">
@@ -96,7 +98,7 @@ export default function Sidebar() {
                   <Link
                     key={item.route}
                     href={item.route}
-                    className={`flex items-center gap-2 rounded-xl px-3 py-2 text-sm ${active ? 'bg-foreground text-white' : 'text-foreground hover:bg-slate-100'}`}
+                    className={`flex items-center gap-2 rounded-xl px-3 py-2 text-sm ${active ? 'bg-accent text-white shadow-glow' : 'text-muted hover:bg-surface-hover hover:text-white'}`}
                   >
                     <Icon size={16} />
                     {item.label}

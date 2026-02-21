@@ -76,7 +76,7 @@ export default function UsersAdminPage() {
       <PageHeader title="Users & Access Profiles" description="Cadastro de usuarios e perfis por aplicação" />
 
       <div className="grid gap-5 lg:grid-cols-2">
-        <form onSubmit={onSubmit} className="rounded-2xl border border-border bg-white p-4 shadow-soft">
+        <form onSubmit={onSubmit} className="rounded-2xl border border-border bg-surface-raised p-4 shadow-soft">
           <h3 className="text-lg font-semibold">Novo Usuario</h3>
           <div className="mt-3 space-y-2">
             <input {...form.register('name')} placeholder="Nome" className="w-full rounded-lg border border-border px-3 py-2 text-sm" />
@@ -95,7 +95,7 @@ export default function UsersAdminPage() {
           <button type="submit" className="mt-4 rounded-lg bg-foreground px-4 py-2 text-sm text-white">Cadastrar</button>
         </form>
 
-        <div className="rounded-2xl border border-border bg-white p-4 shadow-soft">
+        <div className="rounded-2xl border border-border bg-surface-raised p-4 shadow-soft">
           <h3 className="text-lg font-semibold">Perfis por Aplicacao</h3>
           <div className="mt-3 grid grid-cols-1 gap-2 text-sm">
             {APP_KEYS.map((app) => (
@@ -116,7 +116,7 @@ export default function UsersAdminPage() {
         </div>
       </div>
 
-      <div className="rounded-2xl border border-border bg-white p-4 shadow-soft overflow-x-auto">
+      <div className="rounded-2xl border border-border bg-surface-raised p-4 shadow-soft overflow-x-auto">
         <h3 className="mb-3 text-lg font-semibold">Usuarios</h3>
         <table className="w-full text-sm">
           <thead className="text-left text-xs uppercase tracking-[0.2em] text-muted">

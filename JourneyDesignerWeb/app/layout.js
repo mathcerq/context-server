@@ -1,9 +1,8 @@
 import './globals.css';
-import { Space_Grotesk, Fraunces } from 'next/font/google';
+import { Inter } from 'next/font/google';
 import Sidebar from '@/components/sidebar';
 
-const bodyFont = Space_Grotesk({ subsets: ['latin'] });
-const headingFont = Fraunces({ subsets: ['latin'] });
+const inter = Inter({ subsets: ['latin'], variable: '--font-inter' });
 
 export const metadata = {
   title: 'Buddy Journey Designer',
@@ -13,11 +12,11 @@ export const metadata = {
 export default function RootLayout({ children }) {
   return (
     <html lang="en">
-      <body className={`${bodyFont.className} bg-cloud text-ink`}>
-        <div className="flex min-h-screen bg-[radial-gradient(circle_at_top_right,#bae6fd_0%,transparent_48%),radial-gradient(circle_at_bottom_left,#fcd34d_0%,transparent_40%)]">
+      <body className={`${inter.variable} font-sans bg-surface text-slate-100`}>
+        <div className="flex min-h-screen bg-[radial-gradient(ellipse_at_top_right,rgba(99,102,241,0.15)_0%,transparent_50%),radial-gradient(ellipse_at_bottom_left,rgba(124,58,237,0.1)_0%,transparent_50%)]">
           <Sidebar />
           <main className="min-h-screen flex-1 p-8">
-            <div className={`${headingFont.className} mb-6 text-4xl font-semibold tracking-tight`}>Journey Control Plane</div>
+            <div className="mb-6 text-4xl font-semibold tracking-tight text-white">Journey Control Plane</div>
             {children}
           </main>
         </div>

@@ -87,7 +87,7 @@ export default function ResourceVersionEditorPage({ params }: { params: { resour
     }
   });
 
-  if (query.isLoading) return <div className="rounded-2xl border border-border bg-white p-6">Loading version...</div>;
+  if (query.isLoading) return <div className="rounded-2xl border border-border bg-surface-raised p-6">Loading version...</div>;
   if (query.isError) return <div className="rounded-2xl border border-rose-200 bg-rose-50 p-6 text-rose-700">Failed to load version.</div>;
 
   const version = query.data;
@@ -96,12 +96,12 @@ export default function ResourceVersionEditorPage({ params }: { params: { resour
     <section className="space-y-5">
       <PageHeader title={`Version Editor: ${resourceKey}`} description={`Version ${version.version} / ${version.env}`} />
 
-      <div className="rounded-2xl border border-border bg-white p-4 shadow-soft text-sm">
+      <div className="rounded-2xl border border-border bg-surface-raised p-4 shadow-soft text-sm">
         <p><strong>Status:</strong> <StatusBadge value={version.status} /></p>
         <p><strong>Created by:</strong> {version.createdBy}</p>
       </div>
 
-      <div className="rounded-2xl border border-border bg-white p-4 shadow-soft">
+      <div className="rounded-2xl border border-border bg-surface-raised p-4 shadow-soft">
         <div className="grid gap-2 md:grid-cols-2">
           <input value={form.endpointUrl} onChange={(e) => setForm((s) => ({ ...s, endpointUrl: e.target.value }))} placeholder="endpointUrl" className="rounded-lg border border-border px-3 py-2 text-sm" />
           <input value={form.timeoutMs} onChange={(e) => setForm((s) => ({ ...s, timeoutMs: e.target.value }))} placeholder="timeoutMs" className="rounded-lg border border-border px-3 py-2 text-sm" />

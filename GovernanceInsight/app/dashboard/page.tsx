@@ -9,7 +9,7 @@ import { Bar, BarChart, CartesianGrid, Line, LineChart, ResponsiveContainer, Too
 
 function Kpi({ label, value }: { label: string; value: string | number }) {
   return (
-    <div className="rounded-2xl border border-border bg-white p-4 shadow-soft">
+    <div className="rounded-2xl border border-border bg-surface-raised p-4 shadow-soft">
       <p className="text-xs uppercase tracking-[0.2em] text-muted">{label}</p>
       <p className="mt-2 text-2xl font-semibold">{value}</p>
     </div>
@@ -52,7 +52,7 @@ export default function DashboardPage() {
   }, [plansQ.data, execQ.data, capsQ.data, journeysQ.data]);
 
   if (plansQ.isLoading || capsQ.isLoading || execQ.isLoading || journeysQ.isLoading) {
-    return <div className="rounded-2xl border border-border bg-white p-6">Loading dashboard...</div>;
+    return <div className="rounded-2xl border border-border bg-surface-raised p-6">Loading dashboard...</div>;
   }
 
   if (plansQ.isError || capsQ.isError || execQ.isError || journeysQ.isError) {
@@ -72,7 +72,7 @@ export default function DashboardPage() {
       </div>
 
       <div className="grid gap-4 xl:grid-cols-2">
-        <div className="rounded-2xl border border-border bg-white p-4 shadow-soft">
+        <div className="rounded-2xl border border-border bg-surface-raised p-4 shadow-soft">
           <h3 className="mb-3 text-sm font-semibold uppercase tracking-[0.2em] text-muted">Execution Trend</h3>
           <div className="h-64">
             <ResponsiveContainer width="100%" height="100%">
@@ -87,7 +87,7 @@ export default function DashboardPage() {
           </div>
         </div>
 
-        <div className="rounded-2xl border border-border bg-white p-4 shadow-soft">
+        <div className="rounded-2xl border border-border bg-surface-raised p-4 shadow-soft">
           <h3 className="mb-3 text-sm font-semibold uppercase tracking-[0.2em] text-muted">Capability Usage (proxy)</h3>
           <div className="h-64">
             <ResponsiveContainer width="100%" height="100%">
@@ -103,7 +103,7 @@ export default function DashboardPage() {
         </div>
       </div>
 
-      <div className="rounded-2xl border border-border bg-white p-4 shadow-soft">
+      <div className="rounded-2xl border border-border bg-surface-raised p-4 shadow-soft">
         <h3 className="mb-3 text-sm font-semibold uppercase tracking-[0.2em] text-muted">Recent Plans</h3>
         <div className="space-y-2">
           {(plansQ.data?.items || []).slice(0, 8).map((plan: any) => (

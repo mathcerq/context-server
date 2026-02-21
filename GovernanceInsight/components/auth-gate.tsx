@@ -23,7 +23,7 @@ export default function AuthGate({ children }: { children: React.ReactNode }) {
   }, [user, loadingAuth, pathname, router]);
 
   if (loadingAuth && pathname !== '/login') {
-    return <div className="rounded-2xl border border-border bg-white p-6">Checking session...</div>;
+    return <div className="rounded-2xl border border-border bg-surface-raised p-6">Checking session...</div>;
   }
 
   return <>{children}</>;

@@ -9,16 +9,29 @@ const config: Config = {
   ],
   theme: {
     extend: {
+      fontFamily: {
+        sans: ['var(--font-inter)', 'system-ui', 'sans-serif']
+      },
       colors: {
-        bg: '#f8fafc',
-        card: '#ffffff',
-        muted: '#64748b',
-        foreground: '#0f172a',
-        border: '#e2e8f0',
-        ring: '#0ea5e9'
+        surface: {
+          DEFAULT: '#0b0d1a',
+          raised: '#141627',
+          hover: '#1e2038'
+        },
+        accent: {
+          DEFAULT: '#6366f1',
+          light: '#818cf8'
+        },
+        glow: '#7c3aed',
+        cyan: '#06b6d4',
+        muted: '#94a3b8',
+        foreground: '#f1f5f9',
+        border: '#1e293b',
+        ring: '#6366f1'
       },
       boxShadow: {
-        soft: '0 16px 30px rgba(15, 23, 42, 0.08)'
+        soft: '0 16px 30px rgba(0, 0, 0, 0.3)',
+        glow: '0 0 20px rgba(99, 102, 241, 0.15)'
       },
       borderRadius: {
         xl2: '1rem'

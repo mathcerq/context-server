@@ -8,7 +8,7 @@ import { StatusBadge } from '@/components/status-badge';
 export default function PlanDetailPage({ params }: { params: { planId: string } }) {
   const query = useQuery({ queryKey: ['planDetail', params.planId], queryFn: () => fetchPlan(params.planId) });
 
-  if (query.isLoading) return <div className="rounded-2xl border border-border bg-white p-6">Loading plan...</div>;
+  if (query.isLoading) return <div className="rounded-2xl border border-border bg-surface-raised p-6">Loading plan...</div>;
   if (query.isError) return <div className="rounded-2xl border border-rose-200 bg-rose-50 p-6 text-rose-700">Failed to load plan detail.</div>;
 
   const plan = query.data?.plan;
@@ -17,7 +17,7 @@ export default function PlanDetailPage({ params }: { params: { planId: string } 
   return (
     <section className="space-y-5">
       <PageHeader title="Plan Detail" description={plan?.intent || ''} />
-      <div className="rounded-2xl border border-border bg-white p-4 shadow-soft">
+      <div className="rounded-2xl border border-border bg-surface-raised p-4 shadow-soft">
         <div className="grid gap-2 text-sm md:grid-cols-2">
           <p><strong>Plan:</strong> {plan?.plan_id}</p>
           <p><strong>Status:</strong> <StatusBadge value={plan?.status || 'UNKNOWN'} /></p>
@@ -25,7 +25,7 @@ export default function PlanDetailPage({ params }: { params: { planId: string } 
           <p><strong>Correlation:</strong> {plan?.correlation_id || '-'}</p>
         </div>
       </div>
-      <div className="rounded-2xl border border-border bg-white p-4 shadow-soft">
+      <div className="rounded-2xl border border-border bg-surface-raised p-4 shadow-soft">
         <h3 className="mb-3 text-lg font-semibold">Steps Timeline</h3>
         <div className="space-y-2">
           {steps.map((step: any) => (

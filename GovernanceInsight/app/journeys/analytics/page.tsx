@@ -17,7 +17,7 @@ export default function JourneyAnalyticsPage() {
   return (
     <section className="space-y-5">
       <PageHeader title="Journey Stage Analytics" description="Visao de funil/estagios no MVP" />
-      <div className="rounded-2xl border border-border bg-white p-4 shadow-soft">
+      <div className="rounded-2xl border border-border bg-surface-raised p-4 shadow-soft">
         <div className="h-80">
           <ResponsiveContainer width="100%" height="100%">
             <BarChart data={data}>

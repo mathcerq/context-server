@@ -72,11 +72,11 @@ export default function NewJourneyPage() {
   return (
     <section className="space-y-5">
       <div className="card">
-        <Link href="/journeys" className="text-sm font-semibold text-slate-600 hover:text-ink">
+        <Link href="/journeys" className="text-sm font-semibold text-slate-400 hover:text-ink">
           ← Voltar para Journeys
         </Link>
         <h2 className="mt-2 text-2xl font-semibold">Nova Journey</h2>
-        <p className="mt-1 text-sm text-slate-600">Selecione um produto cadastrado para vincular esta jornada.</p>
+        <p className="mt-1 text-sm text-slate-400">Selecione um produto cadastrado para vincular esta jornada.</p>
       </div>
 
       <form onSubmit={onSubmit} className="card space-y-3">
@@ -86,7 +86,7 @@ export default function NewJourneyPage() {
             value={form.name}
             onChange={onChange}
             placeholder="Nome da Journey"
-            className="rounded-xl border border-slate-300 px-3 py-2 text-sm"
+            className="rounded-xl border border-border px-3 py-2 text-sm"
             required
           />
           <input
@@ -94,7 +94,7 @@ export default function NewJourneyPage() {
             value={form.ownerTeam}
             onChange={onChange}
             placeholder="Owner team"
-            className="rounded-xl border border-slate-300 px-3 py-2 text-sm"
+            className="rounded-xl border border-border px-3 py-2 text-sm"
             required
           />
         </div>
@@ -104,7 +104,7 @@ export default function NewJourneyPage() {
             name="productKey"
             value={form.productKey}
             onChange={onChange}
-            className="rounded-xl border border-slate-300 px-3 py-2 text-sm"
+            className="rounded-xl border border-border px-3 py-2 text-sm"
             required
             disabled={loadingProducts}
           >
@@ -121,7 +121,7 @@ export default function NewJourneyPage() {
             value={form.domain}
             onChange={onChange}
             placeholder="Dominio"
-            className="rounded-xl border border-slate-300 px-3 py-2 text-sm"
+            className="rounded-xl border border-border px-3 py-2 text-sm"
             required
           />
         </div>
@@ -131,11 +131,11 @@ export default function NewJourneyPage() {
           value={form.description}
           onChange={onChange}
           placeholder="Descricao da Journey"
-          className="min-h-24 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+          className="min-h-24 w-full rounded-xl border border-border px-3 py-2 text-sm"
         />
 
         {selectedProduct ? (
-          <div className="rounded-xl border border-sky-200 bg-sky-50 p-3 text-sm text-sky-900">
+          <div className="rounded-xl border border-sky-200 bg-accent/10 p-3 text-sm text-sky-900">
             Produto selecionado: <strong>{selectedProduct.name}</strong> | Dominio: <strong>{selectedProduct.domain}</strong>
           </div>
         ) : null}

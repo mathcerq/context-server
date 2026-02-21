@@ -27,7 +27,7 @@ export default function InsightsPage() {
       <PageHeader title="Insights" description="Deteccoes rule-based para governanca operacional" />
       <div className="grid gap-4 md:grid-cols-3">
         {insights.map((item) => (
-          <div key={item.title} className="rounded-2xl border border-border bg-white p-4 shadow-soft">
+          <div key={item.title} className="rounded-2xl border border-border bg-surface-raised p-4 shadow-soft">
             <h3 className="text-lg font-semibold">{item.title}</h3>
             <p className="mt-2 text-sm text-muted">{item.text}</p>
           </div>

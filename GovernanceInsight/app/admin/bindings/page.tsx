@@ -54,7 +54,7 @@ export default function BindingsPage() {
     <section className="space-y-5">
       <PageHeader title="Capability Bindings" description="Vinculos capability -> resource + painel de resolve" />
 
-      <div className="rounded-2xl border border-border bg-white p-4 shadow-soft">
+      <div className="rounded-2xl border border-border bg-surface-raised p-4 shadow-soft">
         <p className="text-sm font-semibold">Filters</p>
         <div className="mt-3 grid gap-2 md:grid-cols-3">
           <input value={filters.capabilityKey} onChange={(e) => setFilters((s) => ({ ...s, capabilityKey: e.target.value }))} placeholder="capabilityKey" className="rounded-lg border border-border px-3 py-2 text-sm" />
@@ -63,7 +63,7 @@ export default function BindingsPage() {
         </div>
       </div>
 
-      <div className="rounded-2xl border border-border bg-white p-4 shadow-soft">
+      <div className="rounded-2xl border border-border bg-surface-raised p-4 shadow-soft">
         <p className="text-sm font-semibold">Create Binding</p>
         <div className="mt-3 grid gap-2 md:grid-cols-3">
           <input value={form.capabilityKey} onChange={(e) => setForm((s) => ({ ...s, capabilityKey: e.target.value }))} placeholder="capabilityKey" className="rounded-lg border border-border px-3 py-2 text-sm" />
@@ -81,7 +81,7 @@ export default function BindingsPage() {
         <button onClick={() => createMutation.mutate()} className="mt-2 rounded-lg bg-foreground px-4 py-2 text-sm text-white">Create Binding</button>
       </div>
 
-      <div className="rounded-2xl border border-border bg-white p-4 shadow-soft overflow-x-auto">
+      <div className="rounded-2xl border border-border bg-surface-raised p-4 shadow-soft overflow-x-auto">
         <table className="w-full text-sm">
           <thead className="text-left text-xs uppercase tracking-[0.2em] text-muted">
             <tr>
@@ -112,7 +112,7 @@ export default function BindingsPage() {
         </table>
       </div>
 
-      <div className="rounded-2xl border border-border bg-white p-4 shadow-soft">
+      <div className="rounded-2xl border border-border bg-surface-raised p-4 shadow-soft">
         <p className="text-sm font-semibold">Resolve Test</p>
         <div className="mt-2 grid gap-2 md:grid-cols-3">
           <input value={resolveForm.capabilityKey} onChange={(e) => setResolveForm((s) => ({ ...s, capabilityKey: e.target.value }))} placeholder="capabilityKey" className="rounded-lg border border-border px-3 py-2 text-sm" />

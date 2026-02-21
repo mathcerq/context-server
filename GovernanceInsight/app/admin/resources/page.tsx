@@ -67,7 +67,7 @@ export default function ResourcesPage() {
     <section className="space-y-5">
       <PageHeader title="Resources" description="Cadastro e listagem de recursos do Resource Registry" />
 
-      <div className="rounded-2xl border border-border bg-white p-4 shadow-soft">
+      <div className="rounded-2xl border border-border bg-surface-raised p-4 shadow-soft">
         <p className="text-sm font-semibold">Filtros</p>
         <div className="mt-3 grid gap-2 md:grid-cols-4">
           <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="q (name/key)" className="rounded-lg border border-border px-3 py-2 text-sm" />
@@ -82,7 +82,7 @@ export default function ResourcesPage() {
         </div>
       </div>
 
-      <div className="rounded-2xl border border-border bg-white p-4 shadow-soft">
+      <div className="rounded-2xl border border-border bg-surface-raised p-4 shadow-soft">
         <p className="text-sm font-semibold">Create Resource</p>
         <div className="mt-3 grid gap-2 md:grid-cols-3">
           <input value={form.resourceKey} onChange={(e) => setForm((s) => ({ ...s, resourceKey: e.target.value }))} placeholder="resourceKey" className="rounded-lg border border-border px-3 py-2 text-sm" />
@@ -110,7 +110,7 @@ export default function ResourcesPage() {
         </button>
       </div>
 
-      <div className="rounded-2xl border border-border bg-white p-4 shadow-soft overflow-x-auto">
+      <div className="rounded-2xl border border-border bg-surface-raised p-4 shadow-soft overflow-x-auto">
         <table className="w-full text-sm">
           <thead className="text-left text-xs uppercase tracking-[0.2em] text-muted">
             <tr>
@@ -127,7 +127,7 @@ export default function ResourcesPage() {
             {(query.data?.items || []).map((resource: ResourceRow) => (
               <tr key={resource.id} className="border-t border-border">
                 <td className="py-3 font-medium">
-                  <Link href={`/admin/resources/${encodeURIComponent(resource.resourceKey)}`} className="text-sky-700">
+                  <Link href={`/admin/resources/${encodeURIComponent(resource.resourceKey)}`} className="text-accent-light">
                     {resource.resourceKey}
                   </Link>
                 </td>

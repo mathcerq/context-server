@@ -33,8 +33,8 @@ function buildNodes(graph) {
     data: {
       label: (
         <div>
-          <p className="font-semibold text-slate-900">{stage.stageName || stage.stageKey}</p>
-          <p className="text-xs text-slate-500">{stage.stageType || 'NORMAL'} · {(stage.capabilities || []).length} capabilities</p>
+          <p className="font-semibold text-slate-100">{stage.stageName || stage.stageKey}</p>
+          <p className="text-xs text-muted">{stage.stageType || 'NORMAL'} · {(stage.capabilities || []).length} capabilities</p>
         </div>
       )
     },
@@ -245,7 +245,7 @@ export default function DesignerClient({ journeyId, versionId }) {
       <div className="card flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="text-2xl font-semibold">Journey Designer Canvas</h2>
-          <p className="mt-1 text-sm text-slate-600">Versao {meta.version} · {meta.status}</p>
+          <p className="mt-1 text-sm text-slate-400">Versao {meta.version} · {meta.status}</p>
         </div>
         <div className="flex flex-wrap gap-2">
           <button
@@ -278,7 +278,7 @@ export default function DesignerClient({ journeyId, versionId }) {
             <input
               value={newStageName}
               onChange={(event) => setNewStageName(event.target.value)}
-              className="w-64 rounded-lg border border-slate-300 px-3 py-2 text-sm"
+              className="w-64 rounded-lg border border-border px-3 py-2 text-sm"
               placeholder="Novo stage (nome)"
             />
             <button onClick={createStage} className="rounded-lg bg-sky-700 px-3 py-2 text-sm font-semibold text-white">
@@ -293,7 +293,7 @@ export default function DesignerClient({ journeyId, versionId }) {
             </button>
           </div>
 
-          <div className="h-[560px] rounded-xl border border-slate-200 bg-white">
+          <div className="h-[560px] rounded-xl border border-border bg-surface-raised">
             <ReactFlow
               nodes={nodes}
               edges={edges}
@@ -336,22 +336,22 @@ export default function DesignerClient({ journeyId, versionId }) {
 
         <div className="space-y-4">
           <div className="card space-y-3">
-            <p className="text-xs uppercase tracking-[0.2em] text-slate-500">Inspector</p>
+            <p className="text-xs uppercase tracking-[0.2em] text-muted">Inspector</p>
             {!selectedStage ? (
-              <p className="text-sm text-slate-600">Selecione um stage no canvas.</p>
+              <p className="text-sm text-slate-400">Selecione um stage no canvas.</p>
             ) : (
               <>
                 <div>
-                  <label className="text-xs text-slate-500">Stage Name</label>
+                  <label className="text-xs text-muted">Stage Name</label>
                   <input
                     value={selectedStage.stageName || ''}
                     onChange={(event) => updateStage(selectedStage.stageKey, (stage) => ({ ...stage, stageName: event.target.value }))}
-                    className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                    className="mt-1 w-full rounded-lg border border-border px-3 py-2 text-sm"
                   />
                 </div>
 
                 <div>
-                  <label className="text-xs text-slate-500">Stage Type</label>
+                  <label className="text-xs text-muted">Stage Type</label>
                   <select
                     value={selectedStage.stageType || 'NORMAL'}
                     onChange={(event) => {
@@ -361,7 +361,7 @@ export default function DesignerClient({ journeyId, versionId }) {
                         setGraph((previous) => ({ ...previous, startStageKey: selectedStage.stageKey }));
                       }
                     }}
-                    className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                    className="mt-1 w-full rounded-lg border border-border px-3 py-2 text-sm"
                   >
                     {STAGE_TYPES.map((type) => (
                       <option key={type} value={type}>{type}</option>
@@ -369,17 +369,17 @@ export default function DesignerClient({ journeyId, versionId }) {
                   </select>
                 </div>
 
-                <div className="rounded-lg border border-slate-200 p-3">
+                <div className="rounded-lg border border-border p-3">
                   <div className="mb-2 flex items-center justify-between">
                     <p className="text-sm font-semibold">Capabilities</p>
-                    <span className="text-xs text-slate-500">{(selectedStage.capabilities || []).length}</span>
+                    <span className="text-xs text-muted">{(selectedStage.capabilities || []).length}</span>
                   </div>
 
                   <div className="flex gap-2">
                     <input
                       value={newCapabilityKey}
                       onChange={(event) => setNewCapabilityKey(event.target.value)}
-                      className="w-full rounded-lg border border-slate-300 px-2 py-2 text-xs"
+                      className="w-full rounded-lg border border-border px-2 py-2 text-xs"
                       placeholder="capabilityKey"
                     />
                     <button onClick={addCapability} className="rounded-lg bg-ink px-2 py-2 text-xs text-white">Add</button>
@@ -387,7 +387,7 @@ export default function DesignerClient({ journeyId, versionId }) {
 
                   <div className="mt-2 space-y-2">
                     {(selectedStage.capabilities || []).map((capability, index) => (
-                      <div key={`${capability.capabilityKey}-${index}`} className="flex items-center justify-between rounded-md bg-slate-100 px-2 py-1 text-xs">
+                      <div key={`${capability.capabilityKey}-${index}`} className="flex items-center justify-between rounded-md bg-surface-hover px-2 py-1 text-xs">
                         <span>{capability.capabilityKey}</span>
                         <button onClick={() => removeCapability(index)} className="text-rose-700">remove</button>
                       </div>
@@ -399,17 +399,17 @@ export default function DesignerClient({ journeyId, versionId }) {
           </div>
 
           <div className="card">
-            <p className="text-xs uppercase tracking-[0.2em] text-slate-500">Validation</p>
+            <p className="text-xs uppercase tracking-[0.2em] text-muted">Validation</p>
             {validateResult ? (
-              <pre className="mt-2 overflow-x-auto text-xs text-slate-700">{JSON.stringify(validateResult, null, 2)}</pre>
+              <pre className="mt-2 overflow-x-auto text-xs text-slate-300">{JSON.stringify(validateResult, null, 2)}</pre>
             ) : (
-              <p className="mt-2 text-sm text-slate-600">Execute validate para ver feedback de grafo/capabilities.</p>
+              <p className="mt-2 text-sm text-slate-400">Execute validate para ver feedback de grafo/capabilities.</p>
             )}
           </div>
 
           <div className="card">
-            <p className="text-xs uppercase tracking-[0.2em] text-slate-500">Graph JSON</p>
-            <pre className="mt-2 max-h-[320px] overflow-auto text-xs text-slate-700">{JSON.stringify(graph, null, 2)}</pre>
+            <p className="text-xs uppercase tracking-[0.2em] text-muted">Graph JSON</p>
+            <pre className="mt-2 max-h-[320px] overflow-auto text-xs text-slate-300">{JSON.stringify(graph, null, 2)}</pre>
           </div>
         </div>
       </div>

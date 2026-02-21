@@ -9,13 +9,13 @@ import { StatusBadge } from '@/components/status-badge';
 export default function ExecutionPlansPage() {
   const query = useQuery({ queryKey: ['plansList'], queryFn: fetchPlans });
 
-  if (query.isLoading) return <div className="rounded-2xl border border-border bg-white p-6">Loading plans...</div>;
+  if (query.isLoading) return <div className="rounded-2xl border border-border bg-surface-raised p-6">Loading plans...</div>;
   if (query.isError) return <div className="rounded-2xl border border-rose-200 bg-rose-50 p-6 text-rose-700">Failed to load plans.</div>;
 
   return (
     <section className="space-y-5">
       <PageHeader title="Execution Plans" description="Lista de planos com drill-down de steps e eventos" />
-      <div className="rounded-2xl border border-border bg-white p-4 shadow-soft overflow-x-auto">
+      <div className="rounded-2xl border border-border bg-surface-raised p-4 shadow-soft overflow-x-auto">
         <table className="w-full text-sm">
           <thead className="text-left text-xs uppercase tracking-[0.2em] text-muted">
             <tr>
@@ -28,7 +28,7 @@ export default function ExecutionPlansPage() {
           <tbody>
             {(query.data?.items || []).map((plan: any) => (
               <tr key={plan.plan_id} className="border-t border-border">
-                <td className="py-3 font-medium"><Link className="text-sky-700" href={`/execution/plans/${plan.plan_id}`}>{plan.plan_id.slice(0, 12)}...</Link></td>
+                <td className="py-3 font-medium"><Link className="text-accent-light" href={`/execution/plans/${plan.plan_id}`}>{plan.plan_id.slice(0, 12)}...</Link></td>
                 <td className="py-3">{plan.intent}</td>
                 <td className="py-3"><StatusBadge value={plan.status} /></td>
                 <td className="py-3">{plan.created_at || '-'}</td>

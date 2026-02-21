@@ -30,7 +30,7 @@ export default function PlansPage() {
       <div className="card flex items-center justify-between">
         <div>
           <h2 className="text-2xl font-semibold">Execution Plans</h2>
-          <p className="mt-1 text-sm text-slate-600">Acompanhe status e abra detalhes de cada plano.</p>
+          <p className="mt-1 text-sm text-slate-400">Acompanhe status e abra detalhes de cada plano.</p>
         </div>
         <span className="rounded-xl bg-cyan-100 px-3 py-1 text-sm font-semibold text-cyan-800">{plans.length} plans</span>
       </div>
@@ -41,7 +41,7 @@ export default function PlansPage() {
       {!loading && !error ? (
         <div className="card overflow-x-auto">
           <table className="w-full text-sm">
-            <thead className="text-left text-xs uppercase tracking-[0.2em] text-slate-500">
+            <thead className="text-left text-xs uppercase tracking-[0.2em] text-muted">
               <tr>
                 <th className="pb-2">Intent</th>
                 <th className="pb-2">Status</th>
@@ -52,10 +52,10 @@ export default function PlansPage() {
             </thead>
             <tbody>
               {plans.map((plan) => (
-                <tr key={plan.plan_id} className="border-t border-slate-200">
+                <tr key={plan.plan_id} className="border-t border-border">
                   <td className="py-3">
                     <p className="font-medium">{plan.intent}</p>
-                    <p className="text-xs text-slate-500">{plan.plan_id}</p>
+                    <p className="text-xs text-muted">{plan.plan_id}</p>
                   </td>
                   <td className="py-3">{plan.status}</td>
                   <td className="py-3">{plan.requested_by || '-'}</td>

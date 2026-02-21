@@ -9,13 +9,13 @@ import { StatusBadge } from '@/components/status-badge';
 export default function CapabilityExecutionsPage() {
   const query = useQuery({ queryKey: ['capabilityExecutions'], queryFn: fetchCapabilityExecutions });
 
-  if (query.isLoading) return <div className="rounded-2xl border border-border bg-white p-6">Loading executions...</div>;
+  if (query.isLoading) return <div className="rounded-2xl border border-border bg-surface-raised p-6">Loading executions...</div>;
   if (query.isError) return <div className="rounded-2xl border border-rose-200 bg-rose-50 p-6 text-rose-700">Failed to load executions.</div>;
 
   return (
     <section className="space-y-5">
       <PageHeader title="Capability Executions" description="Historico operacional das execucoes de capability" />
-      <div className="rounded-2xl border border-border bg-white p-4 shadow-soft overflow-x-auto">
+      <div className="rounded-2xl border border-border bg-surface-raised p-4 shadow-soft overflow-x-auto">
         <table className="w-full text-sm">
           <thead className="text-left text-xs uppercase tracking-[0.2em] text-muted">
             <tr>
@@ -28,7 +28,7 @@ export default function CapabilityExecutionsPage() {
           <tbody>
             {(query.data?.items || []).map((row: any) => (
               <tr key={row.execution_id} className="border-t border-border">
-                <td className="py-3"><Link href={`/capabilities/executions/${row.execution_id}`} className="text-sky-700">{row.execution_id.slice(0, 12)}...</Link></td>
+                <td className="py-3"><Link href={`/capabilities/executions/${row.execution_id}`} className="text-accent-light">{row.execution_id.slice(0, 12)}...</Link></td>
                 <td className="py-3">{row.capability_key}</td>
                 <td className="py-3"><StatusBadge value={row.status} /></td>
                 <td className="py-3">{row.duration_ms || 0} ms</td>

@@ -59,7 +59,7 @@ export default function ProductsPage() {
     <section className="space-y-5">
       <div className="card">
         <h2 className="text-2xl font-semibold">Product Registry</h2>
-        <p className="mt-1 text-sm text-slate-600">Cadastre produtos para relacionar no cadastro de jornadas.</p>
+        <p className="mt-1 text-sm text-slate-400">Cadastre produtos para relacionar no cadastro de jornadas.</p>
       </div>
 
       <form onSubmit={onSubmit} className="card space-y-3">
@@ -70,7 +70,7 @@ export default function ProductsPage() {
             value={form.productKey}
             onChange={onChange}
             placeholder="product_key (ex: internet_fibra)"
-            className="rounded-xl border border-slate-300 px-3 py-2 text-sm"
+            className="rounded-xl border border-border px-3 py-2 text-sm"
             required
           />
           <input
@@ -78,7 +78,7 @@ export default function ProductsPage() {
             value={form.name}
             onChange={onChange}
             placeholder="Nome do produto"
-            className="rounded-xl border border-slate-300 px-3 py-2 text-sm"
+            className="rounded-xl border border-border px-3 py-2 text-sm"
             required
           />
           <input
@@ -86,7 +86,7 @@ export default function ProductsPage() {
             value={form.domain}
             onChange={onChange}
             placeholder="Dominio (ex: Billing)"
-            className="rounded-xl border border-slate-300 px-3 py-2 text-sm"
+            className="rounded-xl border border-border px-3 py-2 text-sm"
             required
           />
           <input
@@ -94,7 +94,7 @@ export default function ProductsPage() {
             value={form.ownerTeam}
             onChange={onChange}
             placeholder="Owner team"
-            className="rounded-xl border border-slate-300 px-3 py-2 text-sm"
+            className="rounded-xl border border-border px-3 py-2 text-sm"
             required
           />
         </div>
@@ -103,7 +103,7 @@ export default function ProductsPage() {
           value={form.description}
           onChange={onChange}
           placeholder="Descricao"
-          className="min-h-24 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+          className="min-h-24 w-full rounded-xl border border-border px-3 py-2 text-sm"
         />
         <button
           type="submit"
@@ -118,16 +118,16 @@ export default function ProductsPage() {
 
       <div className="card">
         <h3 className="text-lg font-semibold">Produtos</h3>
-        {loading ? <p className="mt-3 text-sm text-slate-600">Carregando...</p> : null}
-        {!loading && products.length === 0 ? <p className="mt-3 text-sm text-slate-600">Nenhum produto cadastrado.</p> : null}
+        {loading ? <p className="mt-3 text-sm text-slate-400">Carregando...</p> : null}
+        {!loading && products.length === 0 ? <p className="mt-3 text-sm text-slate-400">Nenhum produto cadastrado.</p> : null}
         <div className="mt-3 grid gap-3 md:grid-cols-2">
           {products.map((product) => (
-            <div key={product.id} className="rounded-xl border border-slate-200 bg-white p-4">
-              <p className="text-xs uppercase tracking-[0.2em] text-slate-500">{product.domain}</p>
+            <div key={product.id} className="rounded-xl border border-border bg-surface-raised p-4">
+              <p className="text-xs uppercase tracking-[0.2em] text-muted">{product.domain}</p>
               <h4 className="mt-1 text-lg font-semibold">{product.name}</h4>
-              <p className="mt-1 text-xs text-slate-500">{product.product_key}</p>
-              <p className="mt-2 text-sm text-slate-600">{product.description || 'Sem descricao'}</p>
-              <p className="mt-2 text-xs text-slate-500">Owner: {product.owner_team}</p>
+              <p className="mt-1 text-xs text-muted">{product.product_key}</p>
+              <p className="mt-2 text-sm text-slate-400">{product.description || 'Sem descricao'}</p>
+              <p className="mt-2 text-xs text-muted">Owner: {product.owner_team}</p>
             </div>
           ))}
         </div>

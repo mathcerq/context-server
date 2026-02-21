@@ -45,19 +45,19 @@ export default function AppsHubPage() {
             href={app.url}
             target="_blank"
             rel="noreferrer"
-            className="rounded-2xl border border-border bg-white p-4 shadow-soft transition hover:-translate-y-0.5 hover:shadow-md"
+            className="rounded-2xl border border-border bg-surface-raised p-4 shadow-soft transition hover:-translate-y-0.5 hover:shadow-md"
           >
             <div className="flex items-start justify-between gap-3">
               <h3 className="text-lg font-semibold text-foreground">{app.name}</h3>
               <ExternalLink size={16} className="mt-1 text-muted" />
             </div>
             <p className="mt-2 text-sm text-muted">{app.description}</p>
-            <p className="mt-3 text-xs text-sky-700">{app.url}</p>
+            <p className="mt-3 text-xs text-accent-light">{app.url}</p>
           </a>
         ))}
       </div>
 
-      <div className="rounded-2xl border border-border bg-white p-5 shadow-soft">
+      <div className="rounded-2xl border border-border bg-surface-raised p-5 shadow-soft">
         <h3 className="text-lg font-semibold text-foreground">Service Shortcuts</h3>
         <div className="mt-3 grid gap-2 md:grid-cols-2 xl:grid-cols-3">
           {services.map((service) => (
@@ -66,7 +66,7 @@ export default function AppsHubPage() {
               href={service.url}
               target="_blank"
               rel="noreferrer"
-              className="rounded-xl border border-border px-3 py-2 text-sm text-foreground transition hover:bg-slate-50"
+              className="rounded-xl border border-border px-3 py-2 text-sm text-foreground transition hover:bg-surface"
             >
               <span className="font-medium">{service.name}</span>
               <span className="ml-2 text-xs text-muted">{service.url}</span>

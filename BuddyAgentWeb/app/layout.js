@@ -1,9 +1,8 @@
 import './globals.css';
-import { Space_Grotesk, Fraunces } from 'next/font/google';
+import { Inter } from 'next/font/google';
 import Sidebar from '@/components/sidebar';
 
-const bodyFont = Space_Grotesk({ subsets: ['latin'] });
-const headingFont = Fraunces({ subsets: ['latin'] });
+const inter = Inter({ subsets: ['latin'], variable: '--font-inter' });
 
 export const metadata = {
   title: 'Buddy Agent UI',
@@ -13,11 +12,11 @@ export const metadata = {
 export default function RootLayout({ children }) {
   return (
     <html lang="en">
-      <body className={`${bodyFont.className} bg-slate-50 text-slate-900`}>
-        <div className="flex min-h-screen bg-[radial-gradient(circle_at_top_right,#bae6fd_0%,transparent_42%),radial-gradient(circle_at_bottom_left,#67e8f9_0%,transparent_35%)]">
+      <body className={`${inter.variable} font-sans bg-surface text-slate-100`}>
+        <div className="flex min-h-screen bg-[radial-gradient(ellipse_at_top_right,rgba(99,102,241,0.15)_0%,transparent_50%),radial-gradient(ellipse_at_bottom_left,rgba(124,58,237,0.1)_0%,transparent_50%)]">
           <Sidebar />
           <main className="min-h-screen flex-1 p-8">
-            <div className={`${headingFont.className} mb-6 text-4xl font-semibold tracking-tight`}>Call Center Experience</div>
+            <div className="mb-6 text-4xl font-semibold tracking-tight text-white">Call Center Experience</div>
             {children}
           </main>
         </div>

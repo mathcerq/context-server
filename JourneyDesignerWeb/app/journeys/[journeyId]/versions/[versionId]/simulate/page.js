@@ -60,44 +60,44 @@ export default async function SimulatePage({ params }) {
         <div className="mb-3">
           <Link
             href={`/journeys/${journeyId}`}
-            className="inline-flex items-center rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+            className="inline-flex items-center rounded-lg border border-border bg-surface-raised px-3 py-2 text-sm font-medium text-slate-300 hover:bg-surface"
           >
             ← Voltar ao Journey
           </Link>
         </div>
         <h2 className="text-2xl font-semibold">Journey Simulate</h2>
-        <p className="mt-1 text-sm text-slate-600">Dry-run com contexto mockado para a versao {version.version}.</p>
+        <p className="mt-1 text-sm text-slate-400">Dry-run com contexto mockado para a versao {version.version}.</p>
       </div>
 
       <div className="card">
-        <p className="text-xs uppercase tracking-[0.2em] text-slate-500">No-Code View</p>
+        <p className="text-xs uppercase tracking-[0.2em] text-muted">No-Code View</p>
         <h3 className="mt-2 text-xl font-semibold">Resumo da Simulacao</h3>
-        <p className="mt-1 text-sm text-slate-600">Leitura funcional para negocio, sem precisar interpretar JSON.</p>
+        <p className="mt-1 text-sm text-slate-400">Leitura funcional para negocio, sem precisar interpretar JSON.</p>
         <div className="mt-3 grid gap-3 md:grid-cols-3">
-          <div className="rounded-xl border border-slate-200 bg-white p-3">
-            <p className="text-xs uppercase tracking-[0.2em] text-slate-500">Etapas selecionadas</p>
+          <div className="rounded-xl border border-border bg-surface-raised p-3">
+            <p className="text-xs uppercase tracking-[0.2em] text-muted">Etapas selecionadas</p>
             <p className="mt-2 text-2xl font-semibold text-ink">{steps.length}</p>
           </div>
-          <div className="rounded-xl border border-slate-200 bg-white p-3">
-            <p className="text-xs uppercase tracking-[0.2em] text-slate-500">Capabilities avaliadas</p>
+          <div className="rounded-xl border border-border bg-surface-raised p-3">
+            <p className="text-xs uppercase tracking-[0.2em] text-muted">Capabilities avaliadas</p>
             <p className="mt-2 text-2xl font-semibold text-ink">{decision.capabilitiesEvaluated || 0}</p>
           </div>
-          <div className="rounded-xl border border-slate-200 bg-white p-3">
-            <p className="text-xs uppercase tracking-[0.2em] text-slate-500">Regra de selecao</p>
-            <p className="mt-2 text-sm font-semibold text-slate-700">{decision.selectedBy || 'startStageKey'}</p>
+          <div className="rounded-xl border border-border bg-surface-raised p-3">
+            <p className="text-xs uppercase tracking-[0.2em] text-muted">Regra de selecao</p>
+            <p className="mt-2 text-sm font-semibold text-slate-300">{decision.selectedBy || 'startStageKey'}</p>
           </div>
         </div>
 
         <div className="mt-4 space-y-3">
           {steps.length === 0 ? (
-            <div className="rounded-xl border border-slate-200 bg-white p-4 text-sm text-slate-600">
+            <div className="rounded-xl border border-border bg-surface-raised p-4 text-sm text-slate-400">
               Nenhuma etapa foi selecionada para execucao nesta simulacao.
             </div>
           ) : (
             <>
-              <div className="rounded-xl border border-slate-200 bg-white p-4">
-                <p className="text-xs uppercase tracking-[0.2em] text-slate-500">Fluxo narrado</p>
-                <ol className="mt-2 space-y-2 text-sm text-slate-700">
+              <div className="rounded-xl border border-border bg-surface-raised p-4">
+                <p className="text-xs uppercase tracking-[0.2em] text-muted">Fluxo narrado</p>
+                <ol className="mt-2 space-y-2 text-sm text-slate-300">
                   {steps.map((step, index) => (
                     <li key={`summary-${step.capabilityKey}-${index}`}>{summarizeStep(step, index)}</li>
                   ))}
@@ -105,17 +105,17 @@ export default async function SimulatePage({ params }) {
               </div>
 
               {steps.map((step, index) => (
-                <div key={`${step.capabilityKey}-${index}`} className="rounded-xl border border-slate-200 bg-white p-4">
+                <div key={`${step.capabilityKey}-${index}`} className="rounded-xl border border-border bg-surface-raised p-4">
                   <div className="flex items-center justify-between gap-3">
                     <div>
-                      <p className="text-xs uppercase tracking-[0.2em] text-slate-500">Etapa {index + 1}</p>
+                      <p className="text-xs uppercase tracking-[0.2em] text-muted">Etapa {index + 1}</p>
                       <h4 className="mt-1 text-lg font-semibold text-ink">{step.capabilityKey}</h4>
                     </div>
-                    <span className="rounded-lg bg-sky-100 px-2 py-1 text-xs font-semibold text-sky-700">
+                    <span className="rounded-lg bg-accent/15 px-2 py-1 text-xs font-semibold text-accent-light">
                       selector: {step.selector || 'active'}
                     </span>
                   </div>
-                  <div className="mt-3 grid gap-2 text-sm text-slate-700 md:grid-cols-2">
+                  <div className="mt-3 grid gap-2 text-sm text-slate-300 md:grid-cols-2">
                     <p><strong>Obrigatoria:</strong> {step.required ? 'Sim' : 'Nao'}</p>
                     <p><strong>Versao resolvida:</strong> {step.resolvedVersion || '-'}</p>
                     <p><strong>Gate:</strong> {summarizeGate(step.gate)}</p>
@@ -130,12 +130,12 @@ export default async function SimulatePage({ params }) {
 
       <div className="grid gap-5 lg:grid-cols-2">
         <div className="card">
-          <p className="text-xs uppercase tracking-[0.2em] text-slate-500">Execution Blueprint</p>
-          <pre className="mt-3 overflow-x-auto text-xs text-slate-700">{JSON.stringify(simulation.executionBlueprint || {}, null, 2)}</pre>
+          <p className="text-xs uppercase tracking-[0.2em] text-muted">Execution Blueprint</p>
+          <pre className="mt-3 overflow-x-auto text-xs text-slate-300">{JSON.stringify(simulation.executionBlueprint || {}, null, 2)}</pre>
         </div>
         <div className="card">
-          <p className="text-xs uppercase tracking-[0.2em] text-slate-500">Decision Explain</p>
-          <pre className="mt-3 overflow-x-auto text-xs text-slate-700">{JSON.stringify(decision, null, 2)}</pre>
+          <p className="text-xs uppercase tracking-[0.2em] text-muted">Decision Explain</p>
+          <pre className="mt-3 overflow-x-auto text-xs text-slate-300">{JSON.stringify(decision, null, 2)}</pre>
         </div>
       </div>
     </section>

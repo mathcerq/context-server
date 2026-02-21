@@ -15,14 +15,14 @@ export default async function AuditPage() {
     <section className="space-y-5">
       <div className="card">
         <h2 className="text-2xl font-semibold">Audit Explorer (MVP)</h2>
-        <p className="mt-1 text-sm text-slate-600">Visao inicial de entidades de jornada. Evolucao: tabela real de journey_audit_events.</p>
+        <p className="mt-1 text-sm text-slate-400">Visao inicial de entidades de jornada. Evolucao: tabela real de journey_audit_events.</p>
       </div>
 
       {error ? <div className="card border border-rose-200 text-rose-700">{error}</div> : null}
 
       <div className="card overflow-x-auto">
         <table className="w-full text-left text-sm">
-          <thead className="border-b border-slate-200 text-xs uppercase tracking-[0.2em] text-slate-500">
+          <thead className="border-b border-border text-xs uppercase tracking-[0.2em] text-muted">
             <tr>
               <th className="pb-2">Journey</th>
               <th className="pb-2">Domain</th>

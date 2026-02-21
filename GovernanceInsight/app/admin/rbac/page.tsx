@@ -5,7 +5,7 @@ export default function RbacPage() {
   return (
     <section className="space-y-5">
       <PageHeader title="Roles & Permissions" description="Perfis por aplicação (MVP)" />
-      <div className="rounded-2xl border border-border bg-white p-6 shadow-soft text-sm">
+      <div className="rounded-2xl border border-border bg-surface-raised p-6 shadow-soft text-sm">
         <p className="mb-3 text-muted">Modelo atual: permissões por app com escopos `READ`, `WRITE`, `ADMIN`.</p>
         <div className="space-y-2">
           {APP_KEYS.map((app) => (
