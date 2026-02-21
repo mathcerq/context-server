@@ -37,6 +37,7 @@ function bootstrap(): StoreShape {
     password: 'admin123',
     role: 'admin',
     tenant: 'default',
+    isActive: true,
     appProfiles: defaultProfiles('admin'),
     createdAt: now,
     updatedAt: now
@@ -91,6 +92,7 @@ export function createUser(input: {
     password: input.password,
     role: input.role,
     tenant: input.tenant,
+    isActive: true,
     appProfiles: profile,
     createdAt: now,
     updatedAt: now
@@ -108,10 +110,20 @@ export function updateUser(userId: string, patch: Partial<Omit<UserRecord, 'id' 
   if (patch.role !== undefined) user.role = patch.role;
   if (patch.tenant !== undefined) user.tenant = patch.tenant;
   if (patch.password !== undefined) user.password = patch.password;
+  if (patch.isActive !== undefined) user.isActive = patch.isActive;
   if (patch.appProfiles !== undefined) user.appProfiles = patch.appProfiles;
   user.updatedAt = new Date().toISOString();
 
   return { ...user, password: '***' };
+}
+
+export function deleteUser(userId: string) {
+  const idx = store.users.findIndex((u) => u.id === userId);
+  if (idx < 0) return false;
+  store.users.splice(idx, 1);
+  // Also remove any sessions for this user
+  store.sessions = store.sessions.filter((s) => s.userId !== userId);
+  return true;
 }
 
 export function createSession(userId: string) {

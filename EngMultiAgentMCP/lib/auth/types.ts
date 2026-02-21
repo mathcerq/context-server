@@ -21,6 +21,7 @@ export interface UserRecord {
   password: string;
   role: AppRole;
   tenant: string;
+  isActive: boolean;
   appProfiles: Record<AppKey, AppPermission[]>;
   createdAt: string;
   updatedAt: string;
