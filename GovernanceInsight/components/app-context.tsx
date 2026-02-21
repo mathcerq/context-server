@@ -35,10 +35,12 @@ export function AppContextProvider({ children }: { children: React.ReactNode }) 
   const refreshUser = async () => {
     setLoadingAuth(true);
     try {
-      const res = await fetch('/api/auth/me', { cache: 'no-store' });
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 4000);
+      const res = await fetch('/api/auth/me', { cache: 'no-store', signal: ctrl.signal });
+      clearTimeout(timer);
       if (!res.ok) {
         setUser(null);
-        setLoadingAuth(false);
         return;
       }
       const body = await res.json();
