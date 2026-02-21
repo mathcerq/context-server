@@ -260,6 +260,17 @@ export default function AssistantsPage() {
   const [formLoading, setFormLoading] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
 
+  // AI Generate state
+  const [showGenerate, setShowGenerate] = useState(false);
+  const [genDomain, setGenDomain] = useState('');
+  const [genProducts, setGenProducts] = useState<string[]>([]);
+  const [genLlm, setGenLlm] = useState('');
+  const [generating, setGenerating] = useState(false);
+  const [genError, setGenError] = useState<string | null>(null);
+  const [domains, setDomains] = useState<string[]>([]);
+  const [products, setProducts] = useState<any[]>([]);
+  const [llmResources, setLlmResources] = useState<any[]>([]);
+
   const loadData = useCallback(async () => {
     setLoading(true);
     const data = await fetchAssistants();
@@ -268,6 +279,22 @@ export default function AssistantsPage() {
   }, []);
 
   useEffect(() => { loadData(); }, [loadData]);
+
+  useEffect(() => {
+    fetch(`${PROXY}/journey/api/products`)
+      .then(r => r.json())
+      .then(d => {
+        const items = d.items || d || [];
+        setProducts(items);
+        const uniqueDomains = [...new Set(items.map((p: any) => p.domain).filter(Boolean))] as string[];
+        setDomains(uniqueDomains);
+      })
+      .catch(() => {});
+    fetch(`${PROXY}/resource/api/resources?type=LLM_PROVIDER&page=1&pageSize=50`)
+      .then(r => r.json())
+      .then(d => setLlmResources(d.items || []))
+      .catch(() => {});
+  }, []);
 
   const formToPayload = (form: AssistantForm) => ({
     name: form.name,
@@ -340,6 +367,47 @@ export default function AssistantsPage() {
     loadData();
   };
 
+  const handleGenerate = async () => {
+    if (!genDomain || !genProducts.length || !genLlm) return;
+    setGenerating(true);
+    setGenError(null);
+    try {
+      const res = await fetch(`${PROXY}/context/api/assistants/generate`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ domain: genDomain, products: genProducts, llmResourceKey: genLlm }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.message || 'Failed to generate');
+
+      // Fill the create form with AI-generated data
+      setCreateForm({
+        name: data.name || '',
+        persona: data.persona || '',
+        tone: data.tone || 'Technical',
+        responseFormat: data.responseFormat || 'JSON',
+        temperature: data.temperature ?? 0.7,
+        maxTokens: '',
+        tokensIn: 0,
+        tokensOut: 0,
+        interpretationContext: data.interpretationContext || '',
+        guardrails: Array.isArray(data.guardrails) ? data.guardrails.join('\n') : '',
+      });
+
+      setShowGenerate(false);
+      setShowCreate(true);
+      setEditingId(null);
+    } catch (err) {
+      setGenError((err as Error).message);
+    } finally {
+      setGenerating(false);
+    }
+  };
+
+  const toggleGenProduct = (pk: string) => {
+    setGenProducts(prev => prev.includes(pk) ? prev.filter(p => p !== pk) : [...prev, pk]);
+  };
+
   return (
     <div className="space-y-6">
       <PageHeader
@@ -357,13 +425,94 @@ export default function AssistantsPage() {
           <span className="text-muted">Active:</span>{' '}
           <span className="text-emerald-300 font-semibold">{assistants.filter(a => a.status === 'ACTIVE').length}</span>
         </div>
-        <button
-          onClick={() => { setShowCreate(v => !v); setEditingId(null); setFormError(null); setCreateForm(EMPTY_FORM); }}
-          className="ml-auto px-4 py-2 rounded-md bg-accent text-white text-sm font-semibold hover:opacity-90 transition-opacity"
-        >
-          {showCreate ? 'Fechar' : 'Novo Assistant'}
-        </button>
+        <div className="ml-auto flex items-center gap-2">
+          <button
+            onClick={() => { setShowGenerate(true); setGenDomain(''); setGenProducts([]); setGenLlm(''); setGenError(null); }}
+            className="px-4 py-2 rounded-md bg-gradient-to-r from-violet-600 to-cyan-500 text-white text-sm font-semibold hover:opacity-90 transition-opacity"
+          >
+            Gerar por IA
+          </button>
+          <button
+            onClick={() => { setShowCreate(v => !v); setEditingId(null); setFormError(null); setCreateForm(EMPTY_FORM); }}
+            className="px-4 py-2 rounded-md bg-accent text-white text-sm font-semibold hover:opacity-90 transition-opacity"
+          >
+            {showCreate ? 'Fechar' : 'Novo Assistant'}
+          </button>
+        </div>
       </div>
+
+      {/* AI Generate Modal */}
+      {showGenerate && (
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50" onClick={() => setShowGenerate(false)}>
+          <div className="bg-surface-raised border border-border rounded-2xl p-6 w-full max-w-lg space-y-4" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-center gap-3">
+              <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-violet-600 to-cyan-500 flex items-center justify-center text-white text-sm font-bold">AI</div>
+              <h2 className="text-lg font-semibold text-slate-100">Gerar Assistant por IA</h2>
+            </div>
+            <p className="text-xs text-muted">Selecione o domínio, os produtos e o LLM para gerar automaticamente a configuração do assistant.</p>
+
+            {genError && <p className="text-rose-400 text-xs">{genError}</p>}
+
+            <div className="space-y-3">
+              <div>
+                <label className={LABEL_CLS}>Domínio</label>
+                <select value={genDomain} onChange={(e) => { setGenDomain(e.target.value); setGenProducts([]); }}
+                  className={SELECT_CLS}>
+                  <option value="">Selecione o domínio...</option>
+                  {domains.map(d => <option key={d} value={d}>{d}</option>)}
+                </select>
+              </div>
+
+              <div>
+                <label className={LABEL_CLS}>Produtos (selecione um ou mais)</label>
+                <div className="max-h-40 overflow-y-auto rounded-md border border-slate-600/40 bg-surface-hover p-2 space-y-1">
+                  {(genDomain ? products.filter((p: any) => p.domain === genDomain) : products).length === 0 ? (
+                    <p className="text-xs text-muted py-2 text-center">{genDomain ? 'Nenhum produto neste domínio' : 'Selecione um domínio primeiro'}</p>
+                  ) : (
+                    (genDomain ? products.filter((p: any) => p.domain === genDomain) : products).map((p: any) => (
+                      <label key={p.product_key} className="flex items-center gap-2 px-2 py-1.5 rounded hover:bg-surface-raised/50 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={genProducts.includes(p.product_key)}
+                          onChange={() => toggleGenProduct(p.product_key)}
+                          className="accent-accent"
+                        />
+                        <span className="text-sm text-slate-200">{p.name}</span>
+                        <span className="text-xs text-muted ml-auto">{p.product_key}</span>
+                      </label>
+                    ))
+                  )}
+                </div>
+                {genProducts.length > 0 && (
+                  <p className="text-xs text-accent-light mt-1">{genProducts.length} produto(s) selecionado(s)</p>
+                )}
+              </div>
+
+              <div>
+                <label className={LABEL_CLS}>LLM Resource</label>
+                <select value={genLlm} onChange={(e) => setGenLlm(e.target.value)}
+                  className={SELECT_CLS}>
+                  <option value="">Selecione o LLM...</option>
+                  {llmResources.map((r: any) => (
+                    <option key={r.resource_key} value={r.resource_key}>{r.display_name || r.resource_key}</option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            <div className="flex gap-2 justify-end pt-2">
+              <button onClick={() => setShowGenerate(false)}
+                className="px-4 py-2 rounded-md bg-surface-hover text-muted text-sm hover:text-slate-100 transition-colors">
+                Cancelar
+              </button>
+              <button onClick={handleGenerate} disabled={generating || !genDomain || !genProducts.length || !genLlm}
+                className="px-4 py-2 rounded-md bg-gradient-to-r from-violet-600 to-cyan-500 text-white text-sm font-semibold disabled:opacity-40 hover:opacity-90 transition-opacity">
+                {generating ? 'Gerando...' : 'Gerar Assistant'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Create Form */}
       {showCreate && (

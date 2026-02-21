@@ -1,11 +1,13 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useQuery } from '@/hooks/use-query';
 import { fetchJourneys, createJourney } from '@/lib/api';
 import { PageHeader } from '@/components/page-header';
+
+const API_PROXY = '/api/proxy';
 
 export default function JourneysListPage() {
   const router = useRouter();
@@ -14,6 +16,20 @@ export default function JourneysListPage() {
   const [form, setForm] = useState({ name: '', domain: '', product_key: '', owner_team: '', description: '' });
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [domains, setDomains] = useState<string[]>([]);
+  const [products, setProducts] = useState<any[]>([]);
+
+  useEffect(() => {
+    fetch(`${API_PROXY}/journey/api/products`)
+      .then(r => r.json())
+      .then(d => {
+        const items = d.items || d || [];
+        setProducts(items);
+        const uniqueDomains = [...new Set(items.map((p: any) => p.domain).filter(Boolean))] as string[];
+        setDomains(uniqueDomains);
+      })
+      .catch(() => {});
+  }, []);
 
   const handleCreate = async () => {
     if (!form.name || !form.domain || !form.product_key || !form.owner_team) return;
@@ -97,14 +113,24 @@ export default function JourneysListPage() {
               </div>
               <div>
                 <label className="text-xs text-muted uppercase tracking-wide">Domain</label>
-                <input value={form.domain} onChange={(e) => setForm(f => ({ ...f, domain: e.target.value }))}
-                  placeholder="atendimento, vendas, suporte..."
-                  className="w-full mt-1 rounded-md px-3 py-2 bg-surface-hover text-slate-100 border border-slate-600/40 text-sm focus:outline-none focus:ring-2 focus:ring-accent/60" />
+                <select value={form.domain} onChange={(e) => setForm(f => ({ ...f, domain: e.target.value, product_key: '' }))}
+                  className="w-full mt-1 rounded-md px-3 py-2 bg-surface-hover text-slate-100 border border-slate-600/40 text-sm focus:outline-none focus:ring-2 focus:ring-accent/60">
+                  <option value="">Selecione o domínio...</option>
+                  {domains.map(d => <option key={d} value={d}>{d}</option>)}
+                </select>
               </div>
               <div>
-                <label className="text-xs text-muted uppercase tracking-wide">Product Key</label>
-                <input value={form.product_key} onChange={(e) => setForm(f => ({ ...f, product_key: e.target.value }))}
-                  className="w-full mt-1 rounded-md px-3 py-2 bg-surface-hover text-slate-100 border border-slate-600/40 text-sm focus:outline-none focus:ring-2 focus:ring-accent/60" />
+                <label className="text-xs text-muted uppercase tracking-wide">Product</label>
+                <select value={form.product_key} onChange={(e) => setForm(f => ({ ...f, product_key: e.target.value }))}
+                  className="w-full mt-1 rounded-md px-3 py-2 bg-surface-hover text-slate-100 border border-slate-600/40 text-sm focus:outline-none focus:ring-2 focus:ring-accent/60">
+                  <option value="">Selecione o produto...</option>
+                  {(form.domain
+                    ? products.filter((p: any) => p.domain === form.domain)
+                    : products
+                  ).map((p: any) => (
+                    <option key={p.product_key} value={p.product_key}>{p.name}</option>
+                  ))}
+                </select>
               </div>
               <div>
                 <label className="text-xs text-muted uppercase tracking-wide">Owner Team</label>

@@ -1221,6 +1221,58 @@ app.delete('/api/assistants/:assistantId', async (req, res) => {
   }
 });
 
+// ─── Assistant: AI Generate ───────────────────────────────────────────────────
+
+app.post('/api/assistants/generate', async (req, res) => {
+  const err = ensureDb(res); if (err) return err;
+  try {
+    const { domain, products, llmResourceKey } = req.body;
+    if (!domain || !products || !products.length || !llmResourceKey) {
+      return res.status(400).json({ message: 'domain, products (array) and llmResourceKey are required' });
+    }
+
+    const productList = products.join(', ');
+
+    const messages = [
+      {
+        role: 'system',
+        content: `Você é um especialista em design de AI Assistants para plataformas de atendimento ao cliente.
+Gere a configuração completa de um AI Assistant para o domínio e produtos informados.
+O assistant será usado por atendentes humanos para auxiliar no atendimento ao cliente.
+
+Responda APENAS em JSON válido com esta estrutura exata:
+{
+  "name": "Nome descritivo do assistant",
+  "persona": "Descrição detalhada da persona do assistant (quem ele é, como se comporta, qual seu papel)",
+  "tone": "Um dos: Technical, Friendly, Formal, Casual, Empathetic, Assertive, Analytical",
+  "responseFormat": "Um dos: JSON, Text, Markdown",
+  "temperature": 0.7,
+  "interpretationContext": "Contexto detalhado de interpretação: qual o domínio de atuação, quais produtos atende, como deve interpretar as solicitações dos clientes, regras de negócio relevantes",
+  "guardrails": ["regra 1", "regra 2", "regra 3"]
+}
+
+Regras:
+- O nome deve refletir o domínio e os produtos
+- A persona deve ser detalhada (mínimo 2 frases)
+- O contexto de interpretação deve ser rico e específico para o domínio/produtos
+- Inclua pelo menos 5 guardrails relevantes para o domínio
+- Todo o conteúdo deve ser em português do Brasil
+- Temperature entre 0.3 e 0.8 dependendo do tipo de atendimento`
+      },
+      {
+        role: 'user',
+        content: `Gere um AI Assistant para:\n- Domínio: ${domain}\n- Produtos: ${productList}`
+      }
+    ];
+
+    const result = await callLLM(llmResourceKey, messages);
+
+    return res.json(result);
+  } catch (error) {
+    return res.status(500).json({ message: 'Failed to generate assistant', error: error.message });
+  }
+});
+
 // ─── LLM Helper: fetch resource from registry + call LLM ──────────────────────
 
 async function callLLM(resourceKey, messages) {
