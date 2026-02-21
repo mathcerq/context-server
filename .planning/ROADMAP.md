@@ -14,7 +14,7 @@ Decimal phases appear between their surrounding integers in numeric order.
 
 - [x] **Phase 1: SSH Foundation** - Establish secure, authenticated SSH connectivity from GitHub Actions to the VPS
 - [x] **Phase 2: VPS Environment** - Harden the server environment before the first automated deploy runs
-- [ ] **Phase 3: CI/CD Pipeline** - Wire up GitHub Actions to deploy automatically on push to main
+- [x] **Phase 3: CI/CD Pipeline** - Wire up GitHub Actions to deploy automatically on push to main
 - [ ] **Phase 4: Production Hardening** - Convert Next.js frontends to production builds with correct env vars
 
 ## Phase Details
@@ -60,8 +60,8 @@ Plans:
 **Plans**: 2 plans
 
 Plans:
-- [ ] 03-01-PLAN.md — Create deploy workflow and deploy script (deploy.yml + deploy.sh)
-- [ ] 03-02-PLAN.md — Verify VPS git PAT and validate end-to-end pipeline
+- [x] 03-01-PLAN.md — Create deploy workflow and deploy script (deploy.yml + deploy.sh)
+- [x] 03-02-PLAN.md — Verify VPS git PAT and validate end-to-end pipeline
 
 ### Phase 4: Production Hardening
 **Goal**: All four Next.js frontends run production builds and call the correct server URLs from the user's browser
@@ -84,5 +84,5 @@ Phases execute in numeric order: 1 → 2 → 3 → 4
 |-------|----------------|--------|-----------|
 | 1. SSH Foundation | 2/2 | Complete | 2026-02-20 |
 | 2. VPS Environment | 2/2 | Complete | 2026-02-20 |
-| 3. CI/CD Pipeline | 0/2 | Not started | - |
+| 3. CI/CD Pipeline | 2/2 | Complete | 2026-02-20 |
 | 4. Production Hardening | 0/1 | Not started | - |

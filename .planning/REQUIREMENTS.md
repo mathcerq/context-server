@@ -13,11 +13,11 @@
 
 ### Pipeline
 
-- [ ] **PIPE-01**: GitHub Actions workflow dispara automaticamente ao push na main
-- [ ] **PIPE-02**: Workflow executa git pull no servidor via SSH
-- [ ] **PIPE-03**: Workflow executa docker compose build no servidor
-- [ ] **PIPE-04**: Workflow executa docker compose up -d no servidor
-- [ ] **PIPE-05**: Deploy idempotente — re-executar não quebra nada
+- [x] **PIPE-01**: GitHub Actions workflow dispara automaticamente ao push na main
+- [x] **PIPE-02**: Workflow executa git pull no servidor via SSH
+- [x] **PIPE-03**: Workflow executa docker compose build no servidor
+- [x] **PIPE-04**: Workflow executa docker compose up -d no servidor
+- [x] **PIPE-05**: Deploy idempotente — re-executar não quebra nada
 
 ### Server Config
 
@@ -76,11 +76,11 @@
 | SSH-01 | Phase 1 | Complete |
 | SSH-02 | Phase 1 | Complete |
 | SSH-03 | Phase 1 | Complete |
-| PIPE-01 | Phase 3 | Pending |
-| PIPE-02 | Phase 3 | Pending |
-| PIPE-03 | Phase 3 | Pending |
-| PIPE-04 | Phase 3 | Pending |
-| PIPE-05 | Phase 3 | Pending |
+| PIPE-01 | Phase 3 | Complete |
+| PIPE-02 | Phase 3 | Complete |
+| PIPE-03 | Phase 3 | Complete |
+| PIPE-04 | Phase 3 | Complete |
+| PIPE-05 | Phase 3 | Complete |
 | SERV-01 | Phase 2 | Complete |
 | SERV-02 | Phase 2 | Complete |
 | SERV-03 | Phase 2 | Complete |
@@ -95,4 +95,4 @@
 
 ---
 *Requirements defined: 2026-02-20*
-*Last updated: 2026-02-20 after roadmap creation*
+*Last updated: 2026-02-20 after Phase 3 completion*
