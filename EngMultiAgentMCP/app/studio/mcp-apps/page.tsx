@@ -19,6 +19,7 @@ export default function McpAppsListPage() {
   const [error, setError] = useState<string | null>(null);
   const [llmResources, setLlmResources] = useState<any[]>([]);
   const [domains, setDomains] = useState<string[]>([]);
+  const [products, setProducts] = useState<any[]>([]);
 
   useEffect(() => {
     fetch(`${API_PROXY}/resource/api/resources?type=LLM_PROVIDER&page=1&pageSize=50`)
@@ -29,9 +30,13 @@ export default function McpAppsListPage() {
       .then(r => r.json())
       .then(d => {
         const items = d.items || [];
-        const uniqueDomains = [...new Set(items.map((j: any) => j.domain))] as string[];
+        const uniqueDomains = [...new Set(items.map((j: any) => j.domain).filter(Boolean))] as string[];
         setDomains(uniqueDomains);
       })
+      .catch(() => {});
+    fetch(`${API_PROXY}/journey/api/products`)
+      .then(r => r.json())
+      .then(d => setProducts(d.items || d || []))
       .catch(() => {});
   }, []);
 
@@ -131,18 +136,24 @@ export default function McpAppsListPage() {
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="text-xs text-muted uppercase tracking-wide">Domain</label>
-                  <input list="domains-list" value={form.domain} onChange={(e) => setForm(f => ({ ...f, domain: e.target.value }))}
-                    placeholder="atendimento"
-                    className="w-full mt-1 rounded-md px-3 py-2 bg-surface-hover text-slate-100 border border-slate-600/40 text-sm focus:outline-none focus:ring-2 focus:ring-accent/60" />
-                  <datalist id="domains-list">
-                    {domains.map(d => <option key={d} value={d} />)}
-                  </datalist>
+                  <select value={form.domain} onChange={(e) => setForm(f => ({ ...f, domain: e.target.value, product_key: '' }))}
+                    className="w-full mt-1 rounded-md px-3 py-2 bg-surface-hover text-slate-100 border border-slate-600/40 text-sm focus:outline-none focus:ring-2 focus:ring-accent/60">
+                    <option value="">Selecione o domínio...</option>
+                    {domains.map(d => <option key={d} value={d}>{d}</option>)}
+                  </select>
                 </div>
                 <div>
-                  <label className="text-xs text-muted uppercase tracking-wide">Product Key</label>
-                  <input value={form.product_key} onChange={(e) => setForm(f => ({ ...f, product_key: e.target.value }))}
-                    placeholder="fibra-600"
-                    className="w-full mt-1 rounded-md px-3 py-2 bg-surface-hover text-slate-100 border border-slate-600/40 text-sm focus:outline-none focus:ring-2 focus:ring-accent/60" />
+                  <label className="text-xs text-muted uppercase tracking-wide">Product</label>
+                  <select value={form.product_key} onChange={(e) => setForm(f => ({ ...f, product_key: e.target.value }))}
+                    className="w-full mt-1 rounded-md px-3 py-2 bg-surface-hover text-slate-100 border border-slate-600/40 text-sm focus:outline-none focus:ring-2 focus:ring-accent/60">
+                    <option value="">Selecione o produto...</option>
+                    {(form.domain
+                      ? products.filter((p: any) => p.domain === form.domain)
+                      : products
+                    ).map((p: any) => (
+                      <option key={p.product_key} value={p.product_key}>{p.name}</option>
+                    ))}
+                  </select>
                 </div>
               </div>
               <div>
