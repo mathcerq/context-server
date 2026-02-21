@@ -23,8 +23,8 @@ type ResourceRow = {
 
 const types = ['HTTP_API', 'DATABASE', 'VECTOR_DB', 'LLM_PROVIDER', 'QUEUE', 'CACHE', 'WEBHOOK', 'FILE_STORAGE', 'SECRET', 'PROMPT_TEMPLATE', 'FEATURE_FLAG', 'SERVICE', 'SDK'];
 
-const INPUT_CLS = 'rounded-lg border border-border bg-surface px-3 py-2 text-sm text-slate-200 placeholder:text-muted focus:outline-none focus:ring-2 focus:ring-accent/50';
-const SELECT_CLS = 'rounded-lg border border-border bg-surface px-3 py-2 text-sm text-slate-200 focus:outline-none focus:ring-2 focus:ring-accent/50';
+const INPUT_CLS = 'rounded-lg border border-slate-600/40 bg-surface-hover px-3 py-2.5 text-sm text-slate-100 placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-accent/60 focus:border-accent/40 transition-colors';
+const SELECT_CLS = 'rounded-lg border border-slate-600/40 bg-surface-hover px-3 py-2.5 text-sm text-slate-100 focus:outline-none focus:ring-2 focus:ring-accent/60 focus:border-accent/40 transition-colors';
 
 export default function ResourcesPage() {
   const [q, setQ] = useState('');
@@ -141,8 +141,8 @@ export default function ResourcesPage() {
           <input value={form.dataClass} onChange={(e) => setForm((s) => ({ ...s, dataClass: e.target.value }))} placeholder="dataClass" className={INPUT_CLS} />
           <input value={form.tags} onChange={(e) => setForm((s) => ({ ...s, tags: e.target.value }))} placeholder="tags (csv)" className={INPUT_CLS} />
           <input value={form.description} onChange={(e) => setForm((s) => ({ ...s, description: e.target.value }))} placeholder="description" className={`${INPUT_CLS} md:col-span-2`} />
-          <label className="flex items-center gap-2 rounded-lg border border-border bg-surface px-3 py-2 text-sm text-slate-200">
-            <input type="checkbox" checked={form.isSensitive} onChange={(e) => setForm((s) => ({ ...s, isSensitive: e.target.checked }))} className="accent-accent" />
+          <label className="flex items-center gap-2 rounded-lg border border-slate-600/40 bg-surface-hover px-3 py-2.5 text-sm text-slate-100 cursor-pointer hover:bg-surface-hover/80 transition-colors">
+            <input type="checkbox" checked={form.isSensitive} onChange={(e) => setForm((s) => ({ ...s, isSensitive: e.target.checked }))} className="accent-accent w-4 h-4" />
             Sensitive
           </label>
         </div>
@@ -169,8 +169,8 @@ export default function ResourcesPage() {
             <input value={editForm.dataClass} onChange={(e) => setEditForm((s) => ({ ...s, dataClass: e.target.value }))} placeholder="dataClass" className={INPUT_CLS} />
             <input value={editForm.tags} onChange={(e) => setEditForm((s) => ({ ...s, tags: e.target.value }))} placeholder="tags (csv)" className={INPUT_CLS} />
             <input value={editForm.description} onChange={(e) => setEditForm((s) => ({ ...s, description: e.target.value }))} placeholder="description" className={`${INPUT_CLS} md:col-span-2`} />
-            <label className="flex items-center gap-2 rounded-lg border border-border bg-surface px-3 py-2 text-sm text-slate-200">
-              <input type="checkbox" checked={editForm.isSensitive} onChange={(e) => setEditForm((s) => ({ ...s, isSensitive: e.target.checked }))} className="accent-accent" />
+            <label className="flex items-center gap-2 rounded-lg border border-slate-600/40 bg-surface-hover px-3 py-2.5 text-sm text-slate-100 cursor-pointer hover:bg-surface-hover/80 transition-colors">
+              <input type="checkbox" checked={editForm.isSensitive} onChange={(e) => setEditForm((s) => ({ ...s, isSensitive: e.target.checked }))} className="accent-accent w-4 h-4" />
               Sensitive
             </label>
           </div>

@@ -60,8 +60,8 @@ const STATUS_COLORS: Record<string, string> = {
 };
 
 const PROXY = '/api/proxy';
-const INPUT_CLS = 'w-full rounded-md px-3 py-2 bg-surface text-slate-200 placeholder:text-muted border border-border focus:outline-none focus:ring-2 focus:ring-accent/50 text-sm';
-const SELECT_CLS = 'w-full rounded-md px-3 py-2 bg-surface text-slate-200 border border-border focus:outline-none focus:ring-2 focus:ring-accent/50 text-sm';
+const INPUT_CLS = 'w-full rounded-md px-3 py-2.5 bg-surface-hover text-slate-100 placeholder:text-slate-500 border border-slate-600/40 focus:outline-none focus:ring-2 focus:ring-accent/60 focus:border-accent/40 transition-colors text-sm';
+const SELECT_CLS = 'w-full rounded-md px-3 py-2.5 bg-surface-hover text-slate-100 border border-slate-600/40 focus:outline-none focus:ring-2 focus:ring-accent/60 focus:border-accent/40 transition-colors text-sm';
 const LABEL_CLS = 'text-slate-300 text-xs font-semibold mb-1 block';
 
 /* ─── API helpers ───────────────────────────────────────────────────────────── */
@@ -185,7 +185,7 @@ function AssistantFormPanel({
       </div>
 
       {/* Row 5: Token Usage */}
-      <div className="rounded-md border border-border bg-surface p-4 space-y-3">
+      <div className="rounded-md border border-slate-600/40 bg-surface-hover p-4 space-y-3">
         <h4 className="text-slate-300 text-xs font-semibold">Uso de Tokens</h4>
         <div className="grid gap-4 sm:grid-cols-2">
           <div>
@@ -455,7 +455,7 @@ export default function AssistantsPage() {
                       </div>
                     </div>
 
-                    <div className="rounded-md border border-border bg-surface p-3">
+                    <div className="rounded-md border border-slate-600/40 bg-surface-hover p-3">
                       <h4 className="text-slate-400 text-[10px] font-semibold uppercase tracking-wide mb-1">Uso de Tokens</h4>
                       <div className="flex items-center gap-6 text-xs">
                         <span className="text-slate-300">Entrada: <span className="text-cyan-300 font-semibold">{a.tokens_in.toLocaleString()}</span></span>
@@ -466,7 +466,7 @@ export default function AssistantsPage() {
                     {a.interpretation_context && (
                       <div>
                         <h4 className="text-slate-400 text-[10px] font-semibold uppercase tracking-wide mb-1">Contexto de Interpretação</h4>
-                        <pre className="text-xs text-slate-200 bg-surface rounded p-3 border border-border whitespace-pre-wrap max-h-40 overflow-y-auto">
+                        <pre className="text-xs text-slate-200 bg-surface-hover rounded p-3 border border-slate-600/40 whitespace-pre-wrap max-h-40 overflow-y-auto">
                           {a.interpretation_context}
                         </pre>
                       </div>

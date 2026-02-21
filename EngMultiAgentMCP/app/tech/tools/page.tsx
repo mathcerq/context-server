@@ -175,7 +175,7 @@ function ToolsTab({ tools, loading, onRefresh }: { tools: ToolRow[]; loading: bo
                       {tool.input_schema && Object.keys(tool.input_schema).length > 0 && (
                         <div>
                           <h4 className="text-slate-400 text-[10px] font-semibold uppercase tracking-wide mb-2">Input Schema</h4>
-                          <pre className="text-xs text-slate-200 bg-surface rounded p-3 border border-border overflow-x-auto max-h-40 overflow-y-auto">
+                          <pre className="text-xs text-slate-200 bg-surface-hover rounded p-3 border border-slate-600/40 overflow-x-auto max-h-40 overflow-y-auto">
                             {JSON.stringify(tool.input_schema, null, 2)}
                           </pre>
                         </div>
@@ -302,7 +302,7 @@ function GenerateToolsTab({ llmResources, onRefresh }: { llmResources: LLMResour
           <select
             value={selectedLLM}
             onChange={(e) => setSelectedLLM(e.target.value)}
-            className="rounded-md px-3 py-2 bg-surface text-slate-200 border border-border focus:outline-none focus:ring-2 focus:ring-accent/50 text-sm w-full max-w-md"
+            className="rounded-md px-3 py-2.5 bg-surface-hover text-slate-100 border border-slate-600/40 focus:outline-none focus:ring-2 focus:ring-accent/60 focus:border-accent/40 transition-colors text-sm w-full max-w-md"
           >
             <option value="">Selecionar recurso LLM...</option>
             {llmResources.map(r => (
@@ -329,7 +329,7 @@ function GenerateToolsTab({ llmResources, onRefresh }: { llmResources: LLMResour
             const someSelected = eps.some(ep => isEndpointSelected(svc, ep));
 
             return (
-              <div key={svc.name} className="rounded-md border border-border bg-surface overflow-hidden">
+              <div key={svc.name} className="rounded-md border border-slate-600/40 bg-surface-hover overflow-hidden">
                 <button
                   onClick={() => toggleService(svc)}
                   className="w-full text-left px-4 py-3 flex items-center gap-3 hover:bg-surface-raised/40 transition-colors"
@@ -390,7 +390,7 @@ function GenerateToolsTab({ llmResources, onRefresh }: { llmResources: LLMResour
               <span className="text-emerald-300 text-xs font-semibold">Geradas com sucesso!</span>
               <span className="text-muted text-xs">{(result.saved as unknown[]).length} tools salvas</span>
             </div>
-            <pre className="text-xs text-slate-200 bg-surface rounded p-3 border border-border overflow-x-auto max-h-60 overflow-y-auto whitespace-pre-wrap">
+            <pre className="text-xs text-slate-200 bg-surface-hover rounded p-3 border border-slate-600/40 overflow-x-auto max-h-60 overflow-y-auto whitespace-pre-wrap">
               {JSON.stringify(result.generated, null, 2)}
             </pre>
           </div>
@@ -513,7 +513,7 @@ function GenerateCapabilityTab({ tools, llmResources }: { tools: ToolRow[]; llmR
           <select
             value={selectedLLM}
             onChange={(e) => setSelectedLLM(e.target.value)}
-            className="rounded-md px-3 py-2 bg-surface text-slate-200 border border-border focus:outline-none focus:ring-2 focus:ring-accent/50 text-sm w-full max-w-md"
+            className="rounded-md px-3 py-2.5 bg-surface-hover text-slate-100 border border-slate-600/40 focus:outline-none focus:ring-2 focus:ring-accent/60 focus:border-accent/40 transition-colors text-sm w-full max-w-md"
           >
             <option value="">Selecionar recurso LLM...</option>
             {llmResources.map(r => (
@@ -544,7 +544,7 @@ function GenerateCapabilityTab({ tools, llmResources }: { tools: ToolRow[]; llmR
                   key={tool.tool_id}
                   onClick={() => toggleTool(tool.tool_id)}
                   className={`w-full text-left px-4 py-3 rounded-md border flex items-center gap-3 transition-colors ${
-                    selected ? 'border-violet-500/50 bg-violet-500/5' : 'border-border bg-surface hover:bg-surface-raised/30'
+                    selected ? 'border-violet-500/50 bg-violet-500/5' : 'border-slate-600/40 bg-surface-hover hover:bg-surface-raised/30'
                   }`}
                 >
                   <span className={`w-4 h-4 rounded border flex items-center justify-center text-[10px] ${
@@ -578,7 +578,7 @@ function GenerateCapabilityTab({ tools, llmResources }: { tools: ToolRow[]; llmR
           onChange={(e) => setBusinessContext(e.target.value)}
           placeholder="Descreva o comportamento de negócio desejado... Ex: Workflow de retenção de cliente em risco de churn"
           rows={3}
-          className="w-full rounded-md px-3 py-2 bg-surface text-slate-200 placeholder:text-muted border border-border focus:outline-none focus:ring-2 focus:ring-accent/50 text-sm resize-none"
+          className="w-full rounded-md px-3 py-2.5 bg-surface-hover text-slate-100 placeholder:text-slate-500 border border-slate-600/40 focus:outline-none focus:ring-2 focus:ring-accent/60 focus:border-accent/40 transition-colors text-sm resize-none"
         />
       </div>
 
@@ -643,7 +643,7 @@ function GenerateCapabilityTab({ tools, llmResources }: { tools: ToolRow[]; llmR
                   {capability.inputSchema && (
                     <div>
                       <h5 className="text-slate-400 text-[10px] font-semibold uppercase tracking-wide mb-1">Input Schema</h5>
-                      <pre className="text-[10px] text-slate-200 bg-surface rounded p-2 border border-border overflow-x-auto max-h-32 overflow-y-auto">
+                      <pre className="text-[10px] text-slate-200 bg-surface-hover rounded p-2 border border-slate-600/40 overflow-x-auto max-h-32 overflow-y-auto">
                         {JSON.stringify(capability.inputSchema, null, 2)}
                       </pre>
                     </div>
@@ -651,7 +651,7 @@ function GenerateCapabilityTab({ tools, llmResources }: { tools: ToolRow[]; llmR
                   {capability.outputSchema && (
                     <div>
                       <h5 className="text-slate-400 text-[10px] font-semibold uppercase tracking-wide mb-1">Output Schema</h5>
-                      <pre className="text-[10px] text-slate-200 bg-surface rounded p-2 border border-border overflow-x-auto max-h-32 overflow-y-auto">
+                      <pre className="text-[10px] text-slate-200 bg-surface-hover rounded p-2 border border-slate-600/40 overflow-x-auto max-h-32 overflow-y-auto">
                         {JSON.stringify(capability.outputSchema, null, 2)}
                       </pre>
                     </div>

@@ -75,12 +75,12 @@ const AUTH_TYPES = ['NONE', 'BEARER', 'API_KEY', 'BASIC', 'OAUTH2', 'CUSTOM'];
 const AUTH_LABELS: Record<string, string> = { NONE: 'Nenhum', BEARER: 'Bearer Token', API_KEY: 'API Key', BASIC: 'Basic Auth', OAUTH2: 'OAuth 2.0', CUSTOM: 'Custom' };
 const HTTP_METHODS = ['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'HEAD'];
 
-const INPUT_CLS = 'w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-slate-200 placeholder:text-muted focus:outline-none focus:ring-2 focus:ring-accent/50';
-const SELECT_CLS = 'w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-slate-200 focus:outline-none focus:ring-2 focus:ring-accent/50';
+const INPUT_CLS = 'w-full rounded-lg border border-slate-600/40 bg-surface-hover px-3 py-2.5 text-sm text-slate-100 placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-accent/60 focus:border-accent/40 transition-colors';
+const SELECT_CLS = 'w-full rounded-lg border border-slate-600/40 bg-surface-hover px-3 py-2.5 text-sm text-slate-100 focus:outline-none focus:ring-2 focus:ring-accent/60 focus:border-accent/40 transition-colors';
 const LABEL_CLS = 'text-slate-300 text-xs font-semibold mb-1 block';
 const SUBLABEL_CLS = 'text-muted text-[10px] mt-1';
 const SECTION_CLS = 'rounded-2xl border border-border bg-surface-raised p-5 shadow-soft space-y-4';
-const JSON_CLS = 'w-full min-h-[120px] rounded-lg border border-border bg-[#0d1117] px-3 py-2 font-mono text-xs text-slate-200 placeholder:text-muted focus:outline-none focus:ring-2 focus:ring-accent/50 resize-y';
+const JSON_CLS = 'w-full min-h-[120px] rounded-lg border border-slate-600/40 bg-[#151926] px-3 py-2.5 font-mono text-xs text-slate-200 placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-accent/60 focus:border-accent/40 resize-y transition-colors';
 
 /* ─── Page ──────────────────────────────────────────────────────────────────── */
 
@@ -425,7 +425,7 @@ export default function ResourceDetailPage({ params }: { params: { resourceKey: 
         </div>
 
         {authType !== 'NONE' && (
-          <div className="rounded-lg border border-border bg-surface p-4 space-y-2">
+          <div className="rounded-lg border border-slate-600/30 bg-surface-raised p-4 space-y-2">
             <label className={LABEL_CLS}>
               {authType === 'BEARER' ? 'Bearer Token' : authType === 'API_KEY' ? 'API Key' : authType === 'BASIC' ? 'Credentials' : 'Auth Reference'}
             </label>
