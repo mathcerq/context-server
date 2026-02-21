@@ -100,6 +100,20 @@ const SERVICES: ServiceDef[] = [
     ],
   },
   {
+    name: 'Contacts',
+    proxyKey: 'context',
+    port: 4600,
+    healthPath: '/health',
+    description: 'Customer contact history — calls made/received via phone, landline or WhatsApp with duration and status.',
+    endpoints: [
+      { method: 'GET', path: '/api/contacts/customers/:id', description: 'List contacts (filter by channel, direction, status)' },
+      { method: 'POST', path: '/api/contacts/customers/:id', description: 'Register a new contact' },
+      { method: 'GET', path: '/api/contacts/:contactId', description: 'Get contact detail' },
+      { method: 'PUT', path: '/api/contacts/:contactId', description: 'Update contact' },
+      { method: 'DELETE', path: '/api/contacts/:contactId', description: 'Delete contact' },
+    ],
+  },
+  {
     name: 'Capability Registry',
     proxyKey: 'registry',
     port: 4200,

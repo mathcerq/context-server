@@ -85,6 +85,18 @@ CREATE TABLE IF NOT EXISTS invoice_items (
   amount NUMERIC(12,2) NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS contacts (
+  contact_id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  customer_id UUID NOT NULL REFERENCES customers(customer_id) ON DELETE CASCADE,
+  start_time TIMESTAMPTZ NOT NULL,
+  end_time TIMESTAMPTZ NOT NULL,
+  channel TEXT NOT NULL CHECK (channel IN ('CELULAR','FIXO','WHATSAPP')),
+  direction TEXT NOT NULL CHECK (direction IN ('ATIVO','RECEPTIVO')),
+  status TEXT NOT NULL CHECK (status IN ('EFETIVO','NAO_EFETIVO')),
+  notes TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
 CREATE TABLE IF NOT EXISTS interaction_events (
   event_id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
   customer_id UUID NOT NULL REFERENCES customers(customer_id) ON DELETE CASCADE,
@@ -117,6 +129,7 @@ CREATE INDEX IF NOT EXISTS idx_products_customer ON product_instances(customer_i
 CREATE INDEX IF NOT EXISTS idx_tickets_customer ON tickets(customer_id);
 CREATE INDEX IF NOT EXISTS idx_tickets_product ON tickets(product_id);
 CREATE INDEX IF NOT EXISTS idx_ticket_comments_ticket ON ticket_comments(ticket_id);
+CREATE INDEX IF NOT EXISTS idx_contacts_customer ON contacts(customer_id, start_time DESC);
 CREATE INDEX IF NOT EXISTS idx_invoices_customer ON invoices(customer_id);
 CREATE INDEX IF NOT EXISTS idx_invoices_ref ON invoices(reference_year, reference_month);
 CREATE INDEX IF NOT EXISTS idx_invoice_items_invoice ON invoice_items(invoice_id);
@@ -376,6 +389,43 @@ BEGIN
       UPDATE invoices SET total_amount = (
         SELECT COALESCE(SUM(amount), 0) FROM invoice_items WHERE invoice_id = inv_id
       ) WHERE invoice_id = inv_id;
+    END LOOP;
+
+    -- ── Contacts: 3+ per customer ──
+    FOR i IN 1..3 + (random() * 2)::int LOOP
+      DECLARE
+        c_start TIMESTAMPTZ := NOW() - ((random() * 180 + 1)::int || ' days')::interval
+                                     + ((random() * 12 + 8)::int || ' hours')::interval;
+        c_duration INT := (random() * 25 + 2)::int; -- 2-27 minutes
+        c_channel TEXT := (ARRAY['CELULAR','FIXO','WHATSAPP'])[1 + (random() * 2.99)::int];
+        c_direction TEXT := CASE WHEN random() > 0.5 THEN 'ATIVO' ELSE 'RECEPTIVO' END;
+        c_status TEXT := CASE WHEN random() > 0.25 THEN 'EFETIVO' ELSE 'NAO_EFETIVO' END;
+      BEGIN
+        INSERT INTO contacts (customer_id, start_time, end_time, channel, direction, status, notes)
+        VALUES (
+          r.customer_id,
+          c_start,
+          c_start + (c_duration || ' minutes')::interval,
+          c_channel,
+          c_direction,
+          c_status,
+          CASE c_status
+            WHEN 'EFETIVO' THEN (ARRAY[
+              'Cliente atendeu, tratativa realizada com sucesso.',
+              'Contato realizado para acompanhamento de chamado.',
+              'Cliente confirmou recebimento de fatura.',
+              'Oferecido upgrade de plano, cliente demonstrou interesse.',
+              'Suporte técnico remoto realizado.'
+            ])[1 + (random() * 4.99)::int]
+            ELSE (ARRAY[
+              'Cliente não atendeu.',
+              'Caixa postal.',
+              'Número ocupado, tentar novamente.',
+              'Cliente solicitou retorno em outro horário.'
+            ])[1 + (random() * 3.99)::int]
+          END
+        );
+      END;
     END LOOP;
 
   END LOOP;

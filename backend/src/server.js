@@ -613,6 +613,103 @@ app.post('/api/crm/tickets/:ticketId/comments', async (req, res) => {
   }
 });
 
+// ─── Contacts ──────────────────────────────────────────────────────────────────
+
+// List contacts for a customer
+app.get('/api/contacts/customers/:customerId', async (req, res) => {
+  const err = ensureDb(res); if (err) return err;
+  try {
+    const { channel, direction, status, limit = '50', offset = '0' } = req.query;
+    const values = [req.params.customerId];
+    const conditions = ['customer_id = $1'];
+    if (channel) { values.push(channel); conditions.push(`channel = $${values.length}`); }
+    if (direction) { values.push(direction); conditions.push(`direction = $${values.length}`); }
+    if (status) { values.push(status); conditions.push(`status = $${values.length}`); }
+
+    const where = conditions.join(' AND ');
+    const countResult = await pool.query(`SELECT COUNT(*) FROM contacts WHERE ${where}`, values);
+
+    values.push(Number(limit), Number(offset));
+    const result = await pool.query(
+      `SELECT * FROM contacts WHERE ${where} ORDER BY start_time DESC LIMIT $${values.length - 1} OFFSET $${values.length}`,
+      values
+    );
+
+    return res.json({ items: result.rows, total: Number(countResult.rows[0].count) });
+  } catch (error) {
+    return res.status(500).json({ message: 'Unable to list contacts', error: error.message });
+  }
+});
+
+// Get single contact
+app.get('/api/contacts/:contactId', async (req, res) => {
+  const err = ensureDb(res); if (err) return err;
+  try {
+    const result = await pool.query(
+      `SELECT ct.*, c.full_name AS customer_name, c.cpf
+       FROM contacts ct JOIN customers c ON c.customer_id = ct.customer_id
+       WHERE ct.contact_id = $1`,
+      [req.params.contactId]
+    );
+    if (!result.rowCount) return res.status(404).json({ message: 'Contact not found' });
+    return res.json(result.rows[0]);
+  } catch (error) {
+    return res.status(500).json({ message: 'Unable to get contact', error: error.message });
+  }
+});
+
+// Create contact
+app.post('/api/contacts/customers/:customerId', async (req, res) => {
+  const err = ensureDb(res); if (err) return err;
+  try {
+    const { startTime, endTime, channel, direction, status, notes } = req.body;
+    if (!startTime || !endTime || !channel || !direction || !status) {
+      return res.status(400).json({ message: 'startTime, endTime, channel, direction and status are required' });
+    }
+    const result = await pool.query(
+      `INSERT INTO contacts (customer_id, start_time, end_time, channel, direction, status, notes)
+       VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING *`,
+      [req.params.customerId, startTime, endTime, channel, direction, status, notes || null]
+    );
+    return res.status(201).json(result.rows[0]);
+  } catch (error) {
+    return res.status(500).json({ message: 'Unable to create contact', error: error.message });
+  }
+});
+
+// Update contact
+app.put('/api/contacts/:contactId', async (req, res) => {
+  const err = ensureDb(res); if (err) return err;
+  try {
+    const current = await pool.query('SELECT * FROM contacts WHERE contact_id = $1', [req.params.contactId]);
+    if (!current.rowCount) return res.status(404).json({ message: 'Contact not found' });
+    const c = current.rows[0];
+    const b = req.body;
+    const result = await pool.query(
+      `UPDATE contacts SET start_time=$2, end_time=$3, channel=$4, direction=$5, status=$6, notes=$7
+       WHERE contact_id=$1 RETURNING *`,
+      [req.params.contactId,
+       b.startTime ?? c.start_time, b.endTime ?? c.end_time, b.channel ?? c.channel,
+       b.direction ?? c.direction, b.status ?? c.status, b.notes !== undefined ? b.notes : c.notes]
+    );
+    return res.json(result.rows[0]);
+  } catch (error) {
+    return res.status(500).json({ message: 'Unable to update contact', error: error.message });
+  }
+});
+
+// Delete contact
+app.delete('/api/contacts/:contactId', async (req, res) => {
+  const err = ensureDb(res); if (err) return err;
+  try {
+    const result = await pool.query('DELETE FROM contacts WHERE contact_id = $1 RETURNING contact_id', [req.params.contactId]);
+    if (!result.rowCount) return res.status(404).json({ message: 'Contact not found' });
+    return res.json({ message: 'Contact deleted' });
+  } catch (error) {
+    return res.status(500).json({ message: 'Unable to delete contact', error: error.message });
+  }
+});
+
 // ─── Billing: Invoices ─────────────────────────────────────────────────────────
 
 // List invoices for a customer
