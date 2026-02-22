@@ -225,6 +225,7 @@ function ResourceDrawer({
         // Edit: update resource + version
         await updateResource(resourceKey!, {
           name,
+          type: rType,
           ownerTeam,
           tags: tagsArr,
           isSensitive: false,
@@ -265,6 +266,9 @@ function ResourceDrawer({
       }
     },
     onSuccess: () => onSaved(),
+    onError: (err: Error) => {
+      alert(`Erro ao salvar: ${err.message}`);
+    },
   });
 
   const publishMutation = useMutation({

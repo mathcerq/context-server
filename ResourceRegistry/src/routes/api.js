@@ -197,18 +197,20 @@ router.put('/resources/:resourceKey', ensureWrite, async (req, res) => {
       `
         UPDATE resource_registry.resources
         SET name = $2,
-            owner_team = $3,
-            description = $4,
-            tags = $5,
-            is_sensitive = $6,
-            data_class = $7,
-            status = $8
+            type = $3,
+            owner_team = $4,
+            description = $5,
+            tags = $6,
+            is_sensitive = $7,
+            data_class = $8,
+            status = $9
         WHERE resource_key = $1
         RETURNING *
       `,
       [
         req.params.resourceKey,
         payload.name ?? resource.name,
+        payload.type ?? resource.type,
         payload.ownerTeam ?? resource.owner_team,
         payload.description ?? resource.description,
         payload.tags ?? resource.tags,
