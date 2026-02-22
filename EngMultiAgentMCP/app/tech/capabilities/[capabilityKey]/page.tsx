@@ -11,6 +11,8 @@ const PROXY = '/api/proxy';
 export default function CapabilityDetailPage({ params }: { params: { capabilityKey: string } }) {
   const query = useQuery({ queryKey: ['capabilityDetail', params.capabilityKey], queryFn: () => fetchCapability(params.capabilityKey) });
   const [updating, setUpdating] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const [editForm, setEditForm] = useState({ display_name: '', description: '', domain: '', owner_team: '' });
 
   const updateCapabilityStatus = async (status: string) => {
     setUpdating(true);
@@ -20,6 +22,32 @@ export default function CapabilityDetailPage({ params }: { params: { capabilityK
         headers: { 'Content-Type': 'application/json', 'x-role': 'admin', 'x-actor-id': 'eng-portal' },
         body: JSON.stringify({ status }),
       });
+      query.refetch();
+    } finally {
+      setUpdating(false);
+    }
+  };
+
+  const startEditing = () => {
+    const cap = query.data?.capability;
+    setEditForm({
+      display_name: cap?.display_name || '',
+      description: cap?.description || '',
+      domain: cap?.domain || '',
+      owner_team: cap?.owner_team || '',
+    });
+    setEditing(true);
+  };
+
+  const saveEdit = async () => {
+    setUpdating(true);
+    try {
+      await fetch(`${PROXY}/registry/capabilities/${encodeURIComponent(params.capabilityKey)}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', 'x-role': 'admin', 'x-actor-id': 'eng-portal' },
+        body: JSON.stringify(editForm),
+      });
+      setEditing(false);
       query.refetch();
     } finally {
       setUpdating(false);
@@ -46,62 +74,115 @@ export default function CapabilityDetailPage({ params }: { params: { capabilityK
   const versions = query.data?.versions || [];
   const currentStatus = capability?.status || 'DRAFT';
 
+  const inputClass = 'w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-slate-100 placeholder:text-muted focus:outline-none focus:ring-1 focus:ring-accent/60';
+
   return (
     <section className="space-y-5">
       <PageHeader title="Capability Detail" description={capability?.capability_key} />
 
       {/* Capability info */}
       <div className="card p-5 space-y-4">
-        <div className="grid grid-cols-2 gap-4 text-sm">
-          <div>
-            <span className="text-muted text-xs uppercase tracking-wide">Name</span>
-            <p className="text-slate-100 font-medium mt-1">{capability?.display_name}</p>
+        {editing ? (
+          <div className="grid grid-cols-2 gap-4 text-sm">
+            <div>
+              <label className="text-muted text-xs uppercase tracking-wide block mb-1">Name</label>
+              <input className={inputClass} value={editForm.display_name} onChange={e => setEditForm(f => ({ ...f, display_name: e.target.value }))} />
+            </div>
+            <div>
+              <label className="text-muted text-xs uppercase tracking-wide block mb-1">Domain</label>
+              <input className={inputClass} value={editForm.domain} onChange={e => setEditForm(f => ({ ...f, domain: e.target.value }))} />
+            </div>
+            <div>
+              <label className="text-muted text-xs uppercase tracking-wide block mb-1">Owner</label>
+              <input className={inputClass} value={editForm.owner_team} onChange={e => setEditForm(f => ({ ...f, owner_team: e.target.value }))} />
+            </div>
+            <div>
+              <label className="text-muted text-xs uppercase tracking-wide block mb-1">Description</label>
+              <textarea className={inputClass + ' resize-none'} rows={3} value={editForm.description} onChange={e => setEditForm(f => ({ ...f, description: e.target.value }))} />
+            </div>
           </div>
-          <div>
-            <span className="text-muted text-xs uppercase tracking-wide">Domain</span>
-            <p className="text-slate-100 font-medium mt-1">{capability?.domain || '-'}</p>
+        ) : (
+          <div className="grid grid-cols-2 gap-4 text-sm">
+            <div>
+              <span className="text-muted text-xs uppercase tracking-wide">Name</span>
+              <p className="text-slate-100 font-medium mt-1">{capability?.display_name}</p>
+            </div>
+            <div>
+              <span className="text-muted text-xs uppercase tracking-wide">Domain</span>
+              <p className="text-slate-100 font-medium mt-1">{capability?.domain || '-'}</p>
+            </div>
+            <div>
+              <span className="text-muted text-xs uppercase tracking-wide">Owner</span>
+              <p className="text-slate-100 font-medium mt-1">{capability?.owner_team}</p>
+            </div>
+            <div>
+              <span className="text-muted text-xs uppercase tracking-wide">Description</span>
+              <p className="text-slate-300 text-xs mt-1">{capability?.description || '-'}</p>
+            </div>
           </div>
-          <div>
-            <span className="text-muted text-xs uppercase tracking-wide">Owner</span>
-            <p className="text-slate-100 font-medium mt-1">{capability?.owner_team}</p>
-          </div>
-          <div>
-            <span className="text-muted text-xs uppercase tracking-wide">Description</span>
-            <p className="text-slate-300 text-xs mt-1">{capability?.description || '-'}</p>
-          </div>
-        </div>
+        )}
 
         {/* Status + actions */}
         <div className="flex items-center gap-3 pt-3 border-t border-border">
           <span className="text-muted text-xs uppercase tracking-wide">Status:</span>
           <StatusBadge value={currentStatus} />
           <div className="ml-auto flex items-center gap-2">
-            {currentStatus === 'DRAFT' && (
-              <button
-                onClick={() => updateCapabilityStatus('ACTIVE')}
-                disabled={updating}
-                className="px-3 py-1.5 rounded-md bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-500 disabled:opacity-40 transition-colors"
-              >
-                Ativar
-              </button>
-            )}
-            {currentStatus === 'ACTIVE' && (
-              <button
-                onClick={() => updateCapabilityStatus('DEPRECATED')}
-                disabled={updating}
-                className="px-3 py-1.5 rounded-md bg-amber-600 text-white text-xs font-semibold hover:bg-amber-500 disabled:opacity-40 transition-colors"
-              >
-                Deprecar
-              </button>
-            )}
-            {currentStatus !== 'DRAFT' && (
-              <button
-                onClick={() => updateCapabilityStatus('DRAFT')}
-                disabled={updating}
-                className="px-3 py-1.5 rounded-md bg-slate-600 text-white text-xs font-semibold hover:bg-slate-500 disabled:opacity-40 transition-colors"
-              >
-                Voltar p/ Draft
-              </button>
+            {editing ? (
+              <>
+                <button
+                  onClick={() => setEditing(false)}
+                  disabled={updating}
+                  className="px-3 py-1.5 rounded-md bg-slate-600 text-white text-xs font-semibold hover:bg-slate-500 disabled:opacity-40 transition-colors"
+                >
+                  Cancelar
+                </button>
+                <button
+                  onClick={saveEdit}
+                  disabled={updating}
+                  className="px-3 py-1.5 rounded-md bg-cyan-600 text-white text-xs font-semibold hover:bg-cyan-500 disabled:opacity-40 transition-colors"
+                >
+                  Salvar
+                </button>
+              </>
+            ) : (
+              <>
+                {currentStatus === 'DRAFT' && (
+                  <>
+                    <button
+                      onClick={startEditing}
+                      disabled={updating}
+                      className="px-3 py-1.5 rounded-md bg-slate-600 text-white text-xs font-semibold hover:bg-slate-500 disabled:opacity-40 transition-colors"
+                    >
+                      Editar
+                    </button>
+                    <button
+                      onClick={() => updateCapabilityStatus('ACTIVE')}
+                      disabled={updating}
+                      className="px-3 py-1.5 rounded-md bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-500 disabled:opacity-40 transition-colors"
+                    >
+                      Ativar
+                    </button>
+                  </>
+                )}
+                {currentStatus === 'ACTIVE' && (
+                  <button
+                    onClick={() => updateCapabilityStatus('DEPRECATED')}
+                    disabled={updating}
+                    className="px-3 py-1.5 rounded-md bg-amber-600 text-white text-xs font-semibold hover:bg-amber-500 disabled:opacity-40 transition-colors"
+                  >
+                    Deprecar
+                  </button>
+                )}
+                {currentStatus !== 'DRAFT' && (
+                  <button
+                    onClick={() => updateCapabilityStatus('DRAFT')}
+                    disabled={updating}
+                    className="px-3 py-1.5 rounded-md bg-slate-600 text-white text-xs font-semibold hover:bg-slate-500 disabled:opacity-40 transition-colors"
+                  >
+                    Voltar p/ Draft
+                  </button>
+                )}
+              </>
             )}
           </div>
         </div>
