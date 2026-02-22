@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useMemo } from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
@@ -25,6 +25,7 @@ import {
   Server,
   PanelLeftClose,
   PanelLeftOpen,
+  ChevronDown,
   type LucideIcon
 } from 'lucide-react';
 
@@ -80,6 +81,30 @@ export default function Sidebar() {
   const pathname = usePathname();
   const [collapsed, setCollapsed] = useState(false);
 
+  // Auto-expand the section containing the active route
+  const activeSection = useMemo(() => {
+    for (const section of sections) {
+      if (section.items.some(item => pathname === item.route || pathname.startsWith(`${item.route}/`))) {
+        return section.title;
+      }
+    }
+    return sections[0]?.title || '';
+  }, [pathname]);
+
+  const [openSections, setOpenSections] = useState<Set<string>>(new Set([activeSection]));
+
+  const toggleSection = (title: string) => {
+    setOpenSections(prev => {
+      const next = new Set(prev);
+      if (next.has(title)) {
+        next.delete(title);
+      } else {
+        next.add(title);
+      }
+      return next;
+    });
+  };
+
   return (
     <aside
       className={`min-h-screen border-r border-border bg-surface-raised transition-all duration-300 flex flex-col ${collapsed ? 'w-16' : 'w-72'}`}
@@ -100,9 +125,12 @@ export default function Sidebar() {
       </div>
 
       {/* Navigation */}
-      <div className={`flex-1 overflow-y-auto space-y-4 ${collapsed ? 'px-1.5 py-2' : 'px-5 pb-5'}`}>
+      <div className={`flex-1 overflow-y-auto space-y-1 ${collapsed ? 'px-1.5 py-2' : 'px-5 pb-5'}`}>
         {sections.map((section) => {
           const SectionIcon = section.icon;
+          const isOpen = openSections.has(section.title);
+          const hasActive = section.items.some(item => pathname === item.route || pathname.startsWith(`${item.route}/`));
+
           return (
             <div key={section.title}>
               {collapsed ? (
@@ -110,29 +138,49 @@ export default function Sidebar() {
                   <SectionIcon size={14} className="text-muted" />
                 </div>
               ) : (
-                <p className="mb-2 px-2 text-xs font-semibold uppercase tracking-[0.2em] text-muted flex items-center gap-1.5">
-                  <SectionIcon size={12} />
-                  {section.title}
-                </p>
+                <button
+                  onClick={() => toggleSection(section.title)}
+                  className={`w-full flex items-center justify-between px-2 py-2 rounded-xl text-xs font-semibold uppercase tracking-[0.15em] transition-colors ${
+                    hasActive ? 'text-slate-200' : 'text-muted hover:text-slate-300'
+                  }`}
+                >
+                  <span className="flex items-center gap-1.5">
+                    <SectionIcon size={12} />
+                    {section.title}
+                  </span>
+                  <ChevronDown
+                    size={14}
+                    className={`transition-transform duration-200 ${isOpen ? 'rotate-0' : '-rotate-90'}`}
+                  />
+                </button>
               )}
-              <div className="space-y-1">
-                {section.items.map((item) => {
-                  const Icon = item.icon;
-                  const active = pathname === item.route || pathname.startsWith(`${item.route}/`);
-                  return (
-                    <Link
-                      key={item.route}
-                      href={item.route}
-                      title={collapsed ? item.label : undefined}
-                      className={`flex items-center gap-2 rounded-xl text-sm transition ${
-                        collapsed ? 'justify-center px-2 py-2' : 'px-3 py-2'
-                      } ${active ? 'bg-accent text-white shadow-glow' : 'text-muted hover:bg-surface-hover hover:text-white'}`}
-                    >
-                      <Icon size={16} />
-                      {!collapsed && item.label}
-                    </Link>
-                  );
-                })}
+
+              {/* Collapsible items */}
+              <div
+                className={`overflow-hidden transition-all duration-200 ease-in-out ${
+                  collapsed || isOpen ? '' : 'max-h-0 opacity-0'
+                }`}
+                style={!collapsed && isOpen ? { maxHeight: `${section.items.length * 44}px`, opacity: 1 } : (!collapsed ? {} : undefined)}
+              >
+                <div className="space-y-1 pb-2">
+                  {section.items.map((item) => {
+                    const Icon = item.icon;
+                    const active = pathname === item.route || pathname.startsWith(`${item.route}/`);
+                    return (
+                      <Link
+                        key={item.route}
+                        href={item.route}
+                        title={collapsed ? item.label : undefined}
+                        className={`flex items-center gap-2 rounded-xl text-sm transition ${
+                          collapsed ? 'justify-center px-2 py-2' : 'px-3 py-2'
+                        } ${active ? 'bg-accent text-white shadow-glow' : 'text-muted hover:bg-surface-hover hover:text-white'}`}
+                      >
+                        <Icon size={16} />
+                        {!collapsed && item.label}
+                      </Link>
+                    );
+                  })}
+                </div>
               </div>
             </div>
           );
