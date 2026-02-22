@@ -2801,30 +2801,24 @@ Se a mensagem for uma saudação ou não tiver intenção clara, use intent "gre
 
     // 3b. Auto-bind CPF from extracted entities to EOIW service session
     const extractedCpf = intentResult.entities?.cpf;
-    console.log('[V2 auto-bind] intentResult.entities:', JSON.stringify(intentResult.entities), 'extractedCpf:', extractedCpf, 'session.id:', session.id, 'session.customer_cpf:', session.customer_cpf);
     if (extractedCpf) {
       const cpfDigits = String(extractedCpf).replace(/\D/g, '');
-      console.log('[V2 auto-bind] cpfDigits:', cpfDigits, 'length:', cpfDigits.length);
       if (cpfDigits.length >= 11) {
         // Bind to MCP session if not yet bound
         if (!session.customer_cpf) {
           await pool.query('UPDATE mcp_sessions SET customer_cpf = $2 WHERE id = $1', [session.id, cpfDigits]);
           session.customer_cpf = cpfDigits;
-          console.log('[V2 auto-bind] Updated mcp_sessions.customer_cpf =', cpfDigits);
         }
         // Update linked EOIW service session with customer data
         try {
           const eoiwLink = await pool.query('SELECT id, customer_id FROM eoiw_service_sessions WHERE mcp_session_id = $1', [session.id]);
-          console.log('[V2 auto-bind] eoiwLink rows:', eoiwLink.rowCount, eoiwLink.rows[0] ? JSON.stringify(eoiwLink.rows[0]) : 'none');
           if (eoiwLink.rows[0] && !eoiwLink.rows[0].customer_id) {
             const custResult = await pool.query('SELECT customer_id, full_name FROM customers WHERE cpf = $1', [cpfDigits]);
-            console.log('[V2 auto-bind] customer lookup:', custResult.rowCount, custResult.rows[0] ? JSON.stringify(custResult.rows[0]) : 'none');
             if (custResult.rows[0]) {
               await pool.query(
                 'UPDATE eoiw_service_sessions SET customer_id = $2, customer_name = $3, updated_at = NOW() WHERE id = $1',
                 [eoiwLink.rows[0].id, custResult.rows[0].customer_id, custResult.rows[0].full_name]
               );
-              console.log('[V2 auto-bind] Updated EOIW session with customer_id:', custResult.rows[0].customer_id);
             }
           }
         } catch (linkErr) { console.error('CPF auto-bind to EOIW session:', linkErr.message); }
