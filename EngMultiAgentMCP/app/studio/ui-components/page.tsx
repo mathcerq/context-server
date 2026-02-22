@@ -2,14 +2,43 @@
 
 import { useState, useEffect } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { useQuery } from '@/hooks/use-query';
-import { fetchUIComponents, createUIComponent } from '@/lib/api';
+import { fetchUIComponents, createUIComponent, deleteUIComponent } from '@/lib/api';
 import { PageHeader } from '@/components/page-header';
-import { StatusBadge } from '@/components/status-badge';
 
+const PROXY = '/api/proxy';
 const CATEGORIES = ['FORM', 'TABLE', 'KPI_DASHBOARD', 'DETAIL_VIEW', 'WIZARD', 'CONFIRMATION', 'SUMMARY', 'CHAT_CARD', 'CUSTOM'];
 
+type ModalAction = {
+  type: 'delete' | 'deprecate';
+  componentId: string;
+  componentCode: string;
+};
+
+const ACTION_CONFIG = {
+  delete: {
+    title: 'Excluir Componente',
+    description: 'O componente sera removido permanentemente.',
+    confirmLabel: 'Excluir',
+    icon: '!',
+    iconBg: 'bg-rose-500/15 text-rose-400',
+    confirmBg: 'bg-rose-600 hover:bg-rose-500',
+    message: (code: string) => <>Deseja excluir <span className="font-mono text-rose-300 font-semibold">{code}</span>?</>,
+  },
+  deprecate: {
+    title: 'Desativar Componente',
+    description: 'Todas as versoes ativas serao desativadas.',
+    confirmLabel: 'Desativar',
+    icon: '!',
+    iconBg: 'bg-amber-500/15 text-amber-400',
+    confirmBg: 'bg-amber-600 hover:bg-amber-500',
+    message: (code: string) => <>Deseja desativar todas as versoes ativas de <span className="font-mono text-amber-300 font-semibold">{code}</span>?</>,
+  },
+};
+
 export default function UIComponentsPage() {
+  const router = useRouter();
   const [filterDomain, setFilterDomain] = useState('');
   const [filterCategory, setFilterCategory] = useState('');
   const [search, setSearch] = useState('');
@@ -23,6 +52,8 @@ export default function UIComponentsPage() {
   const [createForm, setCreateForm] = useState({ componentCode: '', name: '', category: 'CUSTOM', domain: '', ownerTeam: '', description: '' });
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [modal, setModal] = useState<ModalAction | null>(null);
 
   useEffect(() => {
     fetch('/api/domains').then(r => r.json()).then(d => setDomains(Array.isArray(d) ? d : (d.items || []))).catch(() => {});
@@ -44,7 +75,39 @@ export default function UIComponentsPage() {
     }
   };
 
+  const executeAction = async (action: ModalAction) => {
+    setModal(null);
+    setBusy(action.componentId);
+    try {
+      if (action.type === 'delete') {
+        await deleteUIComponent(action.componentId);
+      } else if (action.type === 'deprecate') {
+        // Fetch versions, deprecate all ACTIVE ones
+        const versRes = await fetch(`${PROXY}/uicomponents/api/components/${action.componentId}/versions`, {
+          headers: { 'x-role': 'admin' },
+        });
+        if (versRes.ok) {
+          const versData = await versRes.json();
+          const versions = versData.items || versData || [];
+          const activeVersions = versions.filter((v: any) => v.status === 'ACTIVE');
+          for (const v of activeVersions) {
+            await fetch(`${PROXY}/uicomponents/api/components/${action.componentId}/versions/${v.id}/deprecate`, {
+              method: 'POST',
+              headers: { 'x-role': 'admin', 'x-actor-id': 'eng-portal' },
+            });
+          }
+        }
+      }
+      query.refetch();
+    } catch (err) {
+      alert((err as Error).message || 'Erro na operacao');
+    } finally {
+      setBusy(null);
+    }
+  };
+
   const items = query.data?.items || [];
+  const config = modal ? ACTION_CONFIG[modal.type] : null;
 
   return (
     <section className="space-y-5">
@@ -100,25 +163,66 @@ export default function UIComponentsPage() {
                 <th className="px-4 py-3">Owner</th>
                 <th className="px-4 py-3">Versions</th>
                 <th className="px-4 py-3">Created</th>
+                <th className="px-4 py-3 text-right">Acoes</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-border">
-              {items.map((c: any) => (
-                <tr key={c.id} className="hover:bg-surface-hover/50 transition-colors">
-                  <td className="px-4 py-3 font-mono text-xs">
-                    <Link href={`/studio/ui-components/${c.id}`} className="text-accent-light hover:underline">{c.component_code}</Link>
-                  </td>
-                  <td className="px-4 py-3 font-medium">{c.name}</td>
-                  <td className="px-4 py-3"><span className="text-xs px-2 py-0.5 rounded-full bg-slate-500/20 text-slate-400">{c.category}</span></td>
-                  <td className="px-4 py-3">{c.domain}</td>
-                  <td className="px-4 py-3 text-muted">{c.owner_team}</td>
-                  <td className="px-4 py-3 text-center">
-                    <span className="text-xs">{c.version_count || 0}</span>
-                    {Number(c.has_active) > 0 && <span className="ml-1 text-emerald-400 text-[10px]">ACTIVE</span>}
-                  </td>
-                  <td className="px-4 py-3 text-muted text-xs">{new Date(c.created_at).toLocaleDateString('pt-BR')}</td>
-                </tr>
-              ))}
+              {items.map((c: any) => {
+                const isBusy = busy === c.id;
+                const hasActive = Number(c.has_active) > 0;
+                return (
+                  <tr key={c.id} className="hover:bg-surface-hover/50 transition-colors">
+                    <td className="px-4 py-3 font-mono text-xs">
+                      <Link href={`/studio/ui-components/${c.id}`} className="text-accent-light hover:underline">{c.component_code}</Link>
+                    </td>
+                    <td className="px-4 py-3 font-medium">{c.name}</td>
+                    <td className="px-4 py-3"><span className="text-xs px-2 py-0.5 rounded-full bg-slate-500/20 text-slate-400">{c.category}</span></td>
+                    <td className="px-4 py-3">{c.domain}</td>
+                    <td className="px-4 py-3 text-muted">{c.owner_team}</td>
+                    <td className="px-4 py-3 text-center">
+                      <span className="text-xs">{c.version_count || 0}</span>
+                      {hasActive && <span className="ml-1 text-emerald-400 text-[10px]">ACTIVE</span>}
+                    </td>
+                    <td className="px-4 py-3 text-muted text-xs">{new Date(c.created_at).toLocaleDateString('pt-BR')}</td>
+                    <td className="px-4 py-3">
+                      <div className="flex items-center justify-end gap-1.5">
+                        {/* Editar */}
+                        <button
+                          onClick={() => router.push(`/studio/ui-components/${c.id}`)}
+                          disabled={isBusy}
+                          className="px-2.5 py-1 rounded-md bg-slate-600/30 text-slate-300 text-xs font-semibold hover:bg-slate-600/50 disabled:opacity-40 transition-colors"
+                        >
+                          Editar
+                        </button>
+
+                        {/* Desativar — se tem versoes ativas */}
+                        {hasActive && (
+                          <button
+                            onClick={() => setModal({ type: 'deprecate', componentId: c.id, componentCode: c.component_code })}
+                            disabled={isBusy}
+                            className="px-2.5 py-1 rounded-md bg-amber-600/20 text-amber-300 text-xs font-semibold hover:bg-amber-600/40 disabled:opacity-40 transition-colors"
+                          >
+                            Desativar
+                          </button>
+                        )}
+
+                        {/* Excluir — apenas se NAO tem versoes ativas */}
+                        {!hasActive && (
+                          <button
+                            onClick={() => setModal({ type: 'delete', componentId: c.id, componentCode: c.component_code })}
+                            disabled={isBusy}
+                            className="px-2.5 py-1 rounded-md bg-rose-600/20 text-rose-300 text-xs font-semibold hover:bg-rose-600/40 disabled:opacity-40 transition-colors"
+                          >
+                            Excluir
+                          </button>
+                        )}
+
+                        {isBusy && <span className="text-muted text-[10px] animate-pulse">...</span>}
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>
@@ -126,7 +230,7 @@ export default function UIComponentsPage() {
 
       {/* Create Modal */}
       {showCreate && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50" onClick={() => setShowCreate(false)}>
+        <div className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center z-50" onClick={() => setShowCreate(false)}>
           <div className="bg-surface-raised border border-border rounded-2xl p-6 w-full max-w-lg space-y-4" onClick={e => e.stopPropagation()}>
             <h2 className="text-lg font-semibold text-slate-100">New UI Component</h2>
 
@@ -174,10 +278,47 @@ export default function UIComponentsPage() {
             </div>
 
             <div className="flex gap-2 justify-end pt-2">
-              <button onClick={() => setShowCreate(false)} className="px-4 py-2 rounded-md bg-surface-hover text-muted text-sm hover:text-slate-100 transition-colors">Cancel</button>
+              <button onClick={() => setShowCreate(false)} className="px-4 py-2 rounded-lg bg-surface-hover text-slate-300 text-xs font-semibold hover:bg-surface-raised/80 border border-border transition-colors">Cancelar</button>
               <button onClick={handleCreate} disabled={creating || !createForm.componentCode || !createForm.name || !createForm.domain || !createForm.ownerTeam}
-                className="px-4 py-2 rounded-md bg-accent text-white text-sm font-semibold disabled:opacity-40 hover:opacity-90 transition-opacity">
-                {creating ? 'Creating...' : 'Create'}
+                className="px-4 py-2 rounded-lg bg-accent text-white text-xs font-semibold disabled:opacity-40 hover:opacity-90 transition-opacity">
+                {creating ? 'Criando...' : 'Criar'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Confirmation Modal */}
+      {modal && config && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center">
+          <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" onClick={() => setModal(null)} />
+          <div className="relative w-full max-w-sm mx-4 rounded-2xl border border-border bg-surface-raised p-6 shadow-2xl space-y-4">
+            <div className="flex items-center gap-3">
+              <span className={`flex items-center justify-center w-10 h-10 rounded-full text-lg ${config.iconBg}`}>
+                {config.icon}
+              </span>
+              <div>
+                <h3 className="text-slate-100 text-sm font-semibold">{config.title}</h3>
+                <p className="text-muted text-xs mt-0.5">{config.description}</p>
+              </div>
+            </div>
+
+            <p className="text-slate-300 text-sm">
+              {config.message(modal.componentCode)}
+            </p>
+
+            <div className="flex items-center justify-end gap-2 pt-2">
+              <button
+                onClick={() => setModal(null)}
+                className="px-4 py-2 rounded-lg bg-surface-hover text-slate-300 text-xs font-semibold hover:bg-surface-raised/80 border border-border transition-colors"
+              >
+                Cancelar
+              </button>
+              <button
+                onClick={() => executeAction(modal)}
+                className={`px-4 py-2 rounded-lg text-white text-xs font-semibold transition-colors ${config.confirmBg}`}
+              >
+                {config.confirmLabel}
               </button>
             </div>
           </div>
