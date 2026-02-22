@@ -2799,6 +2799,32 @@ Se a mensagem for uma saudação ou não tiver intenção clara, use intent "gre
       return res.json({ session_id: session.id, chat_message: fallbackMsg, ui: null, journey_state: null, debug: { intent: null, capabilities_executed: [], tools_called: [], ui_resolver_score: 0 } });
     }
 
+    // 3b. Auto-bind CPF from extracted entities to EOIW service session
+    const extractedCpf = intentResult.entities?.cpf;
+    if (extractedCpf) {
+      const cpfDigits = String(extractedCpf).replace(/\D/g, '');
+      if (cpfDigits.length >= 11) {
+        // Bind to MCP session if not yet bound
+        if (!session.customer_cpf) {
+          await pool.query('UPDATE mcp_sessions SET customer_cpf = $2 WHERE id = $1', [session.id, cpfDigits]);
+          session.customer_cpf = cpfDigits;
+        }
+        // Update linked EOIW service session with customer data
+        try {
+          const eoiwLink = await pool.query('SELECT id, customer_id FROM eoiw_service_sessions WHERE mcp_session_id = $1', [session.id]);
+          if (eoiwLink.rows[0] && !eoiwLink.rows[0].customer_id) {
+            const custResult = await pool.query('SELECT customer_id, full_name FROM customers WHERE cpf = $1', [cpfDigits]);
+            if (custResult.rows[0]) {
+              await pool.query(
+                'UPDATE eoiw_service_sessions SET customer_id = $2, customer_name = $3, updated_at = NOW() WHERE id = $1',
+                [eoiwLink.rows[0].id, custResult.rows[0].customer_id, custResult.rows[0].full_name]
+              );
+            }
+          }
+        } catch (linkErr) { console.error('CPF auto-bind to EOIW session:', linkErr.message); }
+      }
+    }
+
     // 4. Confidence check
     if (!intentResult.intent || intentResult.confidence < confidenceThreshold || intentResult.intent === 'greeting') {
       const clarifyMsg = intentResult.intent === 'greeting'
