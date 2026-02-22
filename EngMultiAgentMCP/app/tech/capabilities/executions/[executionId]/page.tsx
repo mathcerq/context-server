@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { useQuery } from '@/hooks/use-query';
 import { fetchCapabilityExecution } from '@/lib/api';
 import { PageHeader } from '@/components/page-header';
@@ -15,6 +16,7 @@ export default function CapabilityExecutionDetailPage({ params }: { params: { ex
 
   return (
     <section className="space-y-5">
+      <Link href="/tech/capabilities/executions" className="text-muted hover:text-slate-200 text-sm transition-colors">&larr; Executions</Link>
       <PageHeader title="Execution Detail" description={execution.execution_id} />
       <div className="card p-4">
         <p><strong>Capability:</strong> {execution.capability_key}</p>

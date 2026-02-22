@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState, useCallback } from 'react';
+import Link from 'next/link';
 import { useMutation } from '@tanstack/react-query';
 import { useQuery } from '@/hooks/use-query';
 import { PageHeader } from '@/components/page-header';
@@ -327,6 +328,7 @@ export default function ResourceDetailPage({ params }: { params: { resourceKey: 
 
   return (
     <section className="space-y-5">
+      <Link href="/tech/resources" className="text-muted hover:text-slate-200 text-sm transition-colors">&larr; Resources</Link>
       <PageHeader title="Edit Resource" description="" />
 
       {/* Resource ID */}

@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect } from 'react';
+import Link from 'next/link';
 import { useQuery } from '@/hooks/use-query';
 import { fetchCapability } from '@/lib/api';
 import { PageHeader } from '@/components/page-header';
@@ -89,6 +90,7 @@ export default function CapabilityDetailPage({ params }: { params: { capabilityK
 
   return (
     <section className="space-y-5">
+      <Link href="/tech/capabilities" className="text-muted hover:text-slate-200 text-sm transition-colors">&larr; Capabilities</Link>
       <PageHeader title="Capability Detail" description={capability?.capability_key} />
 
       {/* Capability info */}

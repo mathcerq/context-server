@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import Link from 'next/link';
 import { useMutation } from '@tanstack/react-query';
 import { useQuery } from '@/hooks/use-query';
 import { PageHeader } from '@/components/page-header';
@@ -94,6 +95,7 @@ export default function ResourceVersionEditorPage({ params }: { params: { resour
 
   return (
     <section className="space-y-5">
+      <Link href={`/tech/resources/${encodeURIComponent(resourceKey)}`} className="text-muted hover:text-slate-200 text-sm transition-colors">&larr; {resourceKey}</Link>
       <PageHeader title={`Version Editor: ${resourceKey}`} description={`Version ${version.version} / ${version.env}`} />
 
       <div className="card p-4 text-sm">
