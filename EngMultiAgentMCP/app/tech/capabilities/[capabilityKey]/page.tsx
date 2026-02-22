@@ -13,12 +13,15 @@ export default function CapabilityDetailPage({ params }: { params: { capabilityK
   const [updating, setUpdating] = useState(false);
   const [editing, setEditing] = useState(false);
   const [editForm, setEditForm] = useState({ display_name: '', description: '', domain: '', owner_team: '' });
-  const [domains, setDomains] = useState<string[]>([]);
+  const [domains, setDomains] = useState<{ name: string; label: string }[]>([]);
 
   useEffect(() => {
-    fetch(`${PROXY}/registry/domains`, { headers: { 'x-role': 'admin' } })
+    fetch('/api/domains')
       .then(r => r.json())
-      .then(d => setDomains(d.items || []))
+      .then(d => {
+        const items = d.items || [];
+        setDomains(items.map((i: any) => ({ name: i.name?.toLowerCase() || i.name, label: i.label || i.name })));
+      })
       .catch(() => {});
   }, []);
 
@@ -105,9 +108,9 @@ export default function CapabilityDetailPage({ params }: { params: { capabilityK
               >
                 <option value="">Selecione um domínio</option>
                 {domains.map(d => (
-                  <option key={d} value={d}>{d}</option>
+                  <option key={d.name} value={d.name}>{d.label}</option>
                 ))}
-                {editForm.domain && !domains.includes(editForm.domain) && (
+                {editForm.domain && !domains.some(d => d.name === editForm.domain) && (
                   <option value={editForm.domain}>{editForm.domain}</option>
                 )}
               </select>
