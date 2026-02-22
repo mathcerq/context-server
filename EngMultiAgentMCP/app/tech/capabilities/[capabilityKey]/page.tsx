@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { useQuery } from '@/hooks/use-query';
 import { fetchCapability } from '@/lib/api';
 import { PageHeader } from '@/components/page-header';
@@ -13,6 +13,14 @@ export default function CapabilityDetailPage({ params }: { params: { capabilityK
   const [updating, setUpdating] = useState(false);
   const [editing, setEditing] = useState(false);
   const [editForm, setEditForm] = useState({ display_name: '', description: '', domain: '', owner_team: '' });
+  const [domains, setDomains] = useState<string[]>([]);
+
+  useEffect(() => {
+    fetch(`${PROXY}/registry/domains`, { headers: { 'x-role': 'admin' } })
+      .then(r => r.json())
+      .then(d => setDomains(d.items || []))
+      .catch(() => {});
+  }, []);
 
   const updateCapabilityStatus = async (status: string) => {
     setUpdating(true);
@@ -90,7 +98,19 @@ export default function CapabilityDetailPage({ params }: { params: { capabilityK
             </div>
             <div>
               <label className="text-muted text-xs uppercase tracking-wide block mb-1">Domain</label>
-              <input className={inputClass} value={editForm.domain} onChange={e => setEditForm(f => ({ ...f, domain: e.target.value }))} />
+              <select
+                className={inputClass}
+                value={editForm.domain}
+                onChange={e => setEditForm(f => ({ ...f, domain: e.target.value }))}
+              >
+                <option value="">Selecione um domínio</option>
+                {domains.map(d => (
+                  <option key={d} value={d}>{d}</option>
+                ))}
+                {editForm.domain && !domains.includes(editForm.domain) && (
+                  <option value={editForm.domain}>{editForm.domain}</option>
+                )}
+              </select>
             </div>
             <div>
               <label className="text-muted text-xs uppercase tracking-wide block mb-1">Owner</label>

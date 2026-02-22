@@ -36,6 +36,15 @@ async function requirePermission(req, res, permissionKey) {
   return true;
 }
 
+router.get('/domains', async (req, res) => {
+  try {
+    const result = await pool.query('SELECT DISTINCT domain FROM capabilities WHERE domain IS NOT NULL ORDER BY domain');
+    return res.json({ items: result.rows.map(r => r.domain) });
+  } catch (error) {
+    return res.status(500).json({ message: 'Unable to list domains', error: error.message });
+  }
+});
+
 router.get('/capabilities', async (req, res) => {
   if (!(await requirePermission(req, res, 'capability:read'))) return;
 
