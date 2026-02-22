@@ -432,7 +432,7 @@ export default function JourneysListPage() {
                   <select value={genForm.llmResourceKey} onChange={(e) => setGenForm(f => ({ ...f, llmResourceKey: e.target.value }))} className={inputCls}>
                     <option value="">Selecione o modelo...</option>
                     {llmResources.filter((r: any) => r.status === 'ACTIVE').map((r: any) => (
-                      <option key={r.resource_key} value={r.resource_key}>{r.name || r.resource_key}</option>
+                      <option key={r.resourceKey} value={r.resourceKey}>{r.name || r.resourceKey}</option>
                     ))}
                   </select>
                 </div>
