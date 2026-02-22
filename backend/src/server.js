@@ -118,9 +118,17 @@ if (pool) {
       started_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
       ended_at TIMESTAMPTZ,
       total_duration_seconds INTEGER DEFAULT 0,
+      mcp_session_id UUID,
+      mcp_app_id UUID,
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
       updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
+    -- Add MCP columns if table already exists
+    DO $$ BEGIN
+      ALTER TABLE eoiw_service_sessions ADD COLUMN IF NOT EXISTS mcp_session_id UUID;
+      ALTER TABLE eoiw_service_sessions ADD COLUMN IF NOT EXISTS mcp_app_id UUID;
+    EXCEPTION WHEN OTHERS THEN NULL;
+    END $$;
     CREATE TABLE IF NOT EXISTS eoiw_session_messages (
       id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
       session_id UUID NOT NULL REFERENCES eoiw_service_sessions(id) ON DELETE CASCADE,
@@ -174,6 +182,25 @@ if (pool) {
         );
       }
       console.log('EOIW: seeded 6 demo sessions');
+    }
+
+    // Seed default EOIW MCP app if none exists
+    const { rows: existingApp } = await pool.query("SELECT id FROM mcp_apps WHERE name = 'EOIW Agent Workspace' LIMIT 1");
+    if (existingApp.length === 0) {
+      await pool.query(
+        `INSERT INTO mcp_apps (name, description, domain, product_key, llm_resource_key, system_prompt, config_json, status)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, 'ACTIVE')`,
+        [
+          'EOIW Agent Workspace',
+          'MCP App for EOIW operational workspace — handles customer service journeys with AI-driven intent classification, capability execution, and dynamic UI rendering.',
+          'telecom',
+          'ALL',
+          'gpt-4o-mini',
+          'You are an AI assistant helping call center agents serve telecom customers. Classify customer intents, resolve journeys, execute capabilities, and provide clear summaries in Brazilian Portuguese.',
+          JSON.stringify({ intent_confidence_threshold: 0.6, fallback_journey_code: 'general-support', default_domain_code: 'telecom' })
+        ]
+      );
+      console.log('EOIW: seeded default MCP app');
     }
   }).catch(e => console.error('EOIW session tables auto-create:', e.message));
 }
@@ -3271,14 +3298,36 @@ app.get('/eoiw/sessions/:id', async (req, res) => {
     const { rows } = await pool.query('SELECT * FROM eoiw_service_sessions WHERE id = $1', [req.params.id]);
     if (!rows[0]) return res.status(404).json({ message: 'Session not found' });
 
-    const msgCount = await pool.query('SELECT COUNT(*) AS c FROM eoiw_session_messages WHERE session_id = $1', [req.params.id]);
     const session = rows[0];
+    const msgCount = await pool.query('SELECT COUNT(*) AS c FROM eoiw_session_messages WHERE session_id = $1', [req.params.id]);
+
+    // Enrich with customer details if customer_id exists
+    let customer = null;
+    if (session.customer_id) {
+      try {
+        const [custRow, products, tickets, invoices] = await Promise.all([
+          pool.query('SELECT customer_id, full_name, cpf, email, phone, address, segment FROM customers WHERE customer_id = $1', [session.customer_id]),
+          pool.query('SELECT product_id, product_name, status, contract_number, monthly_value, lifecycle_stage FROM product_instances WHERE customer_id = $1 ORDER BY contract_date DESC LIMIT 10', [session.customer_id]),
+          pool.query("SELECT ticket_id, subject, type, status, priority, created_at FROM tickets WHERE customer_id = $1 AND status != 'CLOSED' ORDER BY created_at DESC LIMIT 10", [session.customer_id]),
+          pool.query('SELECT invoice_id, reference_month, reference_year, total_amount, status, due_date FROM invoices WHERE customer_id = $1 ORDER BY due_date DESC LIMIT 5', [session.customer_id])
+        ]);
+        if (custRow.rows[0]) {
+          customer = {
+            ...custRow.rows[0],
+            products: products.rows,
+            tickets: tickets.rows,
+            invoices: invoices.rows
+          };
+        }
+      } catch (e) { /* customer enrichment is optional */ }
+    }
 
     return res.json({
       ...session,
       sla_risk: computeSlaRisk(session),
       duration_display: formatDuration(session),
-      message_count: Number(msgCount.rows[0].c)
+      message_count: Number(msgCount.rows[0].c),
+      customer
     });
   } catch (error) {
     return res.status(500).json({ message: 'Failed to get session', error: error.message });
@@ -3357,6 +3406,65 @@ app.get('/eoiw/sessions/:id/events', async (req, res) => {
     return res.json({ items: rows });
   } catch (error) {
     return res.status(500).json({ message: 'Failed to list events', error: error.message });
+  }
+});
+
+// ─── EOIW Config + MCP Link ──────────────────────────────────────────────────
+
+app.get('/eoiw/config', async (req, res) => {
+  if (!pool) return res.status(503).json({ message: 'Database not configured' });
+  try {
+    const { rows } = await pool.query("SELECT id, name FROM mcp_apps WHERE name = 'EOIW Agent Workspace' AND status = 'ACTIVE' LIMIT 1");
+    return res.json({
+      mcp_app_id: rows[0]?.id || null,
+      mcp_app_name: rows[0]?.name || null
+    });
+  } catch (error) {
+    return res.status(500).json({ message: 'Failed to get config', error: error.message });
+  }
+});
+
+app.post('/eoiw/sessions/:id/mcp-link', async (req, res) => {
+  if (!pool) return res.status(503).json({ message: 'Database not configured' });
+  try {
+    // Get service session
+    const { rows: sessRows } = await pool.query('SELECT * FROM eoiw_service_sessions WHERE id = $1', [req.params.id]);
+    if (!sessRows[0]) return res.status(404).json({ message: 'Session not found' });
+    const session = sessRows[0];
+
+    // Already linked? Return existing
+    if (session.mcp_session_id && session.mcp_app_id) {
+      return res.json({ mcp_session_id: session.mcp_session_id, mcp_app_id: session.mcp_app_id });
+    }
+
+    // Find default EOIW MCP app
+    const { rows: appRows } = await pool.query("SELECT id FROM mcp_apps WHERE name = 'EOIW Agent Workspace' AND status = 'ACTIVE' LIMIT 1");
+    if (!appRows[0]) return res.status(500).json({ message: 'No EOIW MCP app configured' });
+    const mcpAppId = appRows[0].id;
+
+    // Get customer CPF for MCP session
+    let customerCpf = null;
+    if (session.customer_id) {
+      const { rows: custRows } = await pool.query('SELECT cpf FROM customers WHERE customer_id = $1', [session.customer_id]);
+      customerCpf = custRows[0]?.cpf || null;
+    }
+
+    // Create MCP session internally
+    const { rows: mcpRows } = await pool.query(
+      `INSERT INTO mcp_sessions (app_id, customer_cpf, status) VALUES ($1, $2, 'ACTIVE') RETURNING id`,
+      [mcpAppId, customerCpf]
+    );
+    const mcpSessionId = mcpRows[0].id;
+
+    // Link to EOIW service session
+    await pool.query(
+      'UPDATE eoiw_service_sessions SET mcp_session_id = $1, mcp_app_id = $2, updated_at = NOW() WHERE id = $3',
+      [mcpSessionId, mcpAppId, req.params.id]
+    );
+
+    return res.json({ mcp_session_id: mcpSessionId, mcp_app_id: mcpAppId });
+  } catch (error) {
+    return res.status(500).json({ message: 'Failed to link MCP session', error: error.message });
   }
 });
 
