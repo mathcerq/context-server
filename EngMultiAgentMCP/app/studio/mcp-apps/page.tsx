@@ -4,7 +4,7 @@ import { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useQuery } from '@/hooks/use-query';
-import { fetchMcpApps, createMcpApp } from '@/lib/api';
+import { fetchMcpApps, createMcpApp, updateMcpApp, deleteMcpApp } from '@/lib/api';
 import { PageHeader } from '@/components/page-header';
 import { StatusBadge } from '@/components/status-badge';
 
@@ -50,6 +50,35 @@ export default function McpAppsListPage() {
     }
   };
 
+  const [confirmAction, setConfirmAction] = useState<{ id: string; type: 'draft' | 'delete'; name: string } | null>(null);
+  const [actionLoading, setActionLoading] = useState(false);
+
+  const handleRevertToDraft = async (id: string) => {
+    setActionLoading(true);
+    try {
+      await updateMcpApp(id, { status: 'DRAFT' });
+      query.refetch();
+    } catch (err) {
+      alert(`Erro: ${(err as Error).message}`);
+    } finally {
+      setActionLoading(false);
+      setConfirmAction(null);
+    }
+  };
+
+  const handleDelete = async (id: string) => {
+    setActionLoading(true);
+    try {
+      await deleteMcpApp(id);
+      query.refetch();
+    } catch (err) {
+      alert(`Erro: ${(err as Error).message}`);
+    } finally {
+      setActionLoading(false);
+      setConfirmAction(null);
+    }
+  };
+
   const apps = query.data?.items || [];
 
   if (query.isLoading) return <div className="card p-6">Loading MCP Apps...</div>;
@@ -77,38 +106,90 @@ export default function McpAppsListPage() {
           <p className="col-span-full text-center text-muted text-sm py-8">Nenhum MCP App. Crie o primeiro!</p>
         ) : (
           apps.map((app: any) => (
-            <Link key={app.id} href={`/studio/mcp-apps/${app.id}`} className="card p-5 hover:shadow-md transition-shadow cursor-pointer group">
-              <div className="flex items-center justify-between mb-3">
-                <h3 className="font-semibold text-sm group-hover:text-accent-light transition-colors">{app.name}</h3>
-                <StatusBadge value={app.status} />
+            <div key={app.id} className="card p-5 hover:shadow-md transition-shadow group relative">
+              <Link href={`/studio/mcp-apps/${app.id}`} className="block">
+                <div className="flex items-center justify-between mb-3">
+                  <h3 className="font-semibold text-sm group-hover:text-accent-light transition-colors">{app.name}</h3>
+                  <StatusBadge value={app.status} />
+                </div>
+                {app.description && (
+                  <p className="text-xs text-muted mb-3 line-clamp-2">{app.description}</p>
+                )}
+                <div className="grid grid-cols-2 gap-2 text-xs">
+                  <div>
+                    <span className="text-muted uppercase tracking-wide">Domain</span>
+                    <p className="font-medium mt-0.5">{app.domain}</p>
+                  </div>
+                  <div>
+                    <span className="text-muted uppercase tracking-wide">Product</span>
+                    <p className="font-medium mt-0.5">{app.product_key}</p>
+                  </div>
+                  <div>
+                    <span className="text-muted uppercase tracking-wide">LLM</span>
+                    <p className="font-medium mt-0.5">{app.llm_resource_key}</p>
+                  </div>
+                  <div>
+                    <span className="text-muted uppercase tracking-wide">Created</span>
+                    <p className="font-medium mt-0.5">{new Date(app.created_at).toLocaleDateString('pt-BR')}</p>
+                  </div>
+                </div>
+              </Link>
+              <div className="flex gap-2 mt-3 pt-3 border-t border-border">
+                {(app.status === 'ACTIVE' || app.status === 'INACTIVE') && (
+                  <button
+                    onClick={(e) => { e.stopPropagation(); setConfirmAction({ id: app.id, type: 'draft', name: app.name }); }}
+                    className="px-3 py-1.5 rounded-md text-xs font-semibold bg-amber-500/10 border border-amber-500/30 text-amber-300 hover:bg-amber-500/20 transition-colors"
+                  >
+                    Reverter para Draft
+                  </button>
+                )}
+                {app.status === 'DRAFT' && (
+                  <button
+                    onClick={(e) => { e.stopPropagation(); setConfirmAction({ id: app.id, type: 'delete', name: app.name }); }}
+                    className="px-3 py-1.5 rounded-md text-xs font-semibold bg-rose-500/10 border border-rose-500/30 text-rose-300 hover:bg-rose-500/20 transition-colors"
+                  >
+                    Excluir
+                  </button>
+                )}
               </div>
-              {app.description && (
-                <p className="text-xs text-muted mb-3 line-clamp-2">{app.description}</p>
-              )}
-              <div className="grid grid-cols-2 gap-2 text-xs">
-                <div>
-                  <span className="text-muted uppercase tracking-wide">Domain</span>
-                  <p className="font-medium mt-0.5">{app.domain}</p>
-                </div>
-                <div>
-                  <span className="text-muted uppercase tracking-wide">Product</span>
-                  <p className="font-medium mt-0.5">{app.product_key}</p>
-                </div>
-                <div>
-                  <span className="text-muted uppercase tracking-wide">LLM</span>
-                  <p className="font-medium mt-0.5">{app.llm_resource_key}</p>
-                </div>
-                <div>
-                  <span className="text-muted uppercase tracking-wide">Created</span>
-                  <p className="font-medium mt-0.5">{new Date(app.created_at).toLocaleDateString('pt-BR')}</p>
-                </div>
-              </div>
-            </Link>
+            </div>
           ))
         )}
       </div>
 
       {/* Create Modal */}
+      {/* Confirm Action Modal */}
+      {confirmAction && (
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50" onClick={() => setConfirmAction(null)}>
+          <div className="bg-surface-raised border border-border rounded-2xl p-6 w-full max-w-sm space-y-4" onClick={(e) => e.stopPropagation()}>
+            <h2 className="text-lg font-semibold text-slate-100">
+              {confirmAction.type === 'delete' ? 'Excluir MCP App' : 'Reverter para Draft'}
+            </h2>
+            <p className="text-sm text-muted">
+              {confirmAction.type === 'delete'
+                ? <>Deseja excluir permanentemente <strong className="text-white">{confirmAction.name}</strong>? Todas as sessões serão removidas.</>
+                : <>Deseja reverter <strong className="text-white">{confirmAction.name}</strong> para o status Draft?</>
+              }
+            </p>
+            <div className="flex gap-2 justify-end pt-2">
+              <button onClick={() => setConfirmAction(null)} disabled={actionLoading}
+                className="px-4 py-2 rounded-md bg-surface-hover text-muted text-sm hover:text-slate-100 transition-colors">
+                Cancelar
+              </button>
+              <button
+                onClick={() => confirmAction.type === 'delete' ? handleDelete(confirmAction.id) : handleRevertToDraft(confirmAction.id)}
+                disabled={actionLoading}
+                className={`px-4 py-2 rounded-md text-white text-sm font-semibold disabled:opacity-40 hover:opacity-90 transition-opacity ${
+                  confirmAction.type === 'delete' ? 'bg-rose-600' : 'bg-amber-600'
+                }`}
+              >
+                {actionLoading ? 'Processando...' : confirmAction.type === 'delete' ? 'Excluir' : 'Confirmar'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {showCreate && (
         <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50" onClick={() => setShowCreate(false)}>
           <div className="bg-surface-raised border border-border rounded-2xl p-6 w-full max-w-lg space-y-4" onClick={(e) => e.stopPropagation()}>

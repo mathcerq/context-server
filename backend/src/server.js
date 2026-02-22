@@ -1681,6 +1681,48 @@ async function callLLM(resourceKey, messages) {
   return JSON.parse(content);
 }
 
+// ─── UI Component Simulator: LLM-powered mock data generation ────────────────
+
+app.post('/api/ui-components/simulate', async (req, res) => {
+  try {
+    const { schema_json, contract_json, llm_resource_key, context } = req.body;
+    if (!schema_json || !llm_resource_key) {
+      return res.status(400).json({ message: 'schema_json and llm_resource_key are required' });
+    }
+
+    const systemPrompt = `You are a mock data generator. Given a JSON Schema describing a UI component's data model, generate realistic mock data that conforms to the schema.
+Rules:
+- Return ONLY valid JSON matching the schema
+- Use realistic Brazilian Portuguese values (names, addresses, etc.) when appropriate
+- For dates use ISO 8601 format
+- For currency use numbers (not formatted strings)
+- If the schema has arrays, generate 2-4 items
+- Make the data look like a real production scenario`;
+
+    const userPrompt = `Generate mock data for this UI component.
+
+JSON Schema:
+${JSON.stringify(schema_json, null, 2)}
+
+${context ? `Context/Description: ${context}` : ''}
+
+Return ONLY the JSON object matching the schema. No markdown, no explanation.`;
+
+    const mockData = await callLLM(llm_resource_key, [
+      { role: 'system', content: systemPrompt },
+      { role: 'user', content: userPrompt }
+    ]);
+
+    return res.json({
+      mock_data: mockData,
+      schema: schema_json,
+      contract: contract_json || { sections: [] }
+    });
+  } catch (error) {
+    return res.status(500).json({ message: 'Simulation failed', error: error.message });
+  }
+});
+
 // ─── Tools: CRUD ──────────────────────────────────────────────────────────────
 
 app.get('/api/tools', async (req, res) => {
@@ -2145,8 +2187,10 @@ app.patch('/api/mcp/apps/:appId', async (req, res) => {
 app.delete('/api/mcp/apps/:appId', async (req, res) => {
   const err = ensureDb(res); if (err) return err;
   try {
-    const result = await pool.query('DELETE FROM mcp_apps WHERE id = $1 RETURNING id', [req.params.appId]);
-    if (!result.rowCount) return res.status(404).json({ message: 'MCP app not found' });
+    const check = await pool.query('SELECT id, status FROM mcp_apps WHERE id = $1', [req.params.appId]);
+    if (!check.rowCount) return res.status(404).json({ message: 'MCP app not found' });
+    if (check.rows[0].status !== 'DRAFT') return res.status(400).json({ message: 'Only DRAFT apps can be deleted' });
+    await pool.query('DELETE FROM mcp_apps WHERE id = $1', [req.params.appId]);
     return res.json({ deleted: true });
   } catch (error) {
     return res.status(500).json({ message: 'Unable to delete MCP app', error: error.message });
