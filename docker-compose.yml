@@ -172,6 +172,7 @@ services:
       PORT: 4000
       OPS_BASE_URL: http://ops-mock:4100
       RESOURCE_REGISTRY_URL: http://resource-registry:4500
+      JWT_SECRET: ${JWT_SECRET:-buddy-eoiw-dev-secret-change-in-prod}
       DB_HOST: db
       DB_PORT: 5432
       DB_NAME: ${DB_NAME:-buddy}
@@ -233,6 +234,7 @@ services:
       BFF_INTERNAL_BASE_URL: http://bff:5000
       WHISPER_INTERNAL_BASE_URL: http://whisper:4700
       UI_COMPONENTS_INTERNAL_BASE_URL: http://ui-component-registry:4800
+      JWT_SECRET: ${JWT_SECRET:-buddy-eoiw-dev-secret-change-in-prod}
     ports:
       - "3200:3200"
     depends_on:

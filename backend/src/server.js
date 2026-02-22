@@ -2,6 +2,8 @@ import express from 'express';
 import dotenv from 'dotenv';
 import { randomUUID } from 'crypto';
 import pg from 'pg';
+import bcrypt from 'bcryptjs';
+import jwt from 'jsonwebtoken';
 import { createMemoryModule } from './memory.js';
 
 dotenv.config();
@@ -10,6 +12,10 @@ const app = express();
 const port = Number(process.env.PORT || 4000);
 const opsBaseUrl = process.env.OPS_BASE_URL || 'http://localhost:4100';
 const resourceRegistryUrl = process.env.RESOURCE_REGISTRY_URL || 'http://localhost:4500';
+const JWT_SECRET = process.env.JWT_SECRET || 'buddy-eoiw-dev-secret-change-in-prod';
+const ACCESS_TOKEN_EXPIRY = '60m';
+const REFRESH_TOKEN_DAYS = 7;
+const MAX_SESSIONS_PER_USER = 3;
 
 // Database connection (optional — degrades gracefully if not configured)
 const pool = process.env.DB_HOST
@@ -51,6 +57,47 @@ if (pool) {
       updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
   `).catch(e => console.error('MCP tables auto-create:', e.message));
+}
+
+// Auto-create EOIW auth tables
+if (pool) {
+  pool.query(`
+    CREATE TABLE IF NOT EXISTS eoiw_users (
+      id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+      name TEXT NOT NULL,
+      email TEXT UNIQUE NOT NULL,
+      password_hash TEXT NOT NULL,
+      role TEXT NOT NULL CHECK (role IN ('CALL_CENTER_AGENT','SUPERVISOR','ADMIN')),
+      is_active BOOLEAN NOT NULL DEFAULT true,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+    CREATE TABLE IF NOT EXISTS eoiw_sessions (
+      id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+      user_id UUID NOT NULL REFERENCES eoiw_users(id) ON DELETE CASCADE,
+      refresh_token TEXT UNIQUE NOT NULL,
+      expires_at TIMESTAMPTZ NOT NULL,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+  `).then(async () => {
+    // Seed default users if table is empty
+    const { rows } = await pool.query('SELECT COUNT(*) AS c FROM eoiw_users');
+    if (Number(rows[0].c) === 0) {
+      const seeds = [
+        { name: 'Agent Default', email: 'agent@eoiw.local', password: 'agent123', role: 'CALL_CENTER_AGENT' },
+        { name: 'Supervisor Default', email: 'supervisor@eoiw.local', password: 'super123', role: 'SUPERVISOR' },
+        { name: 'Admin Default', email: 'admin@eoiw.local', password: 'admin123', role: 'ADMIN' }
+      ];
+      for (const s of seeds) {
+        const hash = await bcrypt.hash(s.password, 10);
+        await pool.query(
+          'INSERT INTO eoiw_users (name, email, password_hash, role) VALUES ($1, $2, $3, $4)',
+          [s.name, s.email, hash, s.role]
+        );
+      }
+      console.log('EOIW: seeded 3 default users');
+    }
+  }).catch(e => console.error('EOIW tables auto-create:', e.message));
 }
 
 // Initialize Memory Layer
@@ -3047,6 +3094,131 @@ app.get('/api/v2/mcp-apps/:appId/sessions/:sessionId/state', async (req, res) =>
     return res.status(500).json({ message: 'Unable to load session state', error: error.message });
   }
 });
+
+// ─── EOIW Auth Routes ───────────────────────────────────────────────────────
+
+app.post('/auth/login', async (req, res) => {
+  if (!pool) return res.status(503).json({ message: 'Database not configured' });
+
+  try {
+    const email = String(req.body.email || '').trim().toLowerCase();
+    const password = String(req.body.password || '');
+    if (!email || !password) return res.status(400).json({ message: 'email and password are required' });
+
+    const { rows } = await pool.query('SELECT * FROM eoiw_users WHERE LOWER(email) = $1 AND is_active = true', [email]);
+    const user = rows[0];
+    if (!user) return res.status(401).json({ message: 'Invalid credentials' });
+
+    const valid = await bcrypt.compare(password, user.password_hash);
+    if (!valid) return res.status(401).json({ message: 'Invalid credentials' });
+
+    // Enforce max sessions — evict oldest if at limit
+    const sessResult = await pool.query(
+      'SELECT id FROM eoiw_sessions WHERE user_id = $1 ORDER BY created_at ASC',
+      [user.id]
+    );
+    if (sessResult.rows.length >= MAX_SESSIONS_PER_USER) {
+      const toDelete = sessResult.rows.slice(0, sessResult.rows.length - MAX_SESSIONS_PER_USER + 1).map(r => r.id);
+      await pool.query('DELETE FROM eoiw_sessions WHERE id = ANY($1)', [toDelete]);
+    }
+
+    // Create refresh token + session
+    const refreshToken = randomUUID();
+    const expiresAt = new Date(Date.now() + REFRESH_TOKEN_DAYS * 24 * 60 * 60 * 1000);
+    await pool.query(
+      'INSERT INTO eoiw_sessions (user_id, refresh_token, expires_at) VALUES ($1, $2, $3)',
+      [user.id, refreshToken, expiresAt]
+    );
+
+    // Create access token (JWT)
+    const accessToken = jwt.sign(
+      { sub: user.id, email: user.email, name: user.name, role: user.role },
+      JWT_SECRET,
+      { expiresIn: ACCESS_TOKEN_EXPIRY }
+    );
+
+    return res.json({
+      access_token: accessToken,
+      refresh_token: refreshToken,
+      user: { id: user.id, name: user.name, email: user.email, role: user.role }
+    });
+  } catch (error) {
+    return res.status(500).json({ message: 'Login failed', error: error.message });
+  }
+});
+
+app.get('/auth/me', async (req, res) => {
+  if (!pool) return res.status(503).json({ message: 'Database not configured' });
+
+  try {
+    const auth = req.headers.authorization || '';
+    const token = auth.startsWith('Bearer ') ? auth.slice(7) : null;
+    if (!token) return res.status(401).json({ message: 'No token provided' });
+
+    const payload = jwt.verify(token, JWT_SECRET);
+    const { rows } = await pool.query('SELECT id, name, email, role, is_active FROM eoiw_users WHERE id = $1', [payload.sub]);
+    const user = rows[0];
+    if (!user || !user.is_active) return res.status(401).json({ message: 'User not found or inactive' });
+
+    return res.json({ user: { id: user.id, name: user.name, email: user.email, role: user.role } });
+  } catch (error) {
+    if (error.name === 'TokenExpiredError') return res.status(401).json({ message: 'Token expired' });
+    if (error.name === 'JsonWebTokenError') return res.status(401).json({ message: 'Invalid token' });
+    return res.status(500).json({ message: 'Auth check failed', error: error.message });
+  }
+});
+
+app.post('/auth/refresh', async (req, res) => {
+  if (!pool) return res.status(503).json({ message: 'Database not configured' });
+
+  try {
+    const refreshToken = req.body.refresh_token;
+    if (!refreshToken) return res.status(400).json({ message: 'refresh_token is required' });
+
+    const { rows } = await pool.query(
+      `SELECT s.*, u.id AS uid, u.name, u.email, u.role, u.is_active
+       FROM eoiw_sessions s JOIN eoiw_users u ON s.user_id = u.id
+       WHERE s.refresh_token = $1`,
+      [refreshToken]
+    );
+    const session = rows[0];
+    if (!session) return res.status(401).json({ message: 'Invalid refresh token' });
+    if (!session.is_active) return res.status(401).json({ message: 'User inactive' });
+    if (new Date(session.expires_at) < new Date()) {
+      await pool.query('DELETE FROM eoiw_sessions WHERE refresh_token = $1', [refreshToken]);
+      return res.status(401).json({ message: 'Refresh token expired' });
+    }
+
+    const accessToken = jwt.sign(
+      { sub: session.uid, email: session.email, name: session.name, role: session.role },
+      JWT_SECRET,
+      { expiresIn: ACCESS_TOKEN_EXPIRY }
+    );
+
+    return res.json({
+      access_token: accessToken,
+      user: { id: session.uid, name: session.name, email: session.email, role: session.role }
+    });
+  } catch (error) {
+    return res.status(500).json({ message: 'Refresh failed', error: error.message });
+  }
+});
+
+app.post('/auth/logout', async (req, res) => {
+  if (!pool) return res.status(503).json({ message: 'Database not configured' });
+
+  try {
+    const refreshToken = req.body.refresh_token;
+    if (refreshToken) {
+      await pool.query('DELETE FROM eoiw_sessions WHERE refresh_token = $1', [refreshToken]);
+    }
+    return res.json({ ok: true });
+  } catch (error) {
+    return res.status(500).json({ message: 'Logout failed', error: error.message });
+  }
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
 
 app.listen(port, () => {
   console.log(`Buddy backend listening on port ${port}`);
