@@ -25,7 +25,7 @@ export default function UIComponentsPage() {
   const [createError, setCreateError] = useState<string | null>(null);
 
   useEffect(() => {
-    fetch('/api/domains').then(r => r.json()).then(d => setDomains(Array.isArray(d) ? d : [])).catch(() => {});
+    fetch('/api/domains').then(r => r.json()).then(d => setDomains(Array.isArray(d) ? d : (d.items || []))).catch(() => {});
   }, []);
 
   const handleCreate = async () => {
