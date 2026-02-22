@@ -20,6 +20,7 @@ import {
   Lock,
   UserCheck,
   MessageSquare,
+  LayoutTemplate,
   Zap,
   Palette,
   ShieldCheck,
@@ -51,7 +52,8 @@ const sections: SectionDef[] = [
       { label: 'Capabilities', route: '/tech/capabilities', icon: Cpu },
       { label: 'MCP Tools', route: '/tech/tools', icon: Wrench },
       { label: 'Assistants', route: '/tech/assistants', icon: Bot },
-      { label: 'MCP Apps', route: '/studio/mcp-apps', icon: MessageSquare }
+      { label: 'MCP Apps', route: '/studio/mcp-apps', icon: MessageSquare },
+      { label: 'UI Components', route: '/studio/ui-components', icon: LayoutTemplate }
     ]
   },
   {

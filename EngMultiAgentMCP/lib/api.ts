@@ -278,3 +278,192 @@ export async function fetchSessionMemory(appId: string, sessionId: string) {
 export async function fetchCustomerMemory(cpf: string) {
   return request(`${API_PROXY}/context/api/mcp/customers/${encodeURIComponent(cpf)}/memory`);
 }
+
+/* ─── UI Component Registry ──────────────────────────────────────────────── */
+
+export async function fetchUIComponents(params?: { domain?: string; category?: string; q?: string }) {
+  const qs = new URLSearchParams();
+  if (params?.domain) qs.set('domain', params.domain);
+  if (params?.category) qs.set('category', params.category);
+  if (params?.q) qs.set('q', params.q);
+  const search = qs.toString() ? `?${qs.toString()}` : '';
+  return request(`${API_PROXY}/uicomponents/api/components${search}`);
+}
+
+export async function fetchUIComponent(componentId: string) {
+  const [component, versions] = await Promise.all([
+    request(`${API_PROXY}/uicomponents/api/components/${componentId}`),
+    request(`${API_PROXY}/uicomponents/api/components/${componentId}/versions`),
+  ]);
+  return { component, versions: versions.items || [] };
+}
+
+export async function createUIComponent(payload: {
+  componentCode: string; name: string; category?: string;
+  domain: string; ownerTeam: string; description?: string; tags?: string[];
+}) {
+  const res = await fetch(`${API_PROXY}/uicomponents/api/components`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'x-role': 'admin', 'x-actor-id': 'governance-console' },
+    body: JSON.stringify(payload),
+  });
+  const body = await parseJson(res);
+  if (!res.ok) throw new Error(body.message || 'Failed to create UI component');
+  return body;
+}
+
+export async function updateUIComponent(componentId: string, payload: Record<string, unknown>) {
+  const res = await fetch(`${API_PROXY}/uicomponents/api/components/${componentId}`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', 'x-role': 'admin', 'x-actor-id': 'governance-console' },
+    body: JSON.stringify(payload),
+  });
+  const body = await parseJson(res);
+  if (!res.ok) throw new Error(body.message || 'Failed to update UI component');
+  return body;
+}
+
+export async function deleteUIComponent(componentId: string) {
+  const res = await fetch(`${API_PROXY}/uicomponents/api/components/${componentId}`, {
+    method: 'DELETE',
+    headers: { 'x-role': 'admin', 'x-actor-id': 'governance-console' },
+  });
+  const body = await parseJson(res);
+  if (!res.ok) throw new Error(body.message || 'Failed to delete UI component');
+  return body;
+}
+
+export async function createUIComponentVersion(componentId: string, payload?: {
+  schemaJson?: object; uiContractJson?: object; notes?: string;
+}) {
+  const res = await fetch(`${API_PROXY}/uicomponents/api/components/${componentId}/versions`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'x-role': 'admin', 'x-actor-id': 'governance-console' },
+    body: JSON.stringify(payload || {}),
+  });
+  const body = await parseJson(res);
+  if (!res.ok) throw new Error(body.message || 'Failed to create version');
+  return body;
+}
+
+export async function fetchUIComponentVersion(componentId: string, versionId: string) {
+  return request(`${API_PROXY}/uicomponents/api/components/${componentId}/versions/${versionId}`);
+}
+
+export async function updateUIComponentVersion(componentId: string, versionId: string, payload: Record<string, unknown>) {
+  const res = await fetch(`${API_PROXY}/uicomponents/api/components/${componentId}/versions/${versionId}`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', 'x-role': 'admin', 'x-actor-id': 'governance-console' },
+    body: JSON.stringify(payload),
+  });
+  const body = await parseJson(res);
+  if (!res.ok) throw new Error(body.message || 'Failed to update version');
+  return body;
+}
+
+export async function publishUIComponentVersion(componentId: string, versionId: string) {
+  const res = await fetch(`${API_PROXY}/uicomponents/api/components/${componentId}/versions/${versionId}/publish`, {
+    method: 'POST',
+    headers: { 'x-role': 'admin', 'x-actor-id': 'governance-console' },
+  });
+  const body = await parseJson(res);
+  if (!res.ok) throw new Error(body.message || 'Publish failed');
+  return body;
+}
+
+export async function deprecateUIComponentVersion(componentId: string, versionId: string) {
+  const res = await fetch(`${API_PROXY}/uicomponents/api/components/${componentId}/versions/${versionId}/deprecate`, {
+    method: 'POST',
+    headers: { 'x-role': 'admin', 'x-actor-id': 'governance-console' },
+  });
+  const body = await parseJson(res);
+  if (!res.ok) throw new Error(body.message || 'Deprecate failed');
+  return body;
+}
+
+export async function fetchUIComponentActions(componentId: string, versionId: string) {
+  return request(`${API_PROXY}/uicomponents/api/components/${componentId}/versions/${versionId}/actions`);
+}
+
+export async function addUIComponentAction(componentId: string, versionId: string, payload: {
+  actionKey: string; label: string; capabilityKey: string;
+  inputSchemaJson?: object; confirmationRequired?: boolean; displayOrder?: number; style?: string;
+}) {
+  const res = await fetch(`${API_PROXY}/uicomponents/api/components/${componentId}/versions/${versionId}/actions`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'x-role': 'admin', 'x-actor-id': 'governance-console' },
+    body: JSON.stringify(payload),
+  });
+  const body = await parseJson(res);
+  if (!res.ok) throw new Error(body.message || 'Failed to add action');
+  return body;
+}
+
+export async function deleteUIComponentAction(componentId: string, versionId: string, actionId: string) {
+  const res = await fetch(`${API_PROXY}/uicomponents/api/components/${componentId}/versions/${versionId}/actions/${actionId}`, {
+    method: 'DELETE',
+    headers: { 'x-role': 'admin', 'x-actor-id': 'governance-console' },
+  });
+  const body = await parseJson(res);
+  if (!res.ok) throw new Error(body.message || 'Failed to delete action');
+  return body;
+}
+
+export async function fetchUIComponentBindings(componentId: string, versionId: string) {
+  return request(`${API_PROXY}/uicomponents/api/components/${componentId}/versions/${versionId}/bindings`);
+}
+
+export async function addUIComponentBinding(componentId: string, versionId: string, payload: {
+  tenantId?: string; domainCode?: string; productKey?: string;
+  journeyCode?: string; stageCode?: string; capabilityCode?: string; priority?: number;
+}) {
+  const res = await fetch(`${API_PROXY}/uicomponents/api/components/${componentId}/versions/${versionId}/bindings`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'x-role': 'admin', 'x-actor-id': 'governance-console' },
+    body: JSON.stringify(payload),
+  });
+  const body = await parseJson(res);
+  if (!res.ok) throw new Error(body.message || 'Failed to add binding');
+  return body;
+}
+
+export async function deleteUIComponentBinding(bindingId: string) {
+  const res = await fetch(`${API_PROXY}/uicomponents/api/bindings/${bindingId}`, {
+    method: 'DELETE',
+    headers: { 'x-role': 'admin', 'x-actor-id': 'governance-console' },
+  });
+  const body = await parseJson(res);
+  if (!res.ok) throw new Error(body.message || 'Failed to delete binding');
+  return body;
+}
+
+export async function resolveUIComponent(params: {
+  tenant_id?: string; domain_code?: string; product_key?: string;
+  journey_code?: string; stage_code?: string; capability_code?: string;
+}) {
+  const qs = new URLSearchParams();
+  Object.entries(params).forEach(([k, v]) => { if (v) qs.set(k, v); });
+  return request(`${API_PROXY}/uicomponents/api/ui/resolve?${qs.toString()}`);
+}
+
+export async function autoSaveUIComponentDraft(componentId: string, versionId: string, draftDataJson: object) {
+  const res = await fetch(`${API_PROXY}/uicomponents/api/components/${componentId}/versions/${versionId}/draft`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', 'x-role': 'admin', 'x-actor-id': 'governance-console' },
+    body: JSON.stringify({ draftDataJson }),
+  });
+  const body = await parseJson(res);
+  if (!res.ok) throw new Error(body.message || 'Auto-save failed');
+  return body;
+}
+
+export async function previewUIComponent(componentId: string, versionId: string, mockPayload: object) {
+  const res = await fetch(`${API_PROXY}/uicomponents/api/components/${componentId}/versions/${versionId}/preview`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'x-role': 'admin', 'x-actor-id': 'governance-console' },
+    body: JSON.stringify({ mockPayload }),
+  });
+  const body = await parseJson(res);
+  if (!res.ok) throw new Error(body.message || 'Preview failed');
+  return body;
+}

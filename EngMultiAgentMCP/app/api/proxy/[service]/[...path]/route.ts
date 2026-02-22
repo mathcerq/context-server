@@ -7,7 +7,8 @@ const SERVICE_BASE: Record<string, string> = {
   resource: process.env.RESOURCE_INTERNAL_BASE_URL || process.env.NEXT_PUBLIC_API_BASE || 'http://resource-registry:4500',
   context: process.env.CONTEXT_INTERNAL_BASE_URL || process.env.NEXT_PUBLIC_CONTEXT || 'http://backend:4000',
   bff: process.env.BFF_INTERNAL_BASE_URL || process.env.NEXT_PUBLIC_MCP_BFF || 'http://bff:5000',
-  whisper: process.env.WHISPER_INTERNAL_BASE_URL || 'http://whisper:4700'
+  whisper: process.env.WHISPER_INTERNAL_BASE_URL || 'http://whisper:4700',
+  uicomponents: process.env.UI_COMPONENTS_INTERNAL_BASE_URL || 'http://ui-component-registry:4800'
 };
 
 function buildTargetUrl(service: string, path: string[], search: string) {

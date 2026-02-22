@@ -17,6 +17,27 @@ services:
       db:
         condition: service_healthy
 
+  ui-component-registry:
+    build:
+      context: ./UIComponentRegistry
+    container_name: buddy-ui-component-registry
+    restart: unless-stopped
+    environment:
+      PORT: 4800
+      DB_HOST: db
+      DB_PORT: 5432
+      DB_NAME: ${DB_NAME:-buddy}
+      DB_USER: ${DB_USER:-buddy}
+      DB_PASSWORD: ${DB_PASSWORD}
+      CAPABILITY_REGISTRY_BASE_URL: http://capability-registry:4200
+    ports:
+      - "4800:4800"
+    depends_on:
+      db:
+        condition: service_healthy
+      capability-registry:
+        condition: service_started
+
   eng-multi-agent-mcp:
     build:
       context: ./EngMultiAgentMCP
@@ -30,6 +51,7 @@ services:
       CONTEXT_INTERNAL_BASE_URL: http://backend:4000
       BFF_INTERNAL_BASE_URL: http://bff:5000
       WHISPER_INTERNAL_BASE_URL: http://whisper:4700
+      UI_COMPONENTS_INTERNAL_BASE_URL: http://ui-component-registry:4800
     ports:
       - "3100:3100"
     depends_on:
@@ -42,6 +64,8 @@ services:
       journey-designer:
         condition: service_started
       resource-registry:
+        condition: service_started
+      ui-component-registry:
         condition: service_started
       whisper:
         condition: service_started
