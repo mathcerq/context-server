@@ -157,6 +157,17 @@ export const SERVICES: ServiceDef[] = [
     ],
   },
   {
+    name: 'Fiber Availability (Viabilidade de Fibra)',
+    proxyKey: 'context',
+    port: 4600,
+    healthPath: '/health',
+    description: 'Consulta de CEPs habitados com disponibilidade para instalação de serviços de fibra óptica.',
+    endpoints: [
+      { method: 'GET', path: '/api/fiber/availability', description: 'Listar CEPs com disponibilidade (busca, paginação)' },
+      { method: 'GET', path: '/api/fiber/availability/:cep', description: 'Consultar disponibilidade por CEP' },
+    ],
+  },
+  {
     name: 'Capability Registry',
     proxyKey: 'registry',
     port: 4200,
