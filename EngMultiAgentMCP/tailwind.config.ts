@@ -23,7 +23,6 @@ const config: Config = {
           light: '#818cf8'
         },
         glow: '#7c3aed',
-        cyan: '#06b6d4',
         muted: '#94a3b8',
         foreground: '#f1f5f9',
         border: '#1e293b',
