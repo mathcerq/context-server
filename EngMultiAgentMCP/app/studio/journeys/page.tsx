@@ -167,11 +167,11 @@ export default function JourneysListPage() {
   const journeys = query.data?.items || [];
 
   const filteredCapabilities = allCapabilities.filter((c: any) => {
-    const matchesDomain = !genForm.domain || c.domain?.toLowerCase() === genForm.domain.toLowerCase();
     const matchesSearch = !capSearch ||
       c.display_name?.toLowerCase().includes(capSearch.toLowerCase()) ||
-      c.capability_key?.toLowerCase().includes(capSearch.toLowerCase());
-    return matchesDomain && matchesSearch;
+      c.capability_key?.toLowerCase().includes(capSearch.toLowerCase()) ||
+      c.domain?.toLowerCase().includes(capSearch.toLowerCase());
+    return matchesSearch;
   });
 
   const canGenerate = genForm.domain && genForm.productKey && genCapabilities.length > 0 && genForm.useCase && genForm.llmResourceKey;
