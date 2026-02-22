@@ -219,5 +219,27 @@ services:
     ports:
       - "4700:4700"
 
+  eoiw:
+    build:
+      context: ../EOIW
+    container_name: buddy-eoiw
+    restart: unless-stopped
+    environment:
+      ORCH_INTERNAL_BASE_URL: http://orchestrator:4300
+      REGISTRY_INTERNAL_BASE_URL: http://capability-registry:4200
+      JOURNEY_INTERNAL_BASE_URL: http://journey-designer:4400
+      RESOURCE_INTERNAL_BASE_URL: http://resource-registry:4500
+      CONTEXT_INTERNAL_BASE_URL: http://backend:4000
+      BFF_INTERNAL_BASE_URL: http://bff:5000
+      WHISPER_INTERNAL_BASE_URL: http://whisper:4700
+      UI_COMPONENTS_INTERNAL_BASE_URL: http://ui-component-registry:4800
+    ports:
+      - "3200:3200"
+    depends_on:
+      bff:
+        condition: service_started
+      backend:
+        condition: service_started
+
 volumes:
   buddy_db_data:
