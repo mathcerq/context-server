@@ -2,8 +2,9 @@
 
 import { useState, useEffect } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { useQuery } from '@/hooks/use-query';
-import { fetchJourney, createJourneyVersion, validateJourneyVersion, publishJourneyVersion, updateJourney } from '@/lib/api';
+import { fetchJourney, createJourneyVersion, validateJourneyVersion, publishJourneyVersion, updateJourney, deleteJourney } from '@/lib/api';
 import { PageHeader } from '@/components/page-header';
 import { StatusBadge } from '@/components/status-badge';
 
@@ -19,11 +20,13 @@ const EMPTY_GRAPH = {
 };
 
 export default function JourneyDetailPage({ params }: { params: { journeyId: string } }) {
+  const router = useRouter();
   const query = useQuery({ queryKey: ['journeyDetail', params.journeyId], queryFn: () => fetchJourney(params.journeyId) });
   const [actionLoading, setActionLoading] = useState<string | null>(null);
   const [actionMsg, setActionMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [assistants, setAssistants] = useState<any[]>([]);
   const [savingAssistant, setSavingAssistant] = useState(false);
+  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
 
   useEffect(() => {
     fetch(`${API_PROXY}/context/api/assistants`)
@@ -86,10 +89,25 @@ export default function JourneyDetailPage({ params }: { params: { journeyId: str
     }
   };
 
+  const handleDelete = async () => {
+    setActionLoading('delete');
+    setActionMsg(null);
+    try {
+      await deleteJourney(params.journeyId);
+      router.push('/studio/journeys');
+    } catch (err) {
+      setActionMsg({ ok: false, text: (err as Error).message });
+      setShowDeleteConfirm(false);
+    } finally {
+      setActionLoading(null);
+    }
+  };
+
   if (query.isLoading) return <div className="rounded-2xl border border-border bg-surface-raised p-6">Loading journey...</div>;
   if (query.isError) return <div className="rounded-2xl border border-rose-500/30 bg-rose-500/10 p-6 text-rose-300">Failed to load journey.</div>;
 
   const { journey, versions } = query.data!;
+  const hasPublished = versions.some((v: any) => v.status === 'ACTIVE');
 
   return (
     <section className="space-y-5">
@@ -205,6 +223,40 @@ export default function JourneyDetailPage({ params }: { params: { journeyId: str
           </div>
         )}
       </div>
+
+      {/* Delete Journey */}
+      {!hasPublished && (
+        <div className="flex justify-end">
+          <button
+            onClick={() => setShowDeleteConfirm(true)}
+            className="px-3 py-1.5 rounded-md bg-rose-500/10 border border-rose-500/30 text-rose-400 text-xs font-medium hover:bg-rose-500/20 transition-colors"
+          >
+            Excluir Jornada
+          </button>
+        </div>
+      )}
+
+      {/* Delete Confirmation Modal */}
+      {showDeleteConfirm && (
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50" onClick={() => setShowDeleteConfirm(false)}>
+          <div className="bg-surface-raised border border-border rounded-2xl p-6 w-full max-w-sm space-y-4" onClick={(e) => e.stopPropagation()}>
+            <h2 className="text-lg font-semibold text-slate-100">Excluir Jornada?</h2>
+            <p className="text-sm text-muted">
+              Tem certeza que deseja excluir <strong className="text-slate-200">{journey.name}</strong>? Esta ação não pode ser desfeita.
+            </p>
+            <div className="flex gap-2 justify-end pt-2">
+              <button onClick={() => setShowDeleteConfirm(false)}
+                className="px-4 py-2 rounded-md bg-surface-hover text-muted text-sm hover:text-slate-100 transition-colors">
+                Cancelar
+              </button>
+              <button onClick={handleDelete} disabled={actionLoading === 'delete'}
+                className="px-4 py-2 rounded-md bg-rose-600 text-white text-sm font-semibold disabled:opacity-40 hover:bg-rose-500 transition-colors">
+                {actionLoading === 'delete' ? 'Excluindo...' : 'Excluir'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </section>
   );
 }

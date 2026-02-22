@@ -100,6 +100,16 @@ export async function updateJourney(journeyId: string, payload: Record<string, u
   return body;
 }
 
+export async function deleteJourney(journeyId: string) {
+  const res = await fetch(`${API_PROXY}/journey/api/journeys/${journeyId}`, {
+    method: 'DELETE',
+    headers: { 'x-role': 'admin', 'x-actor-id': 'governance-console' },
+  });
+  const body = await parseJson(res);
+  if (!res.ok) throw new Error(body.message || 'Failed to delete journey');
+  return body;
+}
+
 export async function createJourneyVersion(journeyId: string, graphJson: object) {
   // Fetch existing versions to auto-calculate next version number
   const existing = await request(`${API_PROXY}/journey/api/journeys/${journeyId}/versions`);

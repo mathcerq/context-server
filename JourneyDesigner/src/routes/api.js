@@ -270,6 +270,35 @@ router.get('/journeys/:journeyId', async (req, res) => {
   }
 });
 
+router.delete('/journeys/:journeyId', async (req, res) => {
+  try {
+    const { actorRole } = actor(req);
+    if (!['admin', 'tech_lead'].includes(actorRole)) {
+      return res.status(403).json({ message: 'Only admin or tech_lead can delete journeys' });
+    }
+
+    // Check if journey exists and has no ACTIVE/published versions
+    const journey = await pool.query('SELECT id FROM journeys WHERE id = $1 AND deleted_at IS NULL', [req.params.journeyId]);
+    if (!journey.rowCount) return res.status(404).json({ message: 'Journey not found' });
+
+    const activeVersions = await pool.query(
+      `SELECT id FROM journey_versions WHERE journey_id = $1 AND status = 'ACTIVE'`,
+      [req.params.journeyId]
+    );
+    if (activeVersions.rowCount > 0) {
+      return res.status(409).json({ message: 'Cannot delete a journey with published (ACTIVE) versions. Deprecate them first.' });
+    }
+
+    // Soft-delete the journey
+    await pool.query('UPDATE journeys SET deleted_at = NOW() WHERE id = $1', [req.params.journeyId]);
+    await addAudit('journey.deleted', req, req.params.journeyId, null, {});
+
+    return res.json({ deleted: true });
+  } catch (error) {
+    return res.status(500).json({ message: 'Unable to delete journey', error: error.message });
+  }
+});
+
 router.post('/products', async (req, res) => {
   try {
     const { productKey, name, domain, description = '', ownerTeam, isActive = true } = req.body || {};
