@@ -103,7 +103,7 @@ SELECT rv.resource_id, rv.env, rv.id
 FROM resource_registry.resource_versions rv
 JOIN resource_registry.resources r ON r.id = rv.resource_id
 WHERE r.resource_key IN ('billing_api','openai_llm','fiber_availability_api','whisper_transcription_api') AND rv.env = 'DEV' AND rv.version = '1.0.0'
-ON CONFLICT (resource_id, env) DO UPDATE SET active_version_id = EXCLUDED.active_version_id, updated_at = now();
+ON CONFLICT (resource_id, env) DO NOTHING;
 
 INSERT INTO resource_registry.capability_resource_bindings (capability_key, capability_version, env, resource_key, resource_selector, access_scope_json, required)
 VALUES
