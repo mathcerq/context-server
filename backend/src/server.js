@@ -928,6 +928,46 @@ app.get('/api/billing/customers/:customerId/summary', async (req, res) => {
   }
 });
 
+// ─── Fiber Availability (Disponibilidade de Fibra) ─────────────────────────────
+
+app.get('/api/fiber/availability', async (req, res) => {
+  const err = ensureDb(res); if (err) return err;
+  try {
+    const { q, limit = '50', offset = '0' } = req.query;
+    const values = [];
+    let where = '';
+    if (q) {
+      values.push(`${q}%`);
+      where = `WHERE cep LIKE $1`;
+    }
+    const countResult = await pool.query(`SELECT COUNT(*) FROM fiber_availability ${where}`, values);
+    const total = Number(countResult.rows[0].count);
+    values.push(Number(limit), Number(offset));
+    const dataResult = await pool.query(
+      `SELECT * FROM fiber_availability ${where} ORDER BY cep ASC LIMIT $${values.length - 1} OFFSET $${values.length}`,
+      values
+    );
+    return res.json({ items: dataResult.rows, total, limit: Number(limit), offset: Number(offset) });
+  } catch (error) {
+    return res.status(500).json({ message: 'Unable to list fiber availability', error: error.message });
+  }
+});
+
+app.get('/api/fiber/availability/:cep', async (req, res) => {
+  const err = ensureDb(res); if (err) return err;
+  try {
+    const cep = req.params.cep;
+    const result = await pool.query('SELECT * FROM fiber_availability WHERE cep = $1', [cep]);
+    if (!result.rowCount) {
+      return res.json({ cep, availability: 'INDISPONIVEL', available: false });
+    }
+    const row = result.rows[0];
+    return res.json({ cep: row.cep, availability: row.availability, available: true });
+  } catch (error) {
+    return res.status(500).json({ message: 'Unable to check fiber availability', error: error.message });
+  }
+});
+
 // ─── Credit Recovery (Recuperação de Crédito) ──────────────────────────────────
 
 // List recovery entries for a customer

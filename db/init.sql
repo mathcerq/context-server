@@ -23,6 +23,14 @@ CREATE TABLE IF NOT EXISTS customers (
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+CREATE TABLE IF NOT EXISTS fiber_availability (
+  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  cep VARCHAR(9) NOT NULL UNIQUE,
+  availability TEXT NOT NULL CHECK (availability IN ('SIM', 'FUTURA')),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
 CREATE TABLE IF NOT EXISTS customer_phones (
   phone_id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
   customer_id UUID NOT NULL REFERENCES customers(customer_id) ON DELETE CASCADE,
@@ -370,6 +378,65 @@ VALUES
   ('47849759152', 'Viviane Andrade', '1988-05-22', 'F', 'CASADO', 'GOLD', 17100.00, 0.48, 'MEDIUM', '08010-000', 'SP', 'São Paulo', 'Rua Doutor João Ribeiro', '4500', 'Conj 7'),
   ('48950860253', 'Alexandre Pires', '1982-08-04', 'M', 'SOLTEIRO', 'SILVER', 5400.00, 0.71, 'HIGH', '09010-000', 'SP', 'Santo André', 'Rua Coronel Oliveira Lima', '4600', NULL)
 ON CONFLICT (cpf) DO NOTHING;
+
+-- ═══════════════════════════════════════════════════════════════════════════════
+-- FIBER AVAILABILITY SEED: 80% SIM, 20% FUTURA (based on customer CEPs)
+-- ═══════════════════════════════════════════════════════════════════════════════
+
+INSERT INTO fiber_availability (cep, availability) VALUES
+  -- SIM (40 CEPs — 80%)
+  ('01310-100', 'SIM'),
+  ('20040-020', 'SIM'),
+  ('30130-000', 'SIM'),
+  ('01001-000', 'SIM'),
+  ('40020-000', 'SIM'),
+  ('80010-000', 'SIM'),
+  ('90010-000', 'SIM'),
+  ('70040-010', 'SIM'),
+  ('60060-000', 'SIM'),
+  ('50010-000', 'SIM'),
+  ('66010-000', 'SIM'),
+  ('69005-000', 'SIM'),
+  ('79002-000', 'SIM'),
+  ('64000-000', 'SIM'),
+  ('49010-000', 'SIM'),
+  ('57020-000', 'SIM'),
+  ('65020-000', 'SIM'),
+  ('76801-000', 'SIM'),
+  ('78005-000', 'SIM'),
+  ('59010-000', 'SIM'),
+  ('58010-000', 'SIM'),
+  ('68900-000', 'SIM'),
+  ('69300-000', 'SIM'),
+  ('77001-000', 'SIM'),
+  ('88010-000', 'SIM'),
+  ('29010-000', 'SIM'),
+  ('68040-000', 'SIM'),
+  ('13015-000', 'SIM'),
+  ('35010-000', 'SIM'),
+  ('14010-000', 'SIM'),
+  ('38400-000', 'SIM'),
+  ('15015-000', 'SIM'),
+  ('86010-000', 'SIM'),
+  ('87010-000', 'SIM'),
+  ('36010-000', 'SIM'),
+  ('17012-000', 'SIM'),
+  ('18010-000', 'SIM'),
+  ('11010-000', 'SIM'),
+  ('24020-000', 'SIM'),
+  ('25010-000', 'SIM'),
+  -- FUTURA (10 CEPs — 20%)
+  ('21210-000', 'FUTURA'),
+  ('22041-000', 'FUTURA'),
+  ('74003-000', 'FUTURA'),
+  ('79100-000', 'FUTURA'),
+  ('04001-000', 'FUTURA'),
+  ('05001-000', 'FUTURA'),
+  ('06010-000', 'FUTURA'),
+  ('07011-000', 'FUTURA'),
+  ('08010-000', 'FUTURA'),
+  ('09010-000', 'FUTURA')
+ON CONFLICT (cep) DO NOTHING;
 
 -- ═══════════════════════════════════════════════════════════════════════════════
 -- CRM SEED: phones, products, tickets (3+ per customer), comments
