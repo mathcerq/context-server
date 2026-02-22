@@ -100,6 +100,84 @@ if (pool) {
   }).catch(e => console.error('EOIW tables auto-create:', e.message));
 }
 
+// Auto-create EOIW session domain tables
+if (pool) {
+  pool.query(`
+    CREATE TABLE IF NOT EXISTS eoiw_service_sessions (
+      id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+      agent_id UUID NOT NULL REFERENCES eoiw_users(id),
+      customer_id UUID,
+      customer_name TEXT,
+      channel TEXT NOT NULL CHECK (channel IN ('CALL','CHAT','WHATSAPP')) DEFAULT 'CALL',
+      product_key TEXT,
+      journey_code TEXT,
+      journey_version TEXT,
+      current_stage TEXT,
+      status TEXT NOT NULL CHECK (status IN ('OPEN','ON_HOLD','CLOSED')) DEFAULT 'OPEN',
+      sla_minutes INTEGER NOT NULL DEFAULT 15,
+      started_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      ended_at TIMESTAMPTZ,
+      total_duration_seconds INTEGER DEFAULT 0,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+    CREATE TABLE IF NOT EXISTS eoiw_session_messages (
+      id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+      session_id UUID NOT NULL REFERENCES eoiw_service_sessions(id) ON DELETE CASCADE,
+      sender TEXT NOT NULL CHECK (sender IN ('AGENT','CUSTOMER','SYSTEM')),
+      content TEXT NOT NULL,
+      metadata JSONB DEFAULT '{}',
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+    CREATE TABLE IF NOT EXISTS eoiw_session_events (
+      id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+      session_id UUID NOT NULL REFERENCES eoiw_service_sessions(id) ON DELETE CASCADE,
+      event_type TEXT NOT NULL,
+      payload JSONB DEFAULT '{}',
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+  `).then(async () => {
+    // Seed demo sessions if empty
+    const { rows } = await pool.query('SELECT COUNT(*) AS c FROM eoiw_service_sessions');
+    if (Number(rows[0].c) === 0) {
+      const agents = await pool.query('SELECT id, role FROM eoiw_users');
+      const agentUser = agents.rows.find(u => u.role === 'CALL_CENTER_AGENT');
+      const supUser = agents.rows.find(u => u.role === 'SUPERVISOR');
+      if (!agentUser) return;
+
+      const customers = await pool.query('SELECT customer_id, full_name, cpf FROM customers LIMIT 6');
+      const custs = customers.rows;
+      if (custs.length === 0) return;
+
+      const sessions = [
+        { agent: agentUser.id, cust: custs[0], channel: 'CALL', product: 'FIBRA_500', stage: 'diagnosis', status: 'OPEN', sla: 15, ago: 8 },
+        { agent: agentUser.id, cust: custs[1], channel: 'CHAT', product: 'MOVEL_POS', stage: 'negotiation', status: 'OPEN', sla: 20, ago: 18 },
+        { agent: agentUser.id, cust: custs[2], channel: 'WHATSAPP', product: 'FIBRA_200', stage: 'resolution', status: 'ON_HOLD', sla: 10, ago: 12 },
+        { agent: supUser?.id || agentUser.id, cust: custs[3] || custs[0], channel: 'CALL', product: 'TV_PREMIUM', stage: 'closure', status: 'CLOSED', sla: 15, ago: 45 },
+        { agent: agentUser.id, cust: custs[4] || custs[1], channel: 'CALL', product: 'COMBO_FULL', stage: 'identification', status: 'OPEN', sla: 15, ago: 2 },
+        { agent: agentUser.id, cust: custs[5] || custs[2], channel: 'CHAT', product: 'FIBRA_500', stage: 'diagnosis', status: 'OPEN', sla: 10, ago: 9 }
+      ];
+
+      for (const s of sessions) {
+        const startedAt = new Date(Date.now() - s.ago * 60 * 1000);
+        const endedAt = s.status === 'CLOSED' ? new Date(startedAt.getTime() + 30 * 60 * 1000) : null;
+        const duration = s.status === 'CLOSED' ? 1800 : 0;
+        const { rows: inserted } = await pool.query(
+          `INSERT INTO eoiw_service_sessions (agent_id, customer_id, customer_name, channel, product_key, current_stage, status, sla_minutes, started_at, ended_at, total_duration_seconds)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING id`,
+          [s.agent, s.cust.customer_id, s.cust.full_name, s.channel, s.product, s.stage, s.status, s.sla, startedAt, endedAt, duration]
+        );
+        // Add a welcome message
+        await pool.query(
+          `INSERT INTO eoiw_session_messages (session_id, sender, content) VALUES ($1, 'SYSTEM', $2)`,
+          [inserted[0].id, `Session started via ${s.channel} for product ${s.product}`]
+        );
+      }
+      console.log('EOIW: seeded 6 demo sessions');
+    }
+  }).catch(e => console.error('EOIW session tables auto-create:', e.message));
+}
+
 // Initialize Memory Layer
 const memory = pool ? createMemoryModule(pool) : null;
 if (memory) memory.ensureTables();
@@ -3092,6 +3170,193 @@ app.get('/api/v2/mcp-apps/:appId/sessions/:sessionId/state', async (req, res) =>
     });
   } catch (error) {
     return res.status(500).json({ message: 'Unable to load session state', error: error.message });
+  }
+});
+
+// ─── EOIW Session Domain Routes ─────────────────────────────────────────────
+
+function computeSlaRisk(session) {
+  if (session.status === 'CLOSED') return 'OK';
+  const elapsed = (Date.now() - new Date(session.started_at).getTime()) / 60000;
+  const pct = elapsed / (session.sla_minutes || 15);
+  if (pct >= 1) return 'BREACH';
+  if (pct >= 0.8) return 'WARNING';
+  return 'OK';
+}
+
+function formatDuration(session) {
+  if (session.status === 'CLOSED' && session.total_duration_seconds > 0) {
+    const m = Math.floor(session.total_duration_seconds / 60);
+    return `${m}m`;
+  }
+  const elapsed = Math.floor((Date.now() - new Date(session.started_at).getTime()) / 1000);
+  const m = Math.floor(elapsed / 60);
+  const s = elapsed % 60;
+  return m > 0 ? `${m}m ${s}s` : `${s}s`;
+}
+
+app.get('/eoiw/sessions', async (req, res) => {
+  if (!pool) return res.status(503).json({ message: 'Database not configured' });
+  try {
+    const conditions = [];
+    const params = [];
+    let idx = 1;
+
+    if (req.query.agent_id) { conditions.push(`agent_id = $${idx++}`); params.push(req.query.agent_id); }
+    if (req.query.status) { conditions.push(`status = $${idx++}`); params.push(req.query.status); }
+    if (req.query.channel) { conditions.push(`channel = $${idx++}`); params.push(req.query.channel); }
+    if (req.query.product_key) { conditions.push(`product_key = $${idx++}`); params.push(req.query.product_key); }
+
+    const where = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
+    const limit = Math.min(Number(req.query.limit) || 50, 200);
+    const offset = Number(req.query.offset) || 0;
+
+    const { rows } = await pool.query(
+      `SELECT * FROM eoiw_service_sessions ${where} ORDER BY started_at DESC LIMIT ${limit} OFFSET ${offset}`,
+      params
+    );
+
+    const countResult = await pool.query(`SELECT COUNT(*) AS total FROM eoiw_service_sessions ${where}`, params);
+
+    const items = rows.map(s => ({
+      ...s,
+      sla_risk: computeSlaRisk(s),
+      duration_display: formatDuration(s)
+    }));
+
+    return res.json({ items, total: Number(countResult.rows[0].total) });
+  } catch (error) {
+    return res.status(500).json({ message: 'Failed to list sessions', error: error.message });
+  }
+});
+
+app.post('/eoiw/sessions', async (req, res) => {
+  if (!pool) return res.status(503).json({ message: 'Database not configured' });
+  try {
+    const { agent_id, customer_cpf, channel, product_key, sla_minutes } = req.body;
+    if (!agent_id) return res.status(400).json({ message: 'agent_id is required' });
+
+    let customerId = null;
+    let customerName = null;
+
+    if (customer_cpf) {
+      const custResult = await pool.query('SELECT customer_id, full_name FROM customers WHERE cpf = $1', [customer_cpf]);
+      if (custResult.rows[0]) {
+        customerId = custResult.rows[0].customer_id;
+        customerName = custResult.rows[0].full_name;
+      }
+    }
+
+    const { rows } = await pool.query(
+      `INSERT INTO eoiw_service_sessions (agent_id, customer_id, customer_name, channel, product_key, sla_minutes)
+       VALUES ($1, $2, $3, $4, $5, $6) RETURNING *`,
+      [agent_id, customerId, customerName, channel || 'CALL', product_key || null, sla_minutes || 15]
+    );
+
+    const session = rows[0];
+    await pool.query(
+      `INSERT INTO eoiw_session_messages (session_id, sender, content) VALUES ($1, 'SYSTEM', $2)`,
+      [session.id, `Session started via ${session.channel}${product_key ? ` for ${product_key}` : ''}`]
+    );
+
+    return res.status(201).json({ ...session, sla_risk: 'OK', duration_display: '0s' });
+  } catch (error) {
+    return res.status(500).json({ message: 'Failed to create session', error: error.message });
+  }
+});
+
+app.get('/eoiw/sessions/:id', async (req, res) => {
+  if (!pool) return res.status(503).json({ message: 'Database not configured' });
+  try {
+    const { rows } = await pool.query('SELECT * FROM eoiw_service_sessions WHERE id = $1', [req.params.id]);
+    if (!rows[0]) return res.status(404).json({ message: 'Session not found' });
+
+    const msgCount = await pool.query('SELECT COUNT(*) AS c FROM eoiw_session_messages WHERE session_id = $1', [req.params.id]);
+    const session = rows[0];
+
+    return res.json({
+      ...session,
+      sla_risk: computeSlaRisk(session),
+      duration_display: formatDuration(session),
+      message_count: Number(msgCount.rows[0].c)
+    });
+  } catch (error) {
+    return res.status(500).json({ message: 'Failed to get session', error: error.message });
+  }
+});
+
+app.patch('/eoiw/sessions/:id', async (req, res) => {
+  if (!pool) return res.status(503).json({ message: 'Database not configured' });
+  try {
+    const fields = [];
+    const params = [];
+    let idx = 1;
+
+    for (const key of ['status', 'current_stage', 'journey_code', 'journey_version', 'customer_name', 'product_key']) {
+      if (req.body[key] !== undefined) { fields.push(`${key} = $${idx++}`); params.push(req.body[key]); }
+    }
+    if (req.body.status === 'CLOSED') {
+      fields.push(`ended_at = NOW()`);
+      fields.push(`total_duration_seconds = EXTRACT(EPOCH FROM (NOW() - started_at))::INTEGER`);
+    }
+    if (!fields.length) return res.status(400).json({ message: 'No fields to update' });
+
+    fields.push('updated_at = NOW()');
+    params.push(req.params.id);
+
+    const { rows } = await pool.query(
+      `UPDATE eoiw_service_sessions SET ${fields.join(', ')} WHERE id = $${idx} RETURNING *`,
+      params
+    );
+    if (!rows[0]) return res.status(404).json({ message: 'Session not found' });
+
+    return res.json({ ...rows[0], sla_risk: computeSlaRisk(rows[0]), duration_display: formatDuration(rows[0]) });
+  } catch (error) {
+    return res.status(500).json({ message: 'Failed to update session', error: error.message });
+  }
+});
+
+app.get('/eoiw/sessions/:id/messages', async (req, res) => {
+  if (!pool) return res.status(503).json({ message: 'Database not configured' });
+  try {
+    const limit = Math.min(Number(req.query.limit) || 100, 500);
+    const { rows } = await pool.query(
+      'SELECT * FROM eoiw_session_messages WHERE session_id = $1 ORDER BY created_at DESC LIMIT $2',
+      [req.params.id, limit]
+    );
+    return res.json({ items: rows });
+  } catch (error) {
+    return res.status(500).json({ message: 'Failed to list messages', error: error.message });
+  }
+});
+
+app.post('/eoiw/sessions/:id/messages', async (req, res) => {
+  if (!pool) return res.status(503).json({ message: 'Database not configured' });
+  try {
+    const { sender, content, metadata } = req.body;
+    if (!sender || !content) return res.status(400).json({ message: 'sender and content are required' });
+
+    const { rows } = await pool.query(
+      `INSERT INTO eoiw_session_messages (session_id, sender, content, metadata) VALUES ($1, $2, $3, $4) RETURNING *`,
+      [req.params.id, sender, content, metadata || {}]
+    );
+    return res.status(201).json(rows[0]);
+  } catch (error) {
+    return res.status(500).json({ message: 'Failed to create message', error: error.message });
+  }
+});
+
+app.get('/eoiw/sessions/:id/events', async (req, res) => {
+  if (!pool) return res.status(503).json({ message: 'Database not configured' });
+  try {
+    const limit = Math.min(Number(req.query.limit) || 100, 500);
+    const { rows } = await pool.query(
+      'SELECT * FROM eoiw_session_events WHERE session_id = $1 ORDER BY created_at DESC LIMIT $2',
+      [req.params.id, limit]
+    );
+    return res.json({ items: rows });
+  } catch (error) {
+    return res.status(500).json({ message: 'Failed to list events', error: error.message });
   }
 });
 
