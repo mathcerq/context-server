@@ -259,6 +259,32 @@ CREATE TABLE IF NOT EXISTS mcp_sessions (
 CREATE INDEX IF NOT EXISTS idx_mcp_sessions_app ON mcp_sessions(app_id);
 CREATE INDEX IF NOT EXISTS idx_mcp_sessions_status ON mcp_sessions(status);
 
+-- V2 columns on mcp_apps
+ALTER TABLE mcp_apps ADD COLUMN IF NOT EXISTS intent_prompt_template TEXT;
+ALTER TABLE mcp_apps ADD COLUMN IF NOT EXISTS default_domain_code TEXT;
+ALTER TABLE mcp_apps ADD COLUMN IF NOT EXISTS intent_confidence_threshold REAL DEFAULT 0.4;
+ALTER TABLE mcp_apps ADD COLUMN IF NOT EXISTS fallback_journey_code TEXT;
+ALTER TABLE mcp_apps ADD COLUMN IF NOT EXISTS ui_theme TEXT DEFAULT 'default';
+ALTER TABLE mcp_apps ADD COLUMN IF NOT EXISTS app_version TEXT DEFAULT 'v1';
+
+-- V2 columns on mcp_sessions
+ALTER TABLE mcp_sessions ADD COLUMN IF NOT EXISTS journey_code TEXT;
+ALTER TABLE mcp_sessions ADD COLUMN IF NOT EXISTS journey_version TEXT;
+ALTER TABLE mcp_sessions ADD COLUMN IF NOT EXISTS last_ui_json JSONB;
+ALTER TABLE mcp_sessions ADD COLUMN IF NOT EXISTS channel TEXT DEFAULT 'web';
+
+-- MCP App Events (observability)
+CREATE TABLE IF NOT EXISTS mcp_app_events (
+  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  session_id UUID NOT NULL REFERENCES mcp_sessions(id) ON DELETE CASCADE,
+  event_type TEXT NOT NULL,
+  event_data JSONB DEFAULT '{}',
+  duration_ms INTEGER,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_mcp_app_events_session ON mcp_app_events(session_id);
+CREATE INDEX IF NOT EXISTS idx_mcp_app_events_type ON mcp_app_events(event_type);
+
 -- ─── Memory Layer ──────────────────────────────────────────────────────────────
 
 -- Conversational Memory: structured per-turn records with metadata

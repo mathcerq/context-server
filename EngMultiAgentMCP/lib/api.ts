@@ -269,6 +269,45 @@ export async function fetchLlmResources() {
   return request(`${API_PROXY}/resource/api/resources?type=LLM_PROVIDER&page=1&pageSize=50`);
 }
 
+/* ─── MCP V2: Journey-Driven with Dynamic UI ─────────────────────────────── */
+
+export async function createMcpSessionV2(appId: string, payload: { customer_cpf?: string; channel?: string; product_key?: string }) {
+  const res = await fetch(`${API_PROXY}/context/api/v2/mcp-apps/${appId}/sessions`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'x-role': 'admin', 'x-actor-id': 'governance-console' },
+    body: JSON.stringify(payload),
+  });
+  const body = await parseJson(res);
+  if (!res.ok) throw new Error(body.message || 'Failed to create V2 session');
+  return body;
+}
+
+export async function sendMcpMessageV2(appId: string, sessionId: string, payload: { message: string; customerCpf?: string }) {
+  const res = await fetch(`${API_PROXY}/context/api/v2/mcp-apps/${appId}/sessions/${sessionId}/message`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'x-role': 'admin', 'x-actor-id': 'governance-console' },
+    body: JSON.stringify(payload),
+  });
+  const body = await parseJson(res);
+  if (!res.ok) throw new Error(body.message || 'V2 message failed');
+  return body;
+}
+
+export async function executeMcpActionV2(appId: string, sessionId: string, actionKey: string, payload?: { input?: Record<string, unknown> }) {
+  const res = await fetch(`${API_PROXY}/context/api/v2/mcp-apps/${appId}/sessions/${sessionId}/actions/${encodeURIComponent(actionKey)}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'x-role': 'admin', 'x-actor-id': 'governance-console' },
+    body: JSON.stringify(payload || {}),
+  });
+  const body = await parseJson(res);
+  if (!res.ok) throw new Error(body.message || 'V2 action failed');
+  return body;
+}
+
+export async function fetchMcpSessionStateV2(appId: string, sessionId: string) {
+  return request(`${API_PROXY}/context/api/v2/mcp-apps/${appId}/sessions/${sessionId}/state`);
+}
+
 /* ─── Memory Layer ────────────────────────────────────────────────────────── */
 
 export async function fetchSessionMemory(appId: string, sessionId: string) {

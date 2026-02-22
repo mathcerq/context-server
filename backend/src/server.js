@@ -1739,6 +1739,7 @@ const INTERNAL_SERVICE_MAP = {
   registry: process.env.REGISTRY_INTERNAL_BASE_URL || 'http://capability-registry:4200',
   journey: process.env.JOURNEY_INTERNAL_BASE_URL || 'http://journey-designer:4400',
   resource: process.env.RESOURCE_INTERNAL_BASE_URL || 'http://resource-registry:4500',
+  uicomponents: process.env.UI_COMPONENTS_INTERNAL_BASE_URL || 'http://ui-component-registry:4800',
 };
 
 app.post('/api/tools/chat', async (req, res) => {
@@ -1960,17 +1961,27 @@ app.get('/api/mcp/apps/:appId', async (req, res) => {
 app.patch('/api/mcp/apps/:appId', async (req, res) => {
   const err = ensureDb(res); if (err) return err;
   try {
-    const { name, description, domain, product_key, llm_resource_key, system_prompt, config_json, status } = req.body;
+    const { name, description, domain, product_key, llm_resource_key, system_prompt, config_json, status,
+            intent_prompt_template, default_domain_code, intent_confidence_threshold, fallback_journey_code, ui_theme, app_version } = req.body;
     const result = await pool.query(
       `UPDATE mcp_apps SET
         name = COALESCE($2, name), description = COALESCE($3, description),
         domain = COALESCE($4, domain), product_key = COALESCE($5, product_key),
         llm_resource_key = COALESCE($6, llm_resource_key), system_prompt = COALESCE($7, system_prompt),
         config_json = COALESCE($8::jsonb, config_json), status = COALESCE($9, status),
+        intent_prompt_template = COALESCE($10, intent_prompt_template),
+        default_domain_code = COALESCE($11, default_domain_code),
+        intent_confidence_threshold = COALESCE($12, intent_confidence_threshold),
+        fallback_journey_code = COALESCE($13, fallback_journey_code),
+        ui_theme = COALESCE($14, ui_theme),
+        app_version = COALESCE($15, app_version),
         updated_at = NOW()
        WHERE id = $1 RETURNING *`,
       [req.params.appId, name, description, domain, product_key, llm_resource_key, system_prompt,
-       config_json ? JSON.stringify(config_json) : null, status]
+       config_json ? JSON.stringify(config_json) : null, status,
+       intent_prompt_template, default_domain_code,
+       intent_confidence_threshold !== undefined ? intent_confidence_threshold : null,
+       fallback_journey_code, ui_theme, app_version]
     );
     if (!result.rowCount) return res.status(404).json({ message: 'MCP app not found' });
     return res.json(result.rows[0]);
@@ -2417,6 +2428,623 @@ app.get('/api/mcp/customers/:cpf/memory', async (req, res) => {
     return res.json(data);
   } catch (error) {
     return res.status(500).json({ message: 'Failed to load customer memory', error: error.message });
+  }
+});
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// ─── MCP V2: Journey-Driven with Dynamic UI ─────────────────────────────────
+// ═══════════════════════════════════════════════════════════════════════════════
+
+// Helper: log event to mcp_app_events
+async function logAppEvent(sessionId, eventType, eventData, durationMs) {
+  if (!pool) return;
+  pool.query(
+    'INSERT INTO mcp_app_events (session_id, event_type, event_data, duration_ms) VALUES ($1, $2, $3::jsonb, $4)',
+    [sessionId, eventType, JSON.stringify(eventData || {}), durationMs || null]
+  ).catch(e => console.error('logAppEvent error:', e.message));
+}
+
+// Helper: resolve UI component from ui-component-registry
+async function resolveUIComponent({ domainCode, productKey, journeyCode, stageCode, capabilityCode }) {
+  try {
+    const params = new URLSearchParams();
+    if (domainCode) params.set('domain_code', domainCode);
+    if (productKey) params.set('product_key', productKey);
+    if (journeyCode) params.set('journey_code', journeyCode);
+    if (stageCode) params.set('stage_code', stageCode);
+    if (capabilityCode) params.set('capability_code', capabilityCode);
+    const url = `${INTERNAL_SERVICE_MAP.uicomponents}/api/ui/resolve?${params.toString()}`;
+    const res = await fetch(url, {
+      headers: { 'x-role': 'admin', 'x-actor-id': 'mcp-app' },
+      signal: AbortSignal.timeout(5000)
+    });
+    if (!res.ok) return null;
+    return await res.json();
+  } catch {
+    return null;
+  }
+}
+
+// Helper: build V2 UI response block from UI resolver result + capability data
+function buildUIBlock(uiResult, capabilityOutputs, actions) {
+  if (!uiResult || !uiResult.component) {
+    return {
+      component: 'GenericFallbackPanel',
+      version: '1.0.0',
+      schema: {},
+      contract: { sections: [{ type: 'DETAIL', fields: Object.keys(capabilityOutputs || {}).map(k => ({ key: k, label: k })) }] },
+      data: capabilityOutputs || {},
+      actions: actions || [],
+      resolver_score: 0
+    };
+  }
+  const comp = uiResult.component;
+  return {
+    component: comp.componentCode || comp.component_code,
+    version: comp.componentVersion || comp.component_version || '1.0.0',
+    schema: comp.schemaJson || comp.schema_json || {},
+    contract: comp.contractJson || comp.contract_json || { sections: [] },
+    data: capabilityOutputs || {},
+    actions: actions || [],
+    resolver_score: uiResult.score || 0
+  };
+}
+
+// ─── V2 Session: create or resume ────────────────────────────────────────────
+
+app.post('/api/v2/mcp-apps/:appId/sessions', async (req, res) => {
+  const err = ensureDb(res); if (err) return err;
+  try {
+    const { customer_cpf, channel, product_key } = req.body;
+
+    // Validate app exists
+    const appResult = await pool.query('SELECT * FROM mcp_apps WHERE id = $1', [req.params.appId]);
+    if (!appResult.rowCount) return res.status(404).json({ message: 'MCP app not found' });
+    const mcpApp = appResult.rows[0];
+
+    // Try to resume existing active session for this CPF
+    if (customer_cpf) {
+      const existing = await pool.query(
+        `SELECT * FROM mcp_sessions WHERE app_id = $1 AND customer_cpf = $2 AND status = 'ACTIVE' ORDER BY updated_at DESC LIMIT 1`,
+        [mcpApp.id, customer_cpf]
+      );
+      if (existing.rowCount) {
+        const session = existing.rows[0];
+        return res.json({ session_id: session.id, status: session.status, resumed: true, journey_state: session.journey_code ? { journey_code: session.journey_code, journey_version: session.journey_version, stage_code: session.current_stage_key } : null });
+      }
+    }
+
+    // Create new session
+    const newSession = await pool.query(
+      `INSERT INTO mcp_sessions (app_id, customer_cpf, channel) VALUES ($1, $2, $3) RETURNING *`,
+      [mcpApp.id, customer_cpf || null, channel || 'web']
+    );
+    const session = newSession.rows[0];
+
+    return res.json({ session_id: session.id, status: session.status, resumed: false, journey_state: null });
+  } catch (error) {
+    return res.status(500).json({ message: 'Unable to create V2 session', error: error.message });
+  }
+});
+
+// ─── V2 Message: intent → journey → capabilities → UI resolve → response ────
+
+app.post('/api/v2/mcp-apps/:appId/sessions/:sessionId/message', async (req, res) => {
+  const err = ensureDb(res); if (err) return err;
+  try {
+    const { message, customerCpf } = req.body;
+    if (!message) return res.status(400).json({ message: 'message is required' });
+
+    // 1. Load app
+    const appResult = await pool.query('SELECT * FROM mcp_apps WHERE id = $1', [req.params.appId]);
+    if (!appResult.rowCount) return res.status(404).json({ message: 'MCP app not found' });
+    const mcpApp = appResult.rows[0];
+
+    // 2. Load session
+    const sResult = await pool.query('SELECT * FROM mcp_sessions WHERE id = $1 AND app_id = $2', [req.params.sessionId, mcpApp.id]);
+    if (!sResult.rowCount) return res.status(404).json({ message: 'Session not found' });
+    const session = sResult.rows[0];
+
+    // Bind CPF if provided and not yet bound
+    if (customerCpf && !session.customer_cpf) {
+      await pool.query('UPDATE mcp_sessions SET customer_cpf = $2 WHERE id = $1', [session.id, customerCpf]);
+      session.customer_cpf = customerCpf;
+    }
+
+    const history = session.history_json || [];
+
+    // 2b. Load structured memory + customer data
+    let mem = null;
+    let customerData = null;
+    let contextPack = '';
+    if (memory) {
+      try {
+        mem = await memory.loadMemory(session.id, session.customer_cpf);
+        if (session.customer_cpf) {
+          try { customerData = await fetchOperationalData(session.customer_cpf); } catch {}
+        }
+        contextPack = memory.buildContextPack(mem, mcpApp, customerData);
+      } catch (memErr) {
+        console.error('V2 memory load error:', memErr.message);
+      }
+    }
+
+    // 3. Intent classification via LLM
+    const domainCode = mcpApp.default_domain_code || mcpApp.domain;
+    const confidenceThreshold = mcpApp.intent_confidence_threshold || 0.4;
+    const classificationPrompt = mcpApp.intent_prompt_template || mcpApp.system_prompt || `Você é um classificador de intenções para atendimento ao cliente de telecomunicações.
+Analise a mensagem e retorne APENAS JSON com:
+{
+  "intent": "string (ex: suporte_fibra, consulta_fatura, segunda_via, cancelamento, upgrade_plano)",
+  "product_key": "string (produto mencionado ou null)",
+  "entities": { "cpf": "se mencionado", "protocolo": "se mencionado" },
+  "confidence": 0.0-1.0
+}
+Domínio: ${domainCode}. Produto: ${mcpApp.product_key}.
+Se a mensagem for uma saudação ou não tiver intenção clara, use intent "greeting" com confidence 0.3.`;
+
+    let intentResult;
+    const classificationStart = Date.now();
+    try {
+      const llmMessages = [
+        { role: 'system', content: classificationPrompt + contextPack },
+        ...history.slice(-10).map(h => ({ role: h.role, content: h.content })),
+        { role: 'user', content: message }
+      ];
+      intentResult = await callLLM(mcpApp.llm_resource_key, llmMessages);
+      await logAppEvent(session.id, 'intent_detected', {
+        intent: intentResult.intent, confidence: intentResult.confidence, entities: intentResult.entities, product_key: intentResult.product_key
+      }, Date.now() - classificationStart);
+    } catch (llmErr) {
+      const fallbackMsg = `Não consegui processar sua mensagem. Erro: ${llmErr.message}`;
+      const newHistory = [...history, { role: 'user', content: message }, { role: 'assistant', content: fallbackMsg }];
+      await pool.query('UPDATE mcp_sessions SET history_json = $2::jsonb, updated_at = NOW() WHERE id = $1', [session.id, JSON.stringify(newHistory)]);
+      await logAppEvent(session.id, 'intent_detected', { error: llmErr.message }, Date.now() - classificationStart);
+      return res.json({ session_id: session.id, chat_message: fallbackMsg, ui: null, journey_state: null, debug: { intent: null, capabilities_executed: [], tools_called: [], ui_resolver_score: 0 } });
+    }
+
+    // 4. Confidence check
+    if (!intentResult.intent || intentResult.confidence < confidenceThreshold || intentResult.intent === 'greeting') {
+      const clarifyMsg = intentResult.intent === 'greeting'
+        ? 'Olá! Sou o assistente MCP. Informe o CPF do cliente e descreva o motivo do atendimento.'
+        : 'Não entendi com clareza. Pode reformular sua pergunta?';
+      const newHistory = [...history, { role: 'user', content: message }, { role: 'assistant', content: clarifyMsg }];
+      await pool.query('UPDATE mcp_sessions SET history_json = $2::jsonb, updated_at = NOW() WHERE id = $1', [session.id, JSON.stringify(newHistory)]);
+      return res.json({
+        session_id: session.id,
+        chat_message: clarifyMsg,
+        ui: { component: 'ClarifyPanel', version: '1.0.0', schema: {}, contract: { sections: [] }, data: { message: clarifyMsg }, actions: [], resolver_score: 0 },
+        journey_state: session.journey_code ? { journey_code: session.journey_code, journey_version: session.journey_version, stage_code: session.current_stage_key } : null,
+        debug: { intent: intentResult, capabilities_executed: [], tools_called: [], ui_resolver_score: 0 }
+      });
+    }
+
+    // 5. Journey resolve/step
+    let journeyResult = null;
+    const productKey = intentResult.product_key || mcpApp.product_key;
+    try {
+      const journeyUrl = `${INTERNAL_SERVICE_MAP.journey}/api/journey/resolve`;
+      const journeyStart = Date.now();
+      const journeyRes = await fetch(journeyUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-role': 'admin', 'x-actor-id': 'mcp-app-v2' },
+        body: JSON.stringify({
+          domain: domainCode,
+          productKey,
+          actorRole: 'agent',
+          channel: session.channel || 'web',
+          intent: intentResult.intent,
+          stageHint: session.current_stage_key || null,
+          context: { cpf: session.customer_cpf, ...(session.context_json || {}), ...intentResult.entities }
+        }),
+        signal: AbortSignal.timeout(10000)
+      });
+      if (journeyRes.ok) {
+        journeyResult = await journeyRes.json();
+        await logAppEvent(session.id, 'journey_stepped', {
+          journey_code: journeyResult.journey?.journeyCode || journeyResult.journey?.code,
+          stage_code: journeyResult.stage?.stageKey,
+          stage_name: journeyResult.stage?.stageName,
+          steps_count: journeyResult.executionBlueprint?.steps?.length || 0
+        }, Date.now() - journeyStart);
+      }
+    } catch (journeyErr) {
+      console.error('V2 journey resolve error:', journeyErr.message);
+    }
+
+    // If no journey found and fallback configured, try fallback
+    if (!journeyResult && mcpApp.fallback_journey_code) {
+      try {
+        const fallbackUrl = `${INTERNAL_SERVICE_MAP.journey}/api/journey/resolve`;
+        const fbRes = await fetch(fallbackUrl, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'x-role': 'admin', 'x-actor-id': 'mcp-app-v2' },
+          body: JSON.stringify({ domain: domainCode, productKey, actorRole: 'agent', channel: session.channel || 'web', intent: mcpApp.fallback_journey_code, context: {} }),
+          signal: AbortSignal.timeout(10000)
+        });
+        if (fbRes.ok) journeyResult = await fbRes.json();
+      } catch {}
+    }
+
+    // 6. Execute capabilities from blueprint
+    const capabilities = [];
+    const toolsCalled = [];
+    if (journeyResult?.executionBlueprint?.steps?.length) {
+      for (const step of journeyResult.executionBlueprint.steps) {
+        const capStart = Date.now();
+        await logAppEvent(session.id, 'capability_started', { capability_key: step.capabilityKey });
+        try {
+          const execUrl = `${INTERNAL_SERVICE_MAP.registry}/execute`;
+          const execRes = await fetch(execUrl, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'x-role': 'admin', 'x-actor-id': 'mcp-app-v2' },
+            body: JSON.stringify({
+              capability_key: step.capabilityKey,
+              version: step.resolvedVersion || null,
+              invocation_source: 'mcp-v2',
+              correlation_id: session.id,
+              input_json: step.inputPreview || {},
+              requested_by: 'mcp-app-v2'
+            }),
+            signal: AbortSignal.timeout(15000)
+          });
+          const execData = await execRes.json();
+          const capDuration = Date.now() - capStart;
+          const capEntry = {
+            capabilityKey: step.capabilityKey,
+            status: execData.status || (execRes.ok ? 'SUCCEEDED' : 'FAILED'),
+            duration_ms: capDuration,
+            output: execData.output_json || execData
+          };
+          capabilities.push(capEntry);
+
+          // Track tools invoked by capability
+          if (execData.tools_invoked) {
+            for (const t of execData.tools_invoked) toolsCalled.push(t);
+            await logAppEvent(session.id, 'tool_invoked', { capability_key: step.capabilityKey, tools: execData.tools_invoked }, capDuration);
+          }
+
+          await logAppEvent(session.id, 'capability_completed', {
+            capability_key: step.capabilityKey, status: capEntry.status, duration_ms: capDuration
+          }, capDuration);
+        } catch (execErr) {
+          capabilities.push({ capabilityKey: step.capabilityKey, status: 'FAILED', error: execErr.message });
+          await logAppEvent(session.id, 'capability_completed', { capability_key: step.capabilityKey, status: 'FAILED', error: execErr.message }, Date.now() - capStart);
+        }
+      }
+    }
+
+    // Build merged capability output for UI data binding
+    const capabilityOutputs = {};
+    for (const cap of capabilities) {
+      if (cap.status === 'SUCCEEDED' && cap.output) {
+        capabilityOutputs[cap.capabilityKey] = cap.output;
+      }
+    }
+
+    // 7. Resolve UI component
+    const stageCode = journeyResult?.stage?.stageKey;
+    const journeyCode = journeyResult?.journey?.journeyCode || journeyResult?.journey?.code;
+    const firstCapability = capabilities.length > 0 ? capabilities[0].capabilityKey : null;
+
+    // Build actions from execution blueprint transitions + manual gates
+    const uiActions = [];
+    if (journeyResult?.executionBlueprint?.transitionCandidates) {
+      for (const t of journeyResult.executionBlueprint.transitionCandidates) {
+        if (t.conditionPass) {
+          uiActions.push({
+            action_key: `transition_${t.to}`,
+            label: t.description || t.to,
+            style: 'secondary',
+            capability_code: null,
+            requires_confirmation: false,
+            input_schema: {}
+          });
+        }
+      }
+    }
+    // Manual approval gate capabilities as actions
+    const executedKeys = new Set(capabilities.map(c => c.capabilityKey));
+    if (journeyResult?.executionBlueprint?.steps) {
+      for (const step of journeyResult.executionBlueprint.steps) {
+        if (!executedKeys.has(step.capabilityKey) && step.gate?.type === 'MANUAL_APPROVAL') {
+          uiActions.push({
+            action_key: step.capabilityKey,
+            label: step.capabilityKey.replace(/-|_/g, ' ').replace(/\b\w/g, c => c.toUpperCase()),
+            style: 'primary',
+            capability_code: step.capabilityKey,
+            requires_confirmation: true,
+            input_schema: step.inputPreview || {}
+          });
+        }
+      }
+    }
+
+    const uiResolveStart = Date.now();
+    const uiResult = await resolveUIComponent({
+      domainCode,
+      productKey,
+      journeyCode,
+      stageCode,
+      capabilityCode: firstCapability
+    });
+    const uiBlock = buildUIBlock(uiResult, capabilityOutputs, uiActions);
+    await logAppEvent(session.id, 'ui_resolved', {
+      component: uiBlock.component, score: uiBlock.resolver_score, had_match: !!uiResult
+    }, Date.now() - uiResolveStart);
+
+    // 8. Build LLM summary message
+    let chatMessage = 'Processamento concluído.';
+    try {
+      const summaryMessages = [
+        {
+          role: 'system',
+          content: `Resuma brevemente os resultados para o atendente, em português. Seja conciso (1-2 frases). Inclua dados relevantes se disponíveis. Retorne JSON: { "message": "string" }`
+        },
+        {
+          role: 'user',
+          content: JSON.stringify({
+            intent: intentResult,
+            journey: journeyResult ? { name: journeyResult.journey?.name, stage: journeyResult.stage?.stageName } : null,
+            capabilities: capabilities.map(c => ({ key: c.capabilityKey, status: c.status, output: c.output }))
+          })
+        }
+      ];
+      const summary = await callLLM(mcpApp.llm_resource_key, summaryMessages);
+      chatMessage = summary.message || chatMessage;
+    } catch {
+      const succeeded = capabilities.filter(c => c.status === 'SUCCEEDED').length;
+      const failed = capabilities.filter(c => c.status === 'FAILED').length;
+      chatMessage = `Intent: ${intentResult.intent} (${(intentResult.confidence * 100).toFixed(0)}%). ${succeeded} capabilities executadas${failed ? `, ${failed} falhas` : ''}.`;
+    }
+
+    // 9. Update session
+    const newHistory = [
+      ...history,
+      { role: 'user', content: message },
+      { role: 'assistant', content: chatMessage, meta: { intent: intentResult, capabilities: capabilities.map(c => ({ key: c.capabilityKey, status: c.status })) } }
+    ];
+    const newContext = { ...(session.context_json || {}), ...capabilityOutputs };
+    const newStageKey = journeyResult?.stage?.stageKey || session.current_stage_key;
+    const newJourneyId = journeyResult?.journey?.id || session.current_journey_id;
+
+    await pool.query(
+      `UPDATE mcp_sessions SET
+        history_json = $2::jsonb, context_json = $3::jsonb, current_stage_key = $4,
+        current_journey_id = $5, journey_code = $6, journey_version = $7,
+        last_ui_json = $8::jsonb, updated_at = NOW()
+       WHERE id = $1`,
+      [session.id, JSON.stringify(newHistory), JSON.stringify(newContext), newStageKey,
+       newJourneyId, journeyCode || session.journey_code,
+       journeyResult?.version?.version || session.journey_version,
+       JSON.stringify(uiBlock)]
+    );
+
+    // 10. Persist memory (non-blocking)
+    if (memory) {
+      const turnIndex = history.length;
+      const memOps = [
+        memory.saveConversationalMemory(session.id, { turnIndex, role: 'user', content: message, intent: intentResult?.intent, confidence: intentResult?.confidence }),
+        memory.saveConversationalMemory(session.id, { turnIndex: turnIndex + 1, role: 'assistant', content: chatMessage, capabilitiesUsed: capabilities.filter(c => c.status === 'SUCCEEDED').map(c => c.capabilityKey), journeyStage: newStageKey })
+      ];
+      if (journeyResult?.stage) memOps.push(memory.saveJourneyState(session.id, journeyResult, capabilities, session.current_stage_key));
+      if (session.customer_cpf) memOps.push(memory.updateCustomerMemory(session.customer_cpf, session.id, intentResult, capabilities));
+      if (turnIndex > 15) memOps.push(memory.summarizeOlderTurns(session.id, (msgs) => callLLM(mcpApp.llm_resource_key, msgs)));
+      Promise.all(memOps).catch(err => console.error('V2 memory persist error:', err.message));
+    }
+
+    // 11. Return V2 response
+    const journeyState = journeyResult ? {
+      journey_code: journeyCode,
+      journey_version: journeyResult.version?.version || null,
+      stage_code: journeyResult.stage?.stageKey,
+      stage_name: journeyResult.stage?.stageName,
+      stage_type: journeyResult.stage?.stageType,
+      transitions: (journeyResult.executionBlueprint?.transitionCandidates || []).map(t => ({ to: t.to, description: t.description || t.to }))
+    } : null;
+
+    return res.json({
+      session_id: session.id,
+      chat_message: chatMessage,
+      ui: uiBlock,
+      journey_state: journeyState,
+      debug: {
+        intent: intentResult,
+        capabilities_executed: capabilities.map(c => c.capabilityKey),
+        tools_called: toolsCalled,
+        ui_resolver_score: uiBlock.resolver_score
+      }
+    });
+  } catch (error) {
+    return res.status(500).json({ message: 'V2 message processing failed', error: error.message });
+  }
+});
+
+// ─── V2 Action: execute UI action → capability → re-resolve UI ──────────────
+
+app.post('/api/v2/mcp-apps/:appId/sessions/:sessionId/actions/:actionKey', async (req, res) => {
+  const err = ensureDb(res); if (err) return err;
+  try {
+    const { input } = req.body;
+    const { appId, sessionId, actionKey } = req.params;
+
+    // Load app + session
+    const appResult = await pool.query('SELECT * FROM mcp_apps WHERE id = $1', [appId]);
+    if (!appResult.rowCount) return res.status(404).json({ message: 'MCP app not found' });
+    const mcpApp = appResult.rows[0];
+
+    const sResult = await pool.query('SELECT * FROM mcp_sessions WHERE id = $1 AND app_id = $2', [sessionId, mcpApp.id]);
+    if (!sResult.rowCount) return res.status(404).json({ message: 'Session not found' });
+    const session = sResult.rows[0];
+    const lastUI = session.last_ui_json || {};
+
+    // Find action in last UI
+    const action = (lastUI.actions || []).find(a => a.action_key === actionKey);
+    const capabilityKey = action?.capability_code || actionKey;
+
+    await logAppEvent(session.id, 'action_clicked', { action_key: actionKey, capability_code: capabilityKey });
+
+    // Execute capability
+    const capStart = Date.now();
+    let capResult = { capabilityKey, status: 'SKIPPED', output: null };
+
+    if (capabilityKey && !actionKey.startsWith('transition_')) {
+      await logAppEvent(session.id, 'capability_started', { capability_key: capabilityKey });
+      try {
+        const execUrl = `${INTERNAL_SERVICE_MAP.registry}/execute`;
+        const execRes = await fetch(execUrl, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'x-role': 'admin', 'x-actor-id': 'mcp-app-v2' },
+          body: JSON.stringify({
+            capability_key: capabilityKey,
+            invocation_source: 'mcp-v2-action',
+            correlation_id: session.id,
+            input_json: input || {},
+            requested_by: 'mcp-app-v2'
+          }),
+          signal: AbortSignal.timeout(15000)
+        });
+        const execData = await execRes.json();
+        capResult = {
+          capabilityKey,
+          status: execData.status || (execRes.ok ? 'SUCCEEDED' : 'FAILED'),
+          duration_ms: Date.now() - capStart,
+          output: execData.output_json || execData
+        };
+        await logAppEvent(session.id, 'capability_completed', {
+          capability_key: capabilityKey, status: capResult.status, duration_ms: capResult.duration_ms
+        }, capResult.duration_ms);
+      } catch (execErr) {
+        capResult = { capabilityKey, status: 'FAILED', error: execErr.message };
+        await logAppEvent(session.id, 'capability_completed', { capability_key: capabilityKey, status: 'FAILED', error: execErr.message }, Date.now() - capStart);
+      }
+    }
+
+    // Update context with action result
+    const newContext = { ...(session.context_json || {}) };
+    if (capResult.status === 'SUCCEEDED' && capResult.output) {
+      newContext[capResult.capabilityKey] = capResult.output;
+    }
+
+    // Check journey transitions (action may advance stage)
+    let journeyResult = null;
+    const domainCode = mcpApp.default_domain_code || mcpApp.domain;
+    if (actionKey.startsWith('transition_')) {
+      const targetStage = actionKey.replace('transition_', '');
+      try {
+        const journeyUrl = `${INTERNAL_SERVICE_MAP.journey}/api/journey/resolve`;
+        const jRes = await fetch(journeyUrl, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'x-role': 'admin', 'x-actor-id': 'mcp-app-v2' },
+          body: JSON.stringify({ domain: domainCode, productKey: mcpApp.product_key, actorRole: 'agent', channel: session.channel || 'web', intent: null, stageHint: targetStage, context: newContext }),
+          signal: AbortSignal.timeout(10000)
+        });
+        if (jRes.ok) {
+          journeyResult = await jRes.json();
+          await logAppEvent(session.id, 'journey_stepped', { stage_code: journeyResult.stage?.stageKey, trigger: 'action_transition' });
+        }
+      } catch {}
+    }
+
+    // Re-resolve UI component
+    const stageCode = journeyResult?.stage?.stageKey || session.current_stage_key;
+    const journeyCode = journeyResult?.journey?.journeyCode || journeyResult?.journey?.code || session.journey_code;
+
+    const uiResult = await resolveUIComponent({
+      domainCode,
+      productKey: mcpApp.product_key,
+      journeyCode,
+      stageCode,
+      capabilityCode: capResult.capabilityKey
+    });
+
+    const capabilityOutputs = { ...newContext };
+    const uiBlock = buildUIBlock(uiResult, capabilityOutputs, lastUI.actions || []);
+    await logAppEvent(session.id, 'ui_resolved', { component: uiBlock.component, score: uiBlock.resolver_score, trigger: 'action' });
+
+    // Update session
+    const history = session.history_json || [];
+    const newHistory = [...history, { role: 'system', content: `Ação: ${actionKey} → ${capResult.status}`, meta: { action: actionKey, capability: capResult } }];
+    const newStageKey = journeyResult?.stage?.stageKey || session.current_stage_key;
+
+    await pool.query(
+      `UPDATE mcp_sessions SET history_json = $2::jsonb, context_json = $3::jsonb, current_stage_key = $4,
+       journey_code = $5, last_ui_json = $6::jsonb, updated_at = NOW() WHERE id = $1`,
+      [session.id, JSON.stringify(newHistory), JSON.stringify(newContext), newStageKey,
+       journeyCode || session.journey_code, JSON.stringify(uiBlock)]
+    );
+
+    // Build journey state
+    const journeyState = journeyResult ? {
+      journey_code: journeyCode,
+      journey_version: journeyResult.version?.version || session.journey_version,
+      stage_code: journeyResult.stage?.stageKey,
+      stage_name: journeyResult.stage?.stageName,
+      stage_type: journeyResult.stage?.stageType,
+      transitions: (journeyResult.executionBlueprint?.transitionCandidates || []).map(t => ({ to: t.to, description: t.description || t.to }))
+    } : (session.journey_code ? { journey_code: session.journey_code, journey_version: session.journey_version, stage_code: newStageKey } : null);
+
+    return res.json({
+      session_id: session.id,
+      chat_message: `Ação ${actionKey} executada: ${capResult.status}`,
+      ui: uiBlock,
+      journey_state: journeyState,
+      debug: {
+        intent: null,
+        capabilities_executed: capResult.status !== 'SKIPPED' ? [capResult.capabilityKey] : [],
+        tools_called: [],
+        ui_resolver_score: uiBlock.resolver_score
+      }
+    });
+  } catch (error) {
+    return res.status(500).json({ message: 'V2 action execution failed', error: error.message });
+  }
+});
+
+// ─── V2 State: session snapshot ──────────────────────────────────────────────
+
+app.get('/api/v2/mcp-apps/:appId/sessions/:sessionId/state', async (req, res) => {
+  const err = ensureDb(res); if (err) return err;
+  try {
+    const { appId, sessionId } = req.params;
+
+    const sResult = await pool.query('SELECT * FROM mcp_sessions WHERE id = $1 AND app_id = $2', [sessionId, appId]);
+    if (!sResult.rowCount) return res.status(404).json({ message: 'Session not found' });
+    const session = sResult.rows[0];
+
+    // Load events (last 50)
+    const eventsResult = await pool.query(
+      'SELECT * FROM mcp_app_events WHERE session_id = $1 ORDER BY created_at DESC LIMIT 50',
+      [session.id]
+    );
+
+    // Load memory snapshot
+    let memorySnapshot = null;
+    if (memory) {
+      try {
+        const mem = await memory.getSessionMemory(session.id);
+        memorySnapshot = {
+          turnCount: mem?.conversational?.turnCount || 0,
+          customerMemoryItems: Object.keys(mem?.customer?.learnedFacts || {}).length + Object.keys(mem?.customer?.riskFlags || {}).length,
+          journeyStagesVisited: mem?.journeyState?.stagesVisited?.length || 0
+        };
+      } catch {}
+    }
+
+    return res.json({
+      session_id: session.id,
+      status: session.status,
+      journey_state: session.journey_code ? {
+        journey_code: session.journey_code,
+        journey_version: session.journey_version,
+        stage_code: session.current_stage_key
+      } : null,
+      last_ui: session.last_ui_json || null,
+      memory: memorySnapshot,
+      events: eventsResult.rows.reverse()
+    });
+  } catch (error) {
+    return res.status(500).json({ message: 'Unable to load session state', error: error.message });
   }
 });
 
