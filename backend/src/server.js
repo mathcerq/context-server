@@ -3309,9 +3309,10 @@ app.post('/eoiw/sessions', async (req, res) => {
 
     let customerId = null;
     let customerName = null;
+    const cpfDigits = customer_cpf ? customer_cpf.replace(/\D/g, '') : null;
 
-    if (customer_cpf) {
-      const custResult = await pool.query('SELECT customer_id, full_name FROM customers WHERE cpf = $1', [customer_cpf]);
+    if (cpfDigits) {
+      const custResult = await pool.query('SELECT customer_id, full_name FROM customers WHERE cpf = $1', [cpfDigits]);
       if (custResult.rows[0]) {
         customerId = custResult.rows[0].customer_id;
         customerName = custResult.rows[0].full_name;
