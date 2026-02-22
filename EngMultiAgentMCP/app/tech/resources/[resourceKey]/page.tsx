@@ -276,8 +276,30 @@ export default function ResourceDetailPage({ params }: { params: { resourceKey: 
       const headers: Record<string, string> = {};
       if (authType === 'JWT' && authRef) headers['Authorization'] = `Bearer ${authRef}`;
       if (authType === 'API_KEY' && authRef) headers['x-api-key'] = authRef;
-      const res = await fetch(url, { method: httpMethod === 'POST' ? 'POST' : 'GET', headers, signal: AbortSignal.timeout(10000) });
-      setTestResult({ ok: res.ok, message: `Status: ${res.status} ${res.statusText}` });
+
+      const fetchOpts: RequestInit = { method: httpMethod === 'POST' ? 'POST' : 'GET', headers, signal: AbortSignal.timeout(10000) };
+
+      // For LLM providers, send a minimal chat completions body
+      if (type === 'LLM_PROVIDER' && httpMethod === 'POST') {
+        let model = 'gpt-4o';
+        try { const conn = JSON.parse(connectionJson); if (conn.model) model = conn.model; } catch {}
+        headers['Content-Type'] = 'application/json';
+        fetchOpts.body = JSON.stringify({
+          model,
+          messages: [{ role: 'user', content: 'ping' }],
+          max_tokens: 5,
+        });
+      }
+
+      const res = await fetch(url, fetchOpts);
+      if (res.ok) {
+        const data = await res.json().catch(() => null);
+        const content = data?.choices?.[0]?.message?.content;
+        setTestResult({ ok: true, message: content ? `Status: ${res.status} OK — "${content}"` : `Status: ${res.status} ${res.statusText}` });
+      } else {
+        const errText = await res.text().catch(() => '');
+        setTestResult({ ok: false, message: `Status: ${res.status} ${res.statusText}${errText ? ` — ${errText.slice(0, 200)}` : ''}` });
+      }
     } catch (err) {
       setTestResult({ ok: false, message: (err as Error).message });
     } finally {

@@ -2057,20 +2057,41 @@ Se nenhuma tool se aplica, use action "chat" e responda normalmente em "summary"
 
 app.post('/api/test-connection', async (req, res) => {
   try {
-    const { url, method = 'GET', authType, authRef } = req.body;
+    const { url, method = 'GET', authType, authRef, resourceType, connection } = req.body;
     if (!url) return res.status(400).json({ message: 'url is required' });
 
     const headers = {};
     if (authType === 'JWT' && authRef) headers['Authorization'] = `Bearer ${authRef}`;
     if (authType === 'API_KEY' && authRef) headers['x-api-key'] = authRef;
 
-    const upstream = await fetch(url, {
+    const fetchOpts = {
       method: method === 'POST' ? 'POST' : 'GET',
       headers,
       signal: AbortSignal.timeout(10000)
-    });
+    };
 
-    return res.json({ ok: upstream.ok, status: upstream.status, statusText: upstream.statusText });
+    // For LLM providers, send a minimal chat completions body
+    if (resourceType === 'LLM_PROVIDER' && method === 'POST') {
+      const model = connection?.model || 'gpt-4o';
+      headers['Content-Type'] = 'application/json';
+      fetchOpts.body = JSON.stringify({
+        model,
+        messages: [{ role: 'user', content: 'ping' }],
+        max_tokens: 5,
+      });
+    }
+
+    const upstream = await fetch(url, fetchOpts);
+    let responsePreview = '';
+    if (upstream.ok) {
+      try {
+        const data = await upstream.json();
+        const content = data?.choices?.[0]?.message?.content;
+        if (content) responsePreview = content;
+      } catch {}
+    }
+
+    return res.json({ ok: upstream.ok, status: upstream.status, statusText: upstream.statusText, preview: responsePreview });
   } catch (error) {
     return res.json({ ok: false, status: 0, statusText: error.message });
   }

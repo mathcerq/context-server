@@ -290,10 +290,10 @@ function ResourceDrawer({
       const res = await fetch('/api/proxy/context/api/test-connection', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ url: endpointUrl, method: httpMethod, authType, authRef }),
+        body: JSON.stringify({ url: endpointUrl, method: httpMethod, authType, authRef, resourceType: rType, connection: (() => { try { return JSON.parse(connectionJson); } catch { return {}; } })() }),
       });
       const data = await res.json();
-      setTestResult({ ok: data.ok, msg: `Status: ${data.status} ${data.statusText}` });
+      setTestResult({ ok: data.ok, msg: `Status: ${data.status} ${data.statusText}${data.preview ? ` — "${data.preview}"` : ''}` });
     } catch (err) {
       setTestResult({ ok: false, msg: (err as Error).message });
     } finally {
