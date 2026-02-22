@@ -181,6 +181,32 @@ router.patch('/capabilities/:capabilityKey', async (req, res) => {
   return res.json(updated.rows[0]);
 });
 
+router.delete('/capabilities/:capabilityKey', async (req, res) => {
+  if (!(await requirePermission(req, res, 'capability:write'))) return;
+
+  const existing = await pool.query('SELECT * FROM capabilities WHERE capability_key = $1', [req.params.capabilityKey]);
+  if (!existing.rowCount) return res.status(404).json({ message: 'Capability not found' });
+
+  const cap = existing.rows[0];
+  if (cap.status !== 'DRAFT') {
+    return res.status(409).json({ message: 'Only DRAFT capabilities can be deleted' });
+  }
+
+  await pool.query('DELETE FROM capabilities WHERE capability_key = $1', [req.params.capabilityKey]);
+
+  const actor = headerActor(req);
+  await logAudit({
+    ...actor,
+    action: 'capability.delete',
+    entityType: 'capability',
+    entityId: cap.capability_id,
+    beforeJson: cap,
+    afterJson: null
+  });
+
+  return res.json({ message: 'Capability deleted', capability_key: req.params.capabilityKey });
+});
+
 router.get('/capabilities/:capabilityKey/versions', async (req, res) => {
   if (!(await requirePermission(req, res, 'capability:read'))) return;
 

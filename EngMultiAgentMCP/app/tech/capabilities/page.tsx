@@ -79,6 +79,26 @@ async function fetchLLMResources(): Promise<LLMResource[]> {
 
 function CatalogTab() {
   const query = useQuery({ queryKey: ['capabilitiesList'], queryFn: fetchCapabilities });
+  const [deleting, setDeleting] = useState<string | null>(null);
+
+  const handleDelete = async (capabilityKey: string) => {
+    if (!confirm(`Excluir capability "${capabilityKey}"?`)) return;
+    setDeleting(capabilityKey);
+    try {
+      const res = await fetch(`${PROXY}/registry/capabilities/${encodeURIComponent(capabilityKey)}`, {
+        method: 'DELETE',
+        headers: { 'x-role': 'admin', 'x-actor-id': 'eng-portal' },
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        alert(err.message || 'Erro ao excluir');
+        return;
+      }
+      query.refetch();
+    } finally {
+      setDeleting(null);
+    }
+  };
 
   if (query.isLoading) return <div className="rounded-2xl border border-border bg-surface-raised p-6">Loading capabilities...</div>;
   if (query.isError) return <div className="rounded-2xl border border-rose-500/30 bg-rose-500/10 p-6 text-rose-300">Failed to load capabilities.</div>;
@@ -92,6 +112,7 @@ function CatalogTab() {
             <th className="pb-2">Name</th>
             <th className="pb-2">Owner</th>
             <th className="pb-2">Status</th>
+            <th className="pb-2"></th>
           </tr>
         </thead>
         <tbody>
@@ -101,6 +122,17 @@ function CatalogTab() {
               <td className="py-3">{cap.display_name}</td>
               <td className="py-3">{cap.owner_team}</td>
               <td className="py-3"><StatusBadge value={cap.status} /></td>
+              <td className="py-3 text-right">
+                {cap.status === 'DRAFT' && (
+                  <button
+                    onClick={() => handleDelete(cap.capability_key)}
+                    disabled={deleting === cap.capability_key}
+                    className="px-2.5 py-1 rounded-md bg-rose-600/20 text-rose-300 text-xs font-semibold hover:bg-rose-600/40 disabled:opacity-40 transition-colors"
+                  >
+                    {deleting === cap.capability_key ? 'Excluindo...' : 'Excluir'}
+                  </button>
+                )}
+              </td>
             </tr>
           ))}
         </tbody>
