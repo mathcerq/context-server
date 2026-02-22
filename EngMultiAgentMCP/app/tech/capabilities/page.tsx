@@ -169,8 +169,8 @@ export default function CapabilitiesCatalogPage() {
                         </button>
                       )}
 
-                      {/* Excluir — apenas DRAFT */}
-                      {status === 'DRAFT' && (
+                      {/* Excluir — DRAFT ou DEPRECATED */}
+                      {(status === 'DRAFT' || status === 'DEPRECATED') && (
                         <button
                           onClick={() => setModal({ type: 'delete', capabilityKey: cap.capability_key })}
                           disabled={isBusy}

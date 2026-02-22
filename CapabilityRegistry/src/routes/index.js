@@ -188,8 +188,8 @@ router.delete('/capabilities/:capabilityKey', async (req, res) => {
   if (!existing.rowCount) return res.status(404).json({ message: 'Capability not found' });
 
   const cap = existing.rows[0];
-  if (cap.status !== 'DRAFT') {
-    return res.status(409).json({ message: 'Only DRAFT capabilities can be deleted' });
+  if (cap.status === 'ACTIVE') {
+    return res.status(409).json({ message: 'Cannot delete ACTIVE capabilities. Deprecate first.' });
   }
 
   await pool.query('DELETE FROM capabilities WHERE capability_key = $1', [req.params.capabilityKey]);
