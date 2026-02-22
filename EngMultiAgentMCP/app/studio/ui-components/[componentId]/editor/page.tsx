@@ -9,11 +9,13 @@ import {
   fetchUIComponentActions, addUIComponentAction, deleteUIComponentAction,
   fetchUIComponentBindings, addUIComponentBinding, deleteUIComponentBinding,
   autoSaveUIComponentDraft, fetchCapabilityCatalog, resolveUIComponent,
+  simulateUIComponent,
 } from '@/lib/api';
+import { UIPreviewRenderer } from '@/components/ui-preview-renderer';
 
 const API_PROXY = '/api/proxy';
 const SECTION_TYPES = ['HEADER', 'TABLE', 'KPI', 'FORM', 'DETAIL', 'ACTION_BAR', 'CUSTOM'];
-const TABS = ['Identity', 'Schema', 'Layout', 'Actions', 'Bindings'] as const;
+const TABS = ['Identity', 'Schema', 'Layout', 'Actions', 'Bindings', 'Simulate'] as const;
 type Tab = typeof TABS[number];
 
 export default function UIComponentEditorPage({ params }: { params: { componentId: string } }) {
@@ -49,12 +51,24 @@ export default function UIComponentEditorPage({ params }: { params: { componentI
   const [resolveResult, setResolveResult] = useState<any>(null);
   const [resolving, setResolving] = useState(false);
 
+  // Simulate tab
+  const [simLlmKey, setSimLlmKey] = useState('');
+  const [simContext, setSimContext] = useState('');
+  const [simulating, setSimulating] = useState(false);
+  const [simResult, setSimResult] = useState<{ mock_data: any; schema: any; contract: any } | null>(null);
+  const [simError, setSimError] = useState<string | null>(null);
+  const [llmResources, setLlmResources] = useState<any[]>([]);
+
   // Section editor
   const [showAddSection, setShowAddSection] = useState(false);
   const [sectionForm, setSectionForm] = useState({ type: 'DETAIL', title: '' });
 
   useEffect(() => {
     fetchCapabilityCatalog().then(d => setCapabilities(d.items || [])).catch(() => {});
+    fetch(`${API_PROXY}/resource/api/resources?type=LLM_PROVIDER&page=1&pageSize=50`)
+      .then(r => r.json())
+      .then(d => setLlmResources(d.items || []))
+      .catch(() => {});
   }, []);
 
   // Sync version data to local state
@@ -166,6 +180,27 @@ export default function UIComponentEditorPage({ params }: { params: { componentI
       setResolveResult({ error: (err as Error).message });
     } finally {
       setResolving(false);
+    }
+  };
+
+  const handleSimulate = async () => {
+    setSimulating(true);
+    setSimError(null);
+    setSimResult(null);
+    try {
+      const schemaJson = JSON.parse(schemaText);
+      const contractJson = { sections: contractSections };
+      const result = await simulateUIComponent({
+        schema_json: schemaJson,
+        contract_json: contractJson,
+        llm_resource_key: simLlmKey,
+        context: simContext || undefined,
+      });
+      setSimResult(result);
+    } catch (err) {
+      setSimError((err as Error).message);
+    } finally {
+      setSimulating(false);
     }
   };
 
@@ -555,6 +590,70 @@ export default function UIComponentEditorPage({ params }: { params: { componentI
                       {addingBinding ? 'Adding...' : 'Add'}
                     </button>
                   </div>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* ── Tab: Simulate ── */}
+        {activeTab === 'Simulate' && (
+          <div className="space-y-4">
+            <h4 className="text-sm font-semibold">LLM Simulator</h4>
+            <p className="text-xs text-muted">Generate realistic mock data using an LLM and preview how the component renders.</p>
+
+            <div className="grid grid-cols-1 gap-3">
+              <div>
+                <label className="text-xs text-muted uppercase block mb-1">LLM Resource *</label>
+                <select value={simLlmKey} onChange={e => setSimLlmKey(e.target.value)}
+                  className="w-full rounded-md px-3 py-2 bg-surface-hover text-sm border border-slate-600/40 focus:outline-none focus:ring-2 focus:ring-accent/60">
+                  <option value="">Select LLM resource...</option>
+                  {llmResources.map((r: any) => (
+                    <option key={r.resourceKey || r.resource_key} value={r.resourceKey || r.resource_key}>
+                      {r.name || r.display_name || r.resourceKey || r.resource_key}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="text-xs text-muted uppercase block mb-1">Context / Description</label>
+                <textarea value={simContext} onChange={e => setSimContext(e.target.value)} rows={2}
+                  placeholder="e.g. Simulate a billing dashboard for a telecom customer with overdue invoices"
+                  className="w-full rounded-md px-3 py-2 bg-surface-hover text-sm border border-slate-600/40 focus:outline-none focus:ring-2 focus:ring-accent/60" />
+              </div>
+            </div>
+
+            <button onClick={handleSimulate} disabled={simulating || !simLlmKey || schemaFields.length === 0}
+              className="px-4 py-2 rounded-md bg-accent text-white text-xs font-semibold disabled:opacity-40 hover:opacity-90 transition-opacity">
+              {simulating ? 'Generating...' : 'Generate Mock Data'}
+            </button>
+
+            {schemaFields.length === 0 && (
+              <p className="text-xs text-amber-300">Define a valid JSON Schema in the Schema tab first.</p>
+            )}
+
+            {simError && (
+              <div className="rounded-lg px-3 py-2 text-xs bg-rose-500/10 border border-rose-500/30 text-rose-300">{simError}</div>
+            )}
+
+            {simResult && (
+              <div className="space-y-4">
+                <div>
+                  <h4 className="text-xs font-semibold text-muted uppercase mb-2">Preview</h4>
+                  <UIPreviewRenderer
+                    component={component.component_code}
+                    version={version.version}
+                    schema={simResult.schema}
+                    contract={simResult.contract}
+                    data={simResult.mock_data}
+                    actions={actions.map((a: any) => ({ label: a.label, style: a.style, requires_confirmation: a.confirmation_required }))}
+                  />
+                </div>
+                <div>
+                  <h4 className="text-xs font-semibold text-muted uppercase mb-2">Raw Mock Data</h4>
+                  <pre className="p-3 rounded-lg bg-surface-hover text-xs font-mono overflow-auto max-h-64 border border-slate-600/30">
+                    {JSON.stringify(simResult.mock_data, null, 2)}
+                  </pre>
                 </div>
               </div>
             )}

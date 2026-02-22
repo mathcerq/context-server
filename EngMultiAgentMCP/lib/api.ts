@@ -496,6 +496,19 @@ export async function autoSaveUIComponentDraft(componentId: string, versionId: s
   return body;
 }
 
+export async function simulateUIComponent(params: {
+  schema_json: object; contract_json?: object; llm_resource_key: string; context?: string;
+}) {
+  const res = await fetch(`${API_PROXY}/context/api/ui-components/simulate`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(params),
+  });
+  const body = await parseJson(res);
+  if (!res.ok) throw new Error(body.message || 'Simulation failed');
+  return body;
+}
+
 export async function previewUIComponent(componentId: string, versionId: string, mockPayload: object) {
   const res = await fetch(`${API_PROXY}/uicomponents/api/components/${componentId}/versions/${versionId}/preview`, {
     method: 'POST',
@@ -505,4 +518,14 @@ export async function previewUIComponent(componentId: string, versionId: string,
   const body = await parseJson(res);
   if (!res.ok) throw new Error(body.message || 'Preview failed');
   return body;
+}
+
+/* ─── Governance Plans (stub — no backend yet) ─────────────────────────────── */
+
+export async function fetchPlans() {
+  return { items: [] };
+}
+
+export async function fetchPlan(planId: string) {
+  return { plan: { id: planId, plan_id: planId, name: 'N/A', status: 'DRAFT', intent: '', requested_role: '', correlation_id: '' } as any, steps: [] };
 }
