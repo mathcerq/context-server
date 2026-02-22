@@ -1278,6 +1278,160 @@ Regras:
   }
 });
 
+// ─── Journey: AI Generate ─────────────────────────────────────────────────────
+
+const JOURNEY_GENERATION_SYSTEM_PROMPT = `Voce e um arquiteto de jornadas de atendimento ao cliente para uma plataforma de CRM/Telco.
+Dada uma lista de capabilities disponiveis e um caso de uso, gere uma jornada completa no formato GraphJson.
+
+REGRAS DE ESTRUTURA:
+1. A jornada DEVE ter exatamente 1 stage do tipo "START" e pelo menos 1 stage do tipo "END"
+2. Stages intermediarios sao do tipo "NORMAL"
+3. Cada stage NORMAL deve ter pelo menos 1 capability atribuida
+4. O startStageKey deve ser o stageKey do stage START
+5. Todas as capabilities usadas DEVEM ser da lista fornecida (use exatamente o capability_key informado)
+6. Transitions conectam stages pelo stageKey (campo "from" e "to")
+7. Nao pode haver stages orfaos — todo stage deve ter pelo menos uma transition de entrada ou saida
+
+REGRAS DE LAYOUT (uiPosition):
+- O stage START fica em { "x": 300, "y": 50 }
+- Stages NORMAL sao dispostos verticalmente: { "x": 300, "y": 200 }, { "x": 300, "y": 350 }, etc (incremento de ~150 em y)
+- Se houver ramificacoes, distribua horizontalmente: ramo esquerdo x: 100, centro x: 300, ramo direito x: 500
+- O stage END fica na posicao y mais baixa (ultima linha + 150)
+
+REGRAS DE CONTEUDO:
+- Todos os nomes de stages (stageName), descricoes e transition descriptions devem ser em portugues do Brasil
+- O stageKey deve ser em kebab-case em ingles (ex: "identificacao-cliente", "analise-risco")
+- O stage START deve ter stageName "Inicio" e o stage END deve ter stageName "Fim"
+- Cada stage NORMAL deve ter uma descricao que explique o objetivo daquele estagio
+
+REGRAS DE CAPABILITIES:
+- Atribua capabilities relevantes a cada stage com base no objetivo do estagio
+- Use gate.type "ALWAYS" para capabilities obrigatorias
+- Use gate.type "CONDITION" para capabilities condicionais (adicione condition como string descritiva)
+- Use gate.type "MANUAL_APPROVAL" para acoes que precisam de aprovacao humana
+- O selector deve ser sempre "active"
+- required: true para capabilities essenciais do estagio, false para opcionais
+- orderIndex comeca em 0 e incrementa por stage
+- inputMapping deve ser um array vazio []
+
+REGRAS DE TRANSITIONS:
+- Cada transition deve ter uma description em portugues explicando a condicao de progressao
+- Use priority 0 para o caminho principal (happy path), 1 para caminhos alternativos
+- O campo condition deve ser um objeto vazio {} para transicoes incondicionais, ou um objeto descritivo para transicoes condicionais
+
+REGRAS DE LLM ASSIST:
+- Stages que envolvem analise, decisao ou comunicacao com cliente devem ter llmAssist: true
+- O promptTemplate deve instruir o LLM sobre como assistir o atendente naquele estagio especifico
+- Stages puramente operacionais/automaticos podem ter llmAssist: false
+
+FORMATO DE RESPOSTA (JSON estrito):
+{
+  "startStageKey": "inicio",
+  "journeyName": "Nome sugerido para a jornada",
+  "stages": [
+    {
+      "stageKey": "inicio",
+      "stageName": "Inicio",
+      "stageType": "START",
+      "description": "Ponto de entrada da jornada",
+      "entryRules": {},
+      "exitRules": {},
+      "uiPosition": { "x": 300, "y": 50 },
+      "capabilities": [],
+      "llmAssist": false,
+      "promptTemplate": "",
+      "executionType": "automatic"
+    },
+    {
+      "stageKey": "exemplo-stage",
+      "stageName": "Nome em Portugues",
+      "stageType": "NORMAL",
+      "description": "Descricao do objetivo do estagio",
+      "entryRules": {},
+      "exitRules": {},
+      "uiPosition": { "x": 300, "y": 200 },
+      "capabilities": [
+        {
+          "capabilityKey": "chave-da-capability",
+          "selector": "active",
+          "required": true,
+          "orderIndex": 0,
+          "gate": { "type": "ALWAYS" },
+          "inputMapping": []
+        }
+      ],
+      "llmAssist": true,
+      "promptTemplate": "Instrucao para o LLM neste estagio...",
+      "executionType": "automatic"
+    },
+    {
+      "stageKey": "fim",
+      "stageName": "Fim",
+      "stageType": "END",
+      "description": "Encerramento da jornada",
+      "entryRules": {},
+      "exitRules": {},
+      "uiPosition": { "x": 300, "y": 500 },
+      "capabilities": [],
+      "llmAssist": false,
+      "promptTemplate": "",
+      "executionType": "automatic"
+    }
+  ],
+  "transitions": [
+    {
+      "from": "inicio",
+      "to": "exemplo-stage",
+      "priority": 0,
+      "condition": {},
+      "description": "Descricao da transicao"
+    }
+  ]
+}
+
+Responda APENAS com o JSON valido. Nao inclua markdown, explicacoes ou texto fora do JSON.`;
+
+app.post('/api/journeys/generate', async (req, res) => {
+  try {
+    const { domain, productKey, capabilities, useCase, llmResourceKey, journeyName } = req.body;
+    if (!domain || !productKey || !capabilities?.length || !useCase || !llmResourceKey) {
+      return res.status(400).json({ message: 'domain, productKey, capabilities (array), useCase, and llmResourceKey are required' });
+    }
+
+    const capabilityList = capabilities.map((c, i) =>
+      `${i + 1}. ${c.capability_key} — "${c.display_name}": ${c.description || 'Sem descricao'}`
+    ).join('\n');
+
+    const validKeys = new Set(capabilities.map(c => c.capability_key));
+
+    const messages = [
+      { role: 'system', content: JOURNEY_GENERATION_SYSTEM_PROMPT },
+      {
+        role: 'user',
+        content: `Gere uma jornada de atendimento ao cliente com os seguintes parametros:\n\n- Dominio: ${domain}\n- Produto: ${productKey}\n- Nome da Jornada: ${journeyName || '(gere um nome descritivo)'}\n\nCAPABILITIES DISPONIVEIS (use apenas estas):\n${capabilityList}\n\nCASO DE USO / HISTORIA:\n${useCase}`
+      }
+    ];
+
+    const result = await callLLM(llmResourceKey, messages);
+
+    // Validate basic structure
+    if (!result.stages || !Array.isArray(result.stages) || !result.startStageKey) {
+      return res.status(422).json({ message: 'LLM returned invalid journey structure', raw: result });
+    }
+
+    // Post-process: strip hallucinated capabilities not in the input list
+    for (const stage of result.stages) {
+      if (stage.capabilities && Array.isArray(stage.capabilities)) {
+        stage.capabilities = stage.capabilities.filter(c => validKeys.has(c.capabilityKey));
+      }
+    }
+
+    return res.json(result);
+  } catch (error) {
+    return res.status(500).json({ message: 'Journey generation failed', error: error.message });
+  }
+});
+
 // ─── LLM Helper: fetch resource from registry + call LLM ──────────────────────
 
 async function callLLM(resourceKey, messages) {

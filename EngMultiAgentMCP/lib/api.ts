@@ -152,6 +152,26 @@ export async function fetchCapabilityCatalog() {
   return request(`${API_PROXY}/registry/capabilities?page=1&pageSize=200&status=ACTIVE`);
 }
 
+/* ─── Journey AI Generation ───────────────────────────────────────────────── */
+
+export async function generateJourneyWithAI(payload: {
+  domain: string;
+  productKey: string;
+  capabilities: { capability_key: string; display_name: string; description: string }[];
+  useCase: string;
+  llmResourceKey: string;
+  journeyName?: string;
+}) {
+  const res = await fetch(`${API_PROXY}/context/api/journeys/generate`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  const body = await parseJson(res);
+  if (!res.ok) throw new Error(body.message || 'Failed to generate journey');
+  return body;
+}
+
 /* ─── MCP Apps ─────────────────────────────────────────────────────────────── */
 
 export async function fetchMcpApps() {
