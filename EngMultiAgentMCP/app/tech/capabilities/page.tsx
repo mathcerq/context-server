@@ -12,9 +12,10 @@ const PROXY = '/api/proxy';
 export default function CapabilitiesCatalogPage() {
   const query = useQuery({ queryKey: ['capabilitiesList'], queryFn: fetchCapabilities });
   const [deleting, setDeleting] = useState<string | null>(null);
+  const [confirmTarget, setConfirmTarget] = useState<string | null>(null);
 
-  const handleDelete = async (capabilityKey: string) => {
-    if (!confirm(`Excluir capability "${capabilityKey}"?`)) return;
+  const executeDelete = async (capabilityKey: string) => {
+    setConfirmTarget(null);
     setDeleting(capabilityKey);
     try {
       const res = await fetch(`${PROXY}/registry/capabilities/${encodeURIComponent(capabilityKey)}`, {
@@ -60,7 +61,7 @@ export default function CapabilitiesCatalogPage() {
                 <td className="py-3 text-right">
                   {cap.status === 'DRAFT' && (
                     <button
-                      onClick={() => handleDelete(cap.capability_key)}
+                      onClick={() => setConfirmTarget(cap.capability_key)}
                       disabled={deleting === cap.capability_key}
                       className="px-2.5 py-1 rounded-md bg-rose-600/20 text-rose-300 text-xs font-semibold hover:bg-rose-600/40 disabled:opacity-40 transition-colors"
                     >
@@ -73,6 +74,41 @@ export default function CapabilitiesCatalogPage() {
           </tbody>
         </table>
       </div>
+
+      {/* Confirmation Modal */}
+      {confirmTarget && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center">
+          <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" onClick={() => setConfirmTarget(null)} />
+          <div className="relative w-full max-w-sm mx-4 rounded-2xl border border-border bg-surface-raised p-6 shadow-2xl space-y-4">
+            <div className="flex items-center gap-3">
+              <span className="flex items-center justify-center w-10 h-10 rounded-full bg-rose-500/15 text-rose-400 text-lg">!</span>
+              <div>
+                <h3 className="text-slate-100 text-sm font-semibold">Excluir Capability</h3>
+                <p className="text-muted text-xs mt-0.5">Esta acao nao pode ser desfeita.</p>
+              </div>
+            </div>
+
+            <p className="text-slate-300 text-sm">
+              Deseja excluir <span className="font-mono text-rose-300 font-semibold">{confirmTarget}</span>?
+            </p>
+
+            <div className="flex items-center justify-end gap-2 pt-2">
+              <button
+                onClick={() => setConfirmTarget(null)}
+                className="px-4 py-2 rounded-lg bg-surface-hover text-slate-300 text-xs font-semibold hover:bg-surface-raised/80 border border-border transition-colors"
+              >
+                Cancelar
+              </button>
+              <button
+                onClick={() => executeDelete(confirmTarget)}
+                className="px-4 py-2 rounded-lg bg-rose-600 text-white text-xs font-semibold hover:bg-rose-500 transition-colors"
+              >
+                Excluir
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </section>
   );
 }
