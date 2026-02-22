@@ -6,7 +6,6 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import {
   Workflow,
-  Headset,
   Layers,
   Package,
   Users,
@@ -21,7 +20,6 @@ import {
   UserCheck,
   MessageSquare,
   LayoutTemplate,
-  Zap,
   Palette,
   ShieldCheck,
   Server,
@@ -37,13 +35,6 @@ interface SectionDef {
 }
 
 const sections: SectionDef[] = [
-  {
-    title: 'Platform Agent',
-    icon: Zap,
-    items: [
-      { label: 'Call Screen', route: '/agent/call', icon: Headset }
-    ]
-  },
   {
     title: 'Estúdio',
     icon: Palette,
@@ -102,7 +93,7 @@ export default function Sidebar() {
             <>
               <Image src="/eng-logo.png" alt="eng" width={80} height={32} className="mb-3 brightness-0 invert" />
               <p className="text-xs uppercase tracking-[0.2em] text-indigo-200">Platform</p>
-              <h1 className="mt-1 text-xl font-bold">Eng Multi Agent AI</h1>
+              <h1 className="mt-1 text-xl font-bold">Eng Context Server</h1>
             </>
           )}
         </div>

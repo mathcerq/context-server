@@ -7,8 +7,8 @@ import AppShell from '@/components/app-shell';
 const inter = Inter({ subsets: ['latin'], variable: '--font-inter' });
 
 export const metadata: Metadata = {
-  title: 'Eng Multi Agent AI',
-  description: 'Unified platform for multi-agent orchestration'
+  title: 'Eng Context Server',
+  description: 'Unified platform for context-driven orchestration'
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
