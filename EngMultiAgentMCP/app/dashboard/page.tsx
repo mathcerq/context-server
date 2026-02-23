@@ -157,12 +157,12 @@ function ConnectivityDiagram({ counts }: { counts: Record<string, number> }) {
 /* ─── Dashboard Page ──────────────────────────────────────────────────────── */
 
 export default function DashboardPage() {
-  const { data: assistants } = useQuery({ queryKey: ['dashboard-assistants'], queryFn: fetchAssistants });
-  const { data: journeys } = useQuery({ queryKey: ['dashboard-journeys'], queryFn: fetchJourneys });
-  const { data: tools } = useQuery({ queryKey: ['dashboard-tools'], queryFn: fetchTools });
-  const { data: apps } = useQuery({ queryKey: ['dashboard-apps'], queryFn: fetchMcpApps });
-  const { data: uicomponents } = useQuery({ queryKey: ['dashboard-uicomponents'], queryFn: fetchUIComponents });
-  const { data: capabilities } = useQuery({ queryKey: ['dashboard-capabilities'], queryFn: fetchCapabilities });
+  const { data: assistants } = useQuery({ queryKey: ['dashboard-assistants'], queryFn: () => fetchAssistants() });
+  const { data: journeys } = useQuery({ queryKey: ['dashboard-journeys'], queryFn: () => fetchJourneys() });
+  const { data: tools } = useQuery({ queryKey: ['dashboard-tools'], queryFn: () => fetchTools() });
+  const { data: apps } = useQuery({ queryKey: ['dashboard-apps'], queryFn: () => fetchMcpApps() });
+  const { data: uicomponents } = useQuery({ queryKey: ['dashboard-uicomponents'], queryFn: () => fetchUIComponents() });
+  const { data: capabilities } = useQuery({ queryKey: ['dashboard-capabilities'], queryFn: () => fetchCapabilities() });
 
   const counts: Record<string, number> = {
     assistants: extractCount(assistants),
