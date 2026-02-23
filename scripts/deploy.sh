@@ -4,10 +4,17 @@ set -e
 echo "==> Changing to /opt/context-server..."
 cd /opt/context-server
 
+echo "==> Stopping PM2 apps to free ports..."
+pm2 stop eoiw 2>/dev/null || true
+pm2 stop eng-multi-agent-mcp 2>/dev/null || true
+
+echo "==> Stopping old containers..."
+docker compose down --remove-orphans 2>/dev/null || true
+
 echo "==> Building all service images..."
 docker compose build
 
-echo "==> Starting/restarting containers..."
+echo "==> Starting containers..."
 docker compose up -d --remove-orphans
 
 echo "==> Pruning dangling images..."
