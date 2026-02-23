@@ -444,6 +444,14 @@ function ensureDb(res) {
   return null;
 }
 
+// Resolve a customerId param that may be a UUID or a CPF into a UUID
+async function resolveCustomerId(param) {
+  const isUuid = param.includes('-') && param.length === 36;
+  if (isUuid) return param;
+  const result = await pool.query('SELECT customer_id FROM customers WHERE cpf = $1', [param]);
+  return result.rowCount ? result.rows[0].customer_id : null;
+}
+
 // List customers (with pagination & search)
 app.get('/api/customers', async (req, res) => {
   const err = ensureDb(res); if (err) return err;
@@ -568,8 +576,10 @@ app.delete('/api/customers/:id', async (req, res) => {
 app.get('/api/crm/customers/:customerId/phones', async (req, res) => {
   const err = ensureDb(res); if (err) return err;
   try {
+    const customerId = await resolveCustomerId(req.params.customerId);
+    if (!customerId) return res.status(404).json({ message: 'Customer not found' });
     const result = await pool.query(
-      'SELECT * FROM customer_phones WHERE customer_id = $1 ORDER BY created_at', [req.params.customerId]
+      'SELECT * FROM customer_phones WHERE customer_id = $1 ORDER BY created_at', [customerId]
     );
     return res.json({ items: result.rows });
   } catch (error) {
@@ -611,8 +621,10 @@ app.delete('/api/crm/customers/:customerId/phones/:phoneId', async (req, res) =>
 app.get('/api/crm/customers/:customerId/products', async (req, res) => {
   const err = ensureDb(res); if (err) return err;
   try {
+    const customerId = await resolveCustomerId(req.params.customerId);
+    if (!customerId) return res.status(404).json({ message: 'Customer not found' });
     const result = await pool.query(
-      'SELECT * FROM product_instances WHERE customer_id = $1 ORDER BY contract_date DESC', [req.params.customerId]
+      'SELECT * FROM product_instances WHERE customer_id = $1 ORDER BY contract_date DESC', [customerId]
     );
     return res.json({ items: result.rows });
   } catch (error) {
@@ -681,8 +693,10 @@ app.delete('/api/crm/customers/:customerId/products/:productId', async (req, res
 app.get('/api/crm/customers/:customerId/tickets', async (req, res) => {
   const err = ensureDb(res); if (err) return err;
   try {
+    const customerId = await resolveCustomerId(req.params.customerId);
+    if (!customerId) return res.status(404).json({ message: 'Customer not found' });
     const { type, productId, status, limit = '50', offset = '0' } = req.query;
-    const values = [req.params.customerId];
+    const values = [customerId];
     const conditions = ['t.customer_id = $1'];
     if (type) { values.push(type); conditions.push(`t.type = $${values.length}`); }
     if (productId) { values.push(productId); conditions.push(`t.product_id = $${values.length}`); }
@@ -808,8 +822,10 @@ app.post('/api/crm/tickets/:ticketId/comments', async (req, res) => {
 app.get('/api/contacts/customers/:customerId', async (req, res) => {
   const err = ensureDb(res); if (err) return err;
   try {
+    const customerId = await resolveCustomerId(req.params.customerId);
+    if (!customerId) return res.status(404).json({ message: 'Customer not found' });
     const { channel, direction, status, limit = '50', offset = '0' } = req.query;
-    const values = [req.params.customerId];
+    const values = [customerId];
     const conditions = ['customer_id = $1'];
     if (channel) { values.push(channel); conditions.push(`channel = $${values.length}`); }
     if (direction) { values.push(direction); conditions.push(`direction = $${values.length}`); }
@@ -905,8 +921,10 @@ app.delete('/api/contacts/:contactId', async (req, res) => {
 app.get('/api/billing/customers/:customerId/invoices', async (req, res) => {
   const err = ensureDb(res); if (err) return err;
   try {
+    const customerId = await resolveCustomerId(req.params.customerId);
+    if (!customerId) return res.status(404).json({ message: 'Customer not found' });
     const { status, year, limit = '50', offset = '0' } = req.query;
-    const values = [req.params.customerId];
+    const values = [customerId];
     const conditions = ['i.customer_id = $1'];
     if (status) { values.push(status); conditions.push(`i.status = $${values.length}`); }
     if (year) { values.push(Number(year)); conditions.push(`i.reference_year = $${values.length}`); }
@@ -1050,7 +1068,9 @@ app.delete('/api/billing/invoices/:invoiceId/items/:itemId', async (req, res) =>
 app.get('/api/billing/customers/:customerId/summary', async (req, res) => {
   const err = ensureDb(res); if (err) return err;
   try {
-    const custResult = await pool.query('SELECT customer_id, full_name, cpf FROM customers WHERE customer_id = $1', [req.params.customerId]);
+    const customerId = await resolveCustomerId(req.params.customerId);
+    if (!customerId) return res.status(404).json({ message: 'Customer not found' });
+    const custResult = await pool.query('SELECT customer_id, full_name, cpf FROM customers WHERE customer_id = $1', [customerId]);
     if (!custResult.rowCount) return res.status(404).json({ message: 'Customer not found' });
 
     const invoicesResult = await pool.query(
@@ -1059,7 +1079,7 @@ app.get('/api/billing/customers/:customerId/summary', async (req, res) => {
          FROM invoice_items ii WHERE ii.invoice_id = i.invoice_id) AS items
        FROM invoices i WHERE i.customer_id = $1
        ORDER BY i.reference_year DESC, i.reference_month DESC`,
-      [req.params.customerId]
+      [customerId]
     );
 
     const rows = invoicesResult.rows;
@@ -1126,8 +1146,10 @@ app.get('/api/fiber/availability/:cep', async (req, res) => {
 app.get('/api/recovery/customers/:customerId', async (req, res) => {
   const err = ensureDb(res); if (err) return err;
   try {
+    const customerId = await resolveCustomerId(req.params.customerId);
+    if (!customerId) return res.status(404).json({ message: 'Customer not found' });
     const { status } = req.query;
-    const values = [req.params.customerId];
+    const values = [customerId];
     let where = 'cr.customer_id = $1';
     if (status) { values.push(status); where += ` AND cr.status = $${values.length}`; }
 
@@ -1263,7 +1285,9 @@ app.put('/api/recovery/installments/:installmentId', async (req, res) => {
 app.get('/api/recovery/customers/:customerId/summary', async (req, res) => {
   const err = ensureDb(res); if (err) return err;
   try {
-    const custResult = await pool.query('SELECT customer_id, full_name, cpf FROM customers WHERE customer_id = $1', [req.params.customerId]);
+    const customerId = await resolveCustomerId(req.params.customerId);
+    if (!customerId) return res.status(404).json({ message: 'Customer not found' });
+    const custResult = await pool.query('SELECT customer_id, full_name, cpf FROM customers WHERE customer_id = $1', [customerId]);
     if (!custResult.rowCount) return res.status(404).json({ message: 'Customer not found' });
 
     const recResult = await pool.query(
@@ -1274,7 +1298,7 @@ app.get('/api/recovery/customers/:customerId/summary', async (req, res) => {
          FROM credit_recovery_installments i WHERE i.recovery_id = cr.recovery_id) AS installments
        FROM credit_recovery cr WHERE cr.customer_id = $1
        ORDER BY cr.inclusion_date DESC`,
-      [req.params.customerId]
+      [customerId]
     );
 
     const rows = recResult.rows;
@@ -1301,18 +1325,20 @@ app.get('/api/recovery/customers/:customerId/summary', async (req, res) => {
 app.get('/api/crm/customers/:customerId/summary', async (req, res) => {
   const err = ensureDb(res); if (err) return err;
   try {
-    const custResult = await pool.query('SELECT * FROM customers WHERE customer_id = $1', [req.params.customerId]);
+    const customerId = await resolveCustomerId(req.params.customerId);
+    if (!customerId) return res.status(404).json({ message: 'Customer not found' });
+    const custResult = await pool.query('SELECT * FROM customers WHERE customer_id = $1', [customerId]);
     if (!custResult.rowCount) return res.status(404).json({ message: 'Customer not found' });
 
     const [phones, products, tickets] = await Promise.all([
-      pool.query('SELECT * FROM customer_phones WHERE customer_id = $1 ORDER BY created_at', [req.params.customerId]),
-      pool.query('SELECT * FROM product_instances WHERE customer_id = $1 ORDER BY contract_date DESC', [req.params.customerId]),
+      pool.query('SELECT * FROM customer_phones WHERE customer_id = $1 ORDER BY created_at', [customerId]),
+      pool.query('SELECT * FROM product_instances WHERE customer_id = $1 ORDER BY contract_date DESC', [customerId]),
       pool.query(
         `SELECT t.*, p.product_name,
           (SELECT COUNT(*) FROM ticket_comments tc WHERE tc.ticket_id = t.ticket_id) AS comment_count
          FROM tickets t LEFT JOIN product_instances p ON p.product_id = t.product_id
          WHERE t.customer_id = $1 ORDER BY t.created_at DESC`,
-        [req.params.customerId]
+        [customerId]
       )
     ]);
 

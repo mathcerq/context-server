@@ -432,19 +432,28 @@ router.post('/execute', async (req, res) => {
     requested_by = null
   } = req.body || {};
 
-  if (!capability_key || !version) {
-    return res.status(400).json({ message: 'Missing required fields: capability_key, version' });
+  if (!capability_key) {
+    return res.status(400).json({ message: 'Missing required field: capability_key' });
   }
 
-  const capabilityVersion = await pool.query(
-    `
-      SELECT cv.*
-      FROM capability_versions cv
-      JOIN capabilities c ON c.capability_id = cv.capability_id
-      WHERE c.capability_key = $1 AND cv.version = $2
-    `,
-    [capability_key, version]
-  );
+  // Support version=null/latest/undefined by resolving to the active version
+  let capabilityVersion;
+  if (version && version !== 'latest') {
+    capabilityVersion = await pool.query(
+      `SELECT cv.* FROM capability_versions cv JOIN capabilities c ON c.capability_id = cv.capability_id
+       WHERE c.capability_key = $1 AND cv.version = $2`,
+      [capability_key, version]
+    );
+  }
+  if (!capabilityVersion || !capabilityVersion.rowCount) {
+    capabilityVersion = await pool.query(
+      `SELECT cv.* FROM capability_versions cv
+       JOIN capabilities c ON c.capability_id = cv.capability_id
+       JOIN capability_active_version cav ON cav.capability_version_id = cv.capability_version_id
+       WHERE c.capability_key = $1`,
+      [capability_key]
+    );
+  }
 
   if (!capabilityVersion.rowCount) return res.status(404).json({ message: 'Capability version not found' });
 
@@ -468,7 +477,7 @@ router.post('/execute', async (req, res) => {
     `,
     [
       capability_key,
-      version,
+      row.version,
       invocation_source,
       correlation_id,
       idempotency_key,
