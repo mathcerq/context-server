@@ -1895,30 +1895,31 @@ app.post('/api/tools/generate-capability', async (req, res) => {
     const messages = [
       {
         role: 'system',
-        content: `You are a business Capability designer for a customer service platform. Given Tools (technical API connectors), design a Capability that composes them into a business behavior.
+        content: `You are a business Capability designer for a customer service platform. Given Tools (technical API connectors), design one Capability for EACH tool.
 
-A Capability uses 1+ Tools via MCP orchestration. The MCP orchestrator calls each tool in sequence or parallel.
+Each Capability wraps exactly one Tool as a business-level behavior. You MUST generate exactly ${toolsResult.rowCount} capabilities — one for each tool.
 
-Return a JSON object with:
+Return a JSON object with key "capabilities" containing an array of exactly ${toolsResult.rowCount} objects. Each object has:
 - capabilityKey: kebab-case identifier
 - displayName: Human-readable name in Portuguese
 - description: Business-level behavior description (Portuguese)
 - domain: Business domain (e.g., "atendimento", "cobranca", "retencao")
 - inputSchema: JSON Schema for capability input
 - outputSchema: JSON Schema for capability output
-- tools: Array of objects with { name, role } explaining each tool's role
-- executionSteps: Array of strings describing the orchestration workflow in order
+- tools: Array with one object { name, role } for the wrapped tool
+- executionSteps: Array of strings describing the execution workflow
 
-Return ONLY valid JSON.`
+IMPORTANT: Generate exactly ${toolsResult.rowCount} capabilities — one per tool. Return ONLY valid JSON with key "capabilities".`
       },
       {
         role: 'user',
-        content: `Design a business Capability using these Tools:\n\n${toolDescriptions}\n\nBusiness context: ${businessContext || 'General customer service workflow'}`
+        content: `Design ${toolsResult.rowCount} business Capabilities (one per Tool) for these Tools:\n\n${toolDescriptions}\n\nBusiness context: ${businessContext || 'General customer service workflow'}`
       }
     ];
 
-    const capability = await callLLM(llmResourceKey, messages);
-    return res.json({ capability, tools: toolsResult.rows });
+    const result = await callLLM(llmResourceKey, messages);
+    const capabilities = result.capabilities || (Array.isArray(result) ? result : [result]);
+    return res.json({ capabilities, tools: toolsResult.rows });
   } catch (error) {
     return res.status(500).json({ message: 'Capability generation failed', error: error.message });
   }

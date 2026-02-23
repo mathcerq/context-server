@@ -103,9 +103,9 @@ function GenerateCapabilityTab({ tools, llmResources }: { tools: ToolRow[]; llmR
   const [businessContext, setBusinessContext] = useState('');
   const [generating, setGenerating] = useState(false);
   const [registering, setRegistering] = useState(false);
-  const [capability, setCapability] = useState<GeneratedCapability | null>(null);
+  const [capabilities, setCapabilities] = useState<GeneratedCapability[]>([]);
   const [error, setError] = useState<string | null>(null);
-  const [registered, setRegistered] = useState(false);
+  const [registeredKeys, setRegisteredKeys] = useState<Set<string>>(new Set());
 
   const activeTools = tools.filter(t => t.status === 'ACTIVE' || t.status === 'DRAFT');
 
@@ -113,12 +113,20 @@ function GenerateCapabilityTab({ tools, llmResources }: { tools: ToolRow[]; llmR
     setSelectedToolIds(prev => prev.includes(toolId) ? prev.filter(id => id !== toolId) : [...prev, toolId]);
   };
 
+  const selectAll = () => {
+    if (selectedToolIds.length === activeTools.length) {
+      setSelectedToolIds([]);
+    } else {
+      setSelectedToolIds(activeTools.map(t => t.tool_id));
+    }
+  };
+
   const handleGenerate = async () => {
     if (!selectedLLM || selectedToolIds.length === 0) return;
     setGenerating(true);
     setError(null);
-    setCapability(null);
-    setRegistered(false);
+    setCapabilities([]);
+    setRegisteredKeys(new Set());
 
     try {
       const res = await fetch(`${PROXY}/context/api/tools/generate-capability`, {
@@ -128,7 +136,8 @@ function GenerateCapabilityTab({ tools, llmResources }: { tools: ToolRow[]; llmR
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error ? `${data.message}: ${data.error}` : (data.message || 'Generation failed'));
-      setCapability(data.capability);
+      const caps = data.capabilities || (data.capability ? [data.capability] : []);
+      setCapabilities(caps);
     } catch (err) {
       setError((err as Error).message);
     } finally {
@@ -136,61 +145,67 @@ function GenerateCapabilityTab({ tools, llmResources }: { tools: ToolRow[]; llmR
     }
   };
 
-  const handleRegister = async () => {
-    if (!capability) return;
+  const handleRegisterAll = async () => {
     setRegistering(true);
     setError(null);
+    const newRegistered = new Set(registeredKeys);
 
-    try {
-      const capRes = await fetch(`${PROXY}/registry/capabilities`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'x-role': 'admin', 'x-actor-id': 'tool-generator' },
-        body: JSON.stringify({
-          capability_key: capability.capabilityKey,
-          display_name: capability.displayName,
-          description: capability.description,
-          domain: capability.domain,
-          owner_team: 'platform',
-          tags: ['ai-generated'],
-        }),
-      });
-      if (!capRes.ok) {
-        const err = await capRes.json();
-        throw new Error(err.message || 'Failed to create capability');
+    for (const cap of capabilities) {
+      if (newRegistered.has(cap.capabilityKey)) continue;
+      try {
+        const capRes = await fetch(`${PROXY}/registry/capabilities`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'x-role': 'admin', 'x-actor-id': 'tool-generator' },
+          body: JSON.stringify({
+            capability_key: cap.capabilityKey,
+            display_name: cap.displayName,
+            description: cap.description,
+            domain: cap.domain,
+            owner_team: 'platform',
+            tags: ['ai-generated'],
+          }),
+        });
+        if (!capRes.ok) {
+          const err = await capRes.json();
+          throw new Error(`${cap.capabilityKey}: ${err.message || 'Failed'}`);
+        }
+
+        const verRes = await fetch(`${PROXY}/registry/capabilities/${encodeURIComponent(cap.capabilityKey)}/versions`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'x-role': 'admin', 'x-actor-id': 'tool-generator' },
+          body: JSON.stringify({
+            version: '1.0.0',
+            change_log: 'AI-generated capability',
+            input_schema_json: cap.inputSchema,
+            output_schema_json: cap.outputSchema,
+            execution_type: 'HTTP',
+            execution_config_json: {
+              tools: cap.tools,
+              executionSteps: cap.executionSteps,
+            },
+            ai_metadata_json: {
+              generatedBy: selectedLLM,
+              businessContext,
+            },
+          }),
+        });
+        if (!verRes.ok) {
+          const err = await verRes.json();
+          throw new Error(`${cap.capabilityKey} version: ${err.message || 'Failed'}`);
+        }
+
+        newRegistered.add(cap.capabilityKey);
+        setRegisteredKeys(new Set(newRegistered));
+      } catch (err) {
+        setError((err as Error).message);
+        break;
       }
-
-      const verRes = await fetch(`${PROXY}/registry/capabilities/${encodeURIComponent(capability.capabilityKey)}/versions`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'x-role': 'admin', 'x-actor-id': 'tool-generator' },
-        body: JSON.stringify({
-          version: '1.0.0',
-          change_log: 'AI-generated capability',
-          input_schema_json: capability.inputSchema,
-          output_schema_json: capability.outputSchema,
-          execution_type: 'HTTP',
-          execution_config_json: {
-            tools: capability.tools,
-            executionSteps: capability.executionSteps,
-          },
-          ai_metadata_json: {
-            generatedBy: selectedLLM,
-            businessContext,
-            toolIds: selectedToolIds,
-          },
-        }),
-      });
-      if (!verRes.ok) {
-        const err = await verRes.json();
-        throw new Error(err.message || 'Failed to create version');
-      }
-
-      setRegistered(true);
-    } catch (err) {
-      setError((err as Error).message);
-    } finally {
-      setRegistering(false);
     }
+
+    setRegistering(false);
   };
+
+  const allRegistered = capabilities.length > 0 && capabilities.every(c => registeredKeys.has(c.capabilityKey));
 
   return (
     <div className="space-y-6">
@@ -223,7 +238,14 @@ function GenerateCapabilityTab({ tools, llmResources }: { tools: ToolRow[]; llmR
             <span className="w-6 h-6 rounded-full bg-violet-500/20 text-violet-300 text-xs font-bold flex items-center justify-center">2</span>
             <h3 className="text-slate-200 text-sm font-semibold">Selecionar Tools</h3>
           </div>
-          <span className="text-muted text-xs">{selectedToolIds.length} selecionadas</span>
+          <div className="flex items-center gap-3">
+            {activeTools.length > 0 && (
+              <button onClick={selectAll} className="text-violet-400 text-xs hover:text-violet-300 transition-colors">
+                {selectedToolIds.length === activeTools.length ? 'Desmarcar todas' : 'Selecionar todas'}
+              </button>
+            )}
+            <span className="text-muted text-xs">{selectedToolIds.length} selecionadas</span>
+          </div>
         </div>
 
         {activeTools.length === 0 ? (
@@ -279,7 +301,8 @@ function GenerateCapabilityTab({ tools, llmResources }: { tools: ToolRow[]; llmR
       <div className="card p-5 space-y-4">
         <div className="flex items-center gap-2">
           <span className="w-6 h-6 rounded-full bg-violet-500/20 text-violet-300 text-xs font-bold flex items-center justify-center">4</span>
-          <h3 className="text-slate-200 text-sm font-semibold">Gerar Capability com IA</h3>
+          <h3 className="text-slate-200 text-sm font-semibold">Gerar Capabilities com IA</h3>
+          <span className="text-muted text-xs ml-1">(1 capability por tool)</span>
         </div>
 
         <button
@@ -287,84 +310,52 @@ function GenerateCapabilityTab({ tools, llmResources }: { tools: ToolRow[]; llmR
           disabled={generating || !selectedLLM || selectedToolIds.length === 0}
           className="px-5 py-2.5 rounded-md bg-violet-600 text-white text-sm font-semibold disabled:opacity-40 hover:opacity-90 transition-opacity"
         >
-          {generating ? 'Gerando...' : `Gerar Capability (${selectedToolIds.length} tools)`}
+          {generating ? 'Gerando...' : `Gerar ${selectedToolIds.length} Capability(s)`}
         </button>
 
         {error && <p className="text-rose-300 text-xs">{error}</p>}
 
-        {capability && (
+        {capabilities.length > 0 && (
           <div className="space-y-4">
-            <div className="rounded-md border border-violet-500/30 bg-violet-500/5 p-4 space-y-3">
-              <div className="flex items-center gap-2">
-                <h4 className="text-violet-200 text-sm font-semibold">{capability.displayName}</h4>
-                <span className="text-violet-400 text-[10px] font-mono px-2 py-0.5 rounded bg-violet-500/20">{capability.capabilityKey}</span>
-              </div>
-              <p className="text-slate-300 text-xs leading-relaxed">{capability.description}</p>
-
-              <div className="flex items-center gap-2 text-xs">
-                <span className="text-muted">Domínio:</span>
-                <span className="text-slate-200 font-semibold">{capability.domain}</span>
-              </div>
-
-              {capability.tools && capability.tools.length > 0 && (
-                <div>
-                  <h5 className="text-slate-400 text-[10px] font-semibold uppercase tracking-wide mb-2">Tools Utilizadas</h5>
-                  <div className="space-y-1">
-                    {capability.tools.map((t, i) => (
-                      <div key={i} className="flex items-center gap-2 text-xs">
-                        <span className="text-cyan-300 font-mono">{t.name}</span>
-                        <span className="text-muted">— {t.role}</span>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              {capability.executionSteps && capability.executionSteps.length > 0 && (
-                <div>
-                  <h5 className="text-slate-400 text-[10px] font-semibold uppercase tracking-wide mb-2">Plano de Execução</h5>
-                  <ol className="space-y-1 list-decimal list-inside">
-                    {capability.executionSteps.map((step, i) => (
-                      <li key={i} className="text-slate-300 text-xs">{step}</li>
-                    ))}
-                  </ol>
-                </div>
-              )}
-
-              {(capability.inputSchema || capability.outputSchema) && (
-                <div className="grid gap-3 sm:grid-cols-2">
-                  {capability.inputSchema && (
-                    <div>
-                      <h5 className="text-slate-400 text-[10px] font-semibold uppercase tracking-wide mb-1">Input Schema</h5>
-                      <pre className="text-[10px] text-slate-200 bg-surface-hover rounded p-2 border border-slate-600/40 overflow-x-auto max-h-32 overflow-y-auto">
-                        {JSON.stringify(capability.inputSchema, null, 2)}
-                      </pre>
-                    </div>
-                  )}
-                  {capability.outputSchema && (
-                    <div>
-                      <h5 className="text-slate-400 text-[10px] font-semibold uppercase tracking-wide mb-1">Output Schema</h5>
-                      <pre className="text-[10px] text-slate-200 bg-surface-hover rounded p-2 border border-slate-600/40 overflow-x-auto max-h-32 overflow-y-auto">
-                        {JSON.stringify(capability.outputSchema, null, 2)}
-                      </pre>
-                    </div>
-                  )}
-                </div>
-              )}
+            <div className="flex items-center justify-between">
+              <span className="text-emerald-300 text-xs font-semibold">{capabilities.length} capability(s) gerada(s)</span>
+              <span className="text-muted text-xs">{registeredKeys.size}/{capabilities.length} registradas</span>
             </div>
 
-            {!registered ? (
+            <div className="space-y-3">
+              {capabilities.map((cap, idx) => {
+                const isRegistered = registeredKeys.has(cap.capabilityKey);
+                return (
+                  <div key={idx} className={`rounded-md border p-4 space-y-2 ${isRegistered ? 'border-emerald-500/30 bg-emerald-500/5' : 'border-violet-500/30 bg-violet-500/5'}`}>
+                    <div className="flex items-center gap-2">
+                      {isRegistered && <span className="text-emerald-400 text-xs">✓</span>}
+                      <h4 className="text-violet-200 text-sm font-semibold">{cap.displayName}</h4>
+                      <span className="text-violet-400 text-[10px] font-mono px-2 py-0.5 rounded bg-violet-500/20">{cap.capabilityKey}</span>
+                    </div>
+                    <p className="text-slate-300 text-xs leading-relaxed">{cap.description}</p>
+                    <div className="flex items-center gap-4 text-xs">
+                      <span><span className="text-muted">Domínio:</span> <span className="text-slate-200 font-semibold">{cap.domain}</span></span>
+                      {cap.tools?.length > 0 && (
+                        <span><span className="text-muted">Tool:</span> <span className="text-cyan-300 font-mono">{cap.tools[0]?.name}</span></span>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            {!allRegistered ? (
               <button
-                onClick={handleRegister}
+                onClick={handleRegisterAll}
                 disabled={registering}
                 className="px-5 py-2.5 rounded-md bg-emerald-600 text-white text-sm font-semibold disabled:opacity-40 hover:opacity-90 transition-opacity"
               >
-                {registering ? 'Registrando...' : 'Registrar no Capability Registry'}
+                {registering ? 'Registrando...' : `Registrar ${capabilities.length - registeredKeys.size} Capability(s) no Registry`}
               </button>
             ) : (
               <div className="flex items-center gap-2 text-emerald-300 text-sm font-semibold">
                 <span>✓</span>
-                <span>Capability registrada com sucesso!</span>
+                <span>Todas as {capabilities.length} capabilities registradas com sucesso!</span>
               </div>
             )}
           </div>
