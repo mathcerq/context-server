@@ -36,17 +36,22 @@ jobs:
             tar -xzf /tmp/repo.tar.gz --strip-components=1 -C /tmp/cs-deploy/
             rm -f /tmp/repo.tar.gz
             echo "==> Syncing to /opt/context-server..."
-            rsync -a --no-perms --no-owner --no-group --delete \
+            sudo -n rsync -a --delete \
               --exclude='.git' \
               --exclude='node_modules' \
               --exclude='.next' \
               --exclude='.data' \
               /tmp/cs-deploy/ /opt/context-server/ || \
-            cp -rf /tmp/cs-deploy/* /opt/context-server/ || true
+            rsync -a --no-perms --no-owner --no-group --delete \
+              --exclude='.git' \
+              --exclude='node_modules' \
+              --exclude='.next' \
+              --exclude='.data' \
+              /tmp/cs-deploy/ /opt/context-server/ || true
             rm -rf /tmp/cs-deploy
             echo "==> Running deploy script..."
             cd /opt/context-server
-            bash scripts/deploy.sh
+            sudo -n bash scripts/deploy.sh || bash scripts/deploy.sh
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REPO: ${{ github.repository }}
