@@ -1828,9 +1828,9 @@ app.post('/api/tools/generate', async (req, res) => {
       {
         role: 'system',
         content: `You are an MCP Tool designer for a customer service platform. Given API endpoints, generate Tool definitions.
-A Tool is a technical connector — one API call, one tool.
+A Tool is a technical connector — one API call = one tool. You MUST generate exactly one tool for EACH endpoint provided. No exceptions.
 
-For each endpoint, return in a JSON object with key "tools" containing an array. Each tool has:
+Return a JSON object with key "tools" containing an array of exactly ${endpoints.length} tools. Each tool has:
 - name: camelCase function name (e.g., getCustomerPhones)
 - displayName: Human-readable name in Portuguese
 - description: What this tool does for a customer service agent (Portuguese)
@@ -1841,11 +1841,11 @@ For each endpoint, return in a JSON object with key "tools" containing an array.
 - outputDescription: What the response contains (Portuguese)
 
 Infer the input parameters from the API path (e.g., :id becomes customerId). Include query params where relevant.
-Return ONLY valid JSON with key "tools".`
+IMPORTANT: Generate exactly ${endpoints.length} tools — one for each endpoint below. Return ONLY valid JSON with key "tools".`
       },
       {
         role: 'user',
-        content: `Generate MCP Tool definitions for these API endpoints:\n\n${endpointList}`
+        content: `Generate MCP Tool definitions for these ${endpoints.length} API endpoints (one tool each):\n\n${endpointList}`
       }
     ];
 
