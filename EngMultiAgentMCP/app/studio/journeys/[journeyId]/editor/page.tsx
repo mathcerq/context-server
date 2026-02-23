@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef, type DragEvent } from 'react';
 import { useSearchParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
 import ReactFlow, {
@@ -22,7 +22,7 @@ import ReactFlow, {
 } from 'reactflow';
 import 'reactflow/dist/style.css';
 
-import { fetchJourney, fetchJourneyVersion, updateJourneyVersion, validateJourneyVersion, publishJourneyVersion, fetchCapabilityCatalog } from '@/lib/api';
+import { fetchJourney, fetchJourneyVersion, updateJourneyVersion, validateJourneyVersion, publishJourneyVersion, fetchCapabilityCatalog, deleteJourney } from '@/lib/api';
 import { StatusBadge } from '@/components/status-badge';
 
 /* ─── Types ────────────────────────────────────────────────────────────────── */
@@ -71,6 +71,8 @@ interface CatalogCapability {
   domain: string;
   status: string;
 }
+
+type StageType = 'START' | 'NORMAL' | 'END';
 
 /* ─── Conversion ───────────────────────────────────────────────────────────── */
 
@@ -129,10 +131,16 @@ function flowToGraph(nodes: Node[], edges: Edge[]): GraphJson {
 
 /* ─── StageNode ────────────────────────────────────────────────────────────── */
 
-const TYPE_STYLES: Record<string, { border: string; bg: string; icon: string }> = {
-  START: { border: 'border-emerald-500/60', bg: 'bg-emerald-500/10', icon: '▶' },
-  NORMAL: { border: 'border-indigo-500/60', bg: 'bg-[#141627]', icon: '◆' },
-  END: { border: 'border-rose-500/60', bg: 'bg-rose-500/10', icon: '■' },
+const TYPE_STYLES: Record<string, { border: string; bg: string; icon: string; color: string; glow: string }> = {
+  START: { border: 'border-emerald-500/60', bg: 'bg-emerald-500/10', icon: '▶', color: 'text-emerald-400', glow: 'shadow-emerald-500/20' },
+  NORMAL: { border: 'border-indigo-500/60', bg: 'bg-[#141627]', icon: '◆', color: 'text-indigo-400', glow: 'shadow-indigo-500/20' },
+  END: { border: 'border-rose-500/60', bg: 'bg-rose-500/10', icon: '■', color: 'text-rose-400', glow: 'shadow-rose-500/20' },
+};
+
+const STAGE_DEFAULTS: Record<StageType, { name: string; description: string }> = {
+  START: { name: 'Start', description: '' },
+  NORMAL: { name: 'New Stage', description: '' },
+  END: { name: 'End', description: '' },
 };
 
 function StageNode({ data, selected }: NodeProps) {
@@ -162,45 +170,48 @@ function StageNode({ data, selected }: NodeProps) {
   );
 }
 
-/* ─── Capability Catalog (left sidebar) ────────────────────────────────────── */
+/* ─── Stage Palette (left sidebar) ─────────────────────────────────────────── */
 
-function CapabilityCatalog({ capabilities, selectedNodeId, onAddToStage }: {
-  capabilities: CatalogCapability[];
-  selectedNodeId: string | null;
-  onAddToStage: (capKey: string, capName: string) => void;
-}) {
-  const [search, setSearch] = useState('');
-  const filtered = capabilities.filter((c) =>
-    c.display_name.toLowerCase().includes(search.toLowerCase()) ||
-    c.capability_key.toLowerCase().includes(search.toLowerCase())
-  );
+function StagePalette({ readOnly }: { readOnly: boolean }) {
+  const stageTypes: { type: StageType; label: string }[] = [
+    { type: 'START', label: 'Start' },
+    { type: 'NORMAL', label: 'Stage' },
+    { type: 'END', label: 'End' },
+  ];
+
+  const onDragStart = (e: DragEvent, stageType: StageType) => {
+    e.dataTransfer.setData('application/reactflow-stage-type', stageType);
+    e.dataTransfer.effectAllowed = 'move';
+  };
 
   return (
-    <div className="w-60 border-r border-slate-700/50 bg-[#0d0f1c] flex flex-col overflow-hidden">
-      <div className="px-3 py-3 border-b border-slate-700/50">
-        <h3 className="text-[10px] text-slate-400 uppercase tracking-wider font-semibold mb-2">Capabilities</h3>
-        <input
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          placeholder="Search..."
-          className="w-full rounded px-2 py-1.5 bg-slate-900 text-slate-200 border border-slate-700 text-xs focus:outline-none focus:ring-1 focus:ring-cyan-500/50"
-        />
-      </div>
-      <div className="flex-1 overflow-y-auto p-2 space-y-1">
-        {filtered.length === 0 && <p className="text-slate-500 text-xs px-2 py-4 text-center">No capabilities found</p>}
-        {filtered.map((cap) => (
+    <div className="w-[72px] border-r border-slate-700/50 bg-[#0d0f1c] flex flex-col items-center pt-3 pb-4 gap-1">
+      <span className="text-[9px] text-slate-500 uppercase tracking-widest font-semibold mb-2">Stages</span>
+
+      {stageTypes.map(({ type, label }) => {
+        const s = TYPE_STYLES[type];
+        return (
           <div
-            key={cap.capability_key}
-            className="px-3 py-2 rounded-lg hover:bg-slate-800/80 cursor-pointer transition-colors group"
-            onClick={() => selectedNodeId && onAddToStage(cap.capability_key, cap.display_name)}
+            key={type}
+            draggable={!readOnly}
+            onDragStart={(e) => onDragStart(e, type)}
+            className={`
+              w-14 flex flex-col items-center gap-1.5 py-3 px-1 rounded-xl
+              border-2 border-dashed ${s.border} ${s.bg}
+              ${readOnly ? 'opacity-40 cursor-not-allowed' : 'cursor-grab active:cursor-grabbing hover:scale-105 hover:shadow-lg'}
+              transition-all duration-150 select-none group
+              ${!readOnly ? `hover:${s.glow}` : ''}
+            `}
           >
-            <p className="text-xs text-slate-200 font-medium truncate">{cap.display_name}</p>
-            <p className="text-[10px] text-slate-500 font-mono truncate">{cap.capability_key}</p>
-            {selectedNodeId && (
-              <p className="text-[9px] text-cyan-500 mt-0.5 opacity-0 group-hover:opacity-100 transition-opacity">+ Click to add to stage</p>
-            )}
+            <span className={`text-base ${s.color} group-hover:scale-110 transition-transform`}>{s.icon}</span>
+            <span className={`text-[9px] font-semibold ${s.color} uppercase tracking-wide`}>{label}</span>
           </div>
-        ))}
+        );
+      })}
+
+      <div className="flex-1" />
+      <div className="w-10 border-t border-slate-700/30 pt-3 flex flex-col items-center">
+        <span className="text-[8px] text-slate-600 text-center leading-tight">Drag to canvas</span>
       </div>
     </div>
   );
@@ -267,8 +278,9 @@ function StageConfigPanel({ node, catalog, onUpdate, onClose, onDelete, readOnly
       {/* Header */}
       <div className="px-4 py-3 border-b border-slate-700/50 flex items-center justify-between">
         <div className="flex items-center gap-2">
-          <span className="text-xs">{TYPE_STYLES[d.stageType]?.icon}</span>
+          <span className={`text-xs ${TYPE_STYLES[d.stageType]?.color}`}>{TYPE_STYLES[d.stageType]?.icon}</span>
           <h3 className="text-sm font-semibold text-slate-200 truncate">{d.stageName}</h3>
+          <span className={`text-[9px] px-1.5 py-0.5 rounded-full ${TYPE_STYLES[d.stageType]?.bg} ${TYPE_STYLES[d.stageType]?.color} font-semibold uppercase`}>{d.stageType}</span>
         </div>
         <button onClick={onClose} className="text-slate-500 hover:text-slate-200 transition-colors text-lg">&times;</button>
       </div>
@@ -388,7 +400,7 @@ function StageConfigPanel({ node, catalog, onUpdate, onClose, onDelete, readOnly
         )}
 
         {/* Delete */}
-        {d.stageType === 'NORMAL' && !readOnly && (
+        {!readOnly && (
           <button onClick={() => onDelete(node.id)}
             className="w-full px-3 py-2 rounded-md bg-rose-500/10 border border-rose-500/30 text-rose-400 text-xs font-medium hover:bg-rose-500/20 transition-colors">
             Delete Stage
@@ -465,6 +477,52 @@ function TransitionConfigModal({ edge, onUpdate, onDelete, onClose, readOnly }: 
   );
 }
 
+/* ─── Add Stage Dropdown ───────────────────────────────────────────────────── */
+
+function AddStageDropdown({ onAdd }: { onAdd: (type: StageType) => void }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const handler = (e: MouseEvent) => {
+      if (ref.current && !ref.current.contains(e.target as HTMLElement)) setOpen(false);
+    };
+    document.addEventListener('mousedown', handler);
+    return () => document.removeEventListener('mousedown', handler);
+  }, []);
+
+  const items: { type: StageType; label: string }[] = [
+    { type: 'START', label: 'Start' },
+    { type: 'NORMAL', label: 'Stage' },
+    { type: 'END', label: 'End' },
+  ];
+
+  return (
+    <div ref={ref} className="relative">
+      <button onClick={() => setOpen(!open)}
+        className="px-3 py-1.5 rounded-md bg-slate-800 border border-slate-700 text-slate-200 text-xs hover:bg-slate-700 transition-colors flex items-center gap-1.5">
+        + Stage
+        <svg className={`w-3 h-3 transition-transform ${open ? 'rotate-180' : ''}`} fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" /></svg>
+      </button>
+
+      {open && (
+        <div className="absolute right-0 top-full mt-1 bg-[#141627] border border-slate-700 rounded-lg shadow-xl overflow-hidden z-30 min-w-[140px]">
+          {items.map(({ type, label }) => {
+            const s = TYPE_STYLES[type];
+            return (
+              <button key={type} onClick={() => { onAdd(type); setOpen(false); }}
+                className="w-full px-3 py-2 flex items-center gap-2.5 hover:bg-slate-800/80 transition-colors text-left">
+                <span className={`text-sm ${s.color}`}>{s.icon}</span>
+                <span className="text-xs text-slate-200 font-medium">{label}</span>
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
 /* ─── Inner Editor (needs ReactFlowProvider ancestor) ──────────────────────── */
 
 function EditorInner({ journeyId }: { journeyId: string }) {
@@ -472,6 +530,7 @@ function EditorInner({ journeyId }: { journeyId: string }) {
   const router = useRouter();
   const versionId = searchParams.get('versionId') || '';
   const reactFlowInstance = useReactFlow();
+  const reactFlowWrapper = useRef<HTMLDivElement>(null);
 
   const nodeTypes = useMemo(() => ({ stage: StageNode }), []);
 
@@ -495,6 +554,8 @@ function EditorInner({ journeyId }: { journeyId: string }) {
   const [publishing, setPublishing] = useState(false);
   const [validationResult, setValidationResult] = useState<any>(null);
   const [statusMsg, setStatusMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
+  const [deleting, setDeleting] = useState(false);
 
   const readOnly = version?.status !== 'DRAFT';
 
@@ -566,46 +627,60 @@ function EditorInner({ journeyId }: { journeyId: string }) {
     setSelectedEdge(null);
   }, [setEdges]);
 
-  const handleAddStage = useCallback(() => {
+  const createStageNode = useCallback((stageType: StageType, position: { x: number; y: number }): Node => {
     const id = `stage_${Date.now()}`;
-    const center = reactFlowInstance.project({ x: window.innerWidth / 2 - 80, y: window.innerHeight / 2 });
-    const newNode: Node = {
+    const defaults = STAGE_DEFAULTS[stageType];
+    return {
       id,
       type: 'stage',
-      position: center,
+      position,
       data: {
         stageKey: id,
-        stageName: 'New Stage',
-        stageType: 'NORMAL',
-        description: '',
+        stageName: defaults.name,
+        stageType,
+        description: defaults.description,
         entryRules: {},
         exitRules: {},
-        capabilities: [],
-        executionType: 'automatic',
-        llmAssist: false,
-        promptTemplate: '',
+        capabilities: stageType === 'NORMAL' ? [] : undefined,
+        executionType: stageType === 'NORMAL' ? 'automatic' : undefined,
+        llmAssist: stageType === 'NORMAL' ? false : undefined,
+        promptTemplate: stageType === 'NORMAL' ? '' : undefined,
       },
     };
-    setNodes((nds) => [...nds, newNode]);
-    setSelectedNodeId(id);
-  }, [reactFlowInstance, setNodes]);
+  }, []);
 
-  const handleAddCapToSelected = useCallback((capKey: string, _capName: string) => {
-    if (!selectedNodeId) return;
-    const node = nodes.find((n) => n.id === selectedNodeId);
-    if (!node || node.data.stageType !== 'NORMAL') return;
-    const existing: StageCapability[] = node.data.capabilities || [];
-    if (existing.some((c) => c.capabilityKey === capKey)) return;
-    const newCap: StageCapability = {
-      capabilityKey: capKey,
-      selector: 'active',
-      required: true,
-      orderIndex: existing.length,
-      gate: { type: 'ALWAYS' },
-      inputMapping: [],
-    };
-    handleNodeUpdate(selectedNodeId, { ...node.data, capabilities: [...existing, newCap] });
-  }, [selectedNodeId, nodes, handleNodeUpdate]);
+  const handleAddStageOfType = useCallback((stageType: StageType) => {
+    const center = reactFlowInstance.project({ x: window.innerWidth / 2 - 80, y: window.innerHeight / 2 });
+    const newNode = createStageNode(stageType, center);
+    setNodes((nds) => [...nds, newNode]);
+    setSelectedNodeId(newNode.id);
+  }, [reactFlowInstance, setNodes, createStageNode]);
+
+  // Drag-and-drop from palette to canvas
+  const onDragOver = useCallback((e: DragEvent) => {
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'move';
+  }, []);
+
+  const onDrop = useCallback((e: DragEvent) => {
+    e.preventDefault();
+    if (readOnly) return;
+
+    const stageType = e.dataTransfer.getData('application/reactflow-stage-type') as StageType;
+    if (!stageType || !['START', 'NORMAL', 'END'].includes(stageType)) return;
+
+    const bounds = reactFlowWrapper.current?.getBoundingClientRect();
+    if (!bounds) return;
+
+    const position = reactFlowInstance.project({
+      x: e.clientX - bounds.left,
+      y: e.clientY - bounds.top,
+    });
+
+    const newNode = createStageNode(stageType, position);
+    setNodes((nds) => [...nds, newNode]);
+    setSelectedNodeId(newNode.id);
+  }, [readOnly, reactFlowInstance, setNodes, createStageNode]);
 
   const handleSave = async () => {
     setSaving(true);
@@ -653,6 +728,18 @@ function EditorInner({ journeyId }: { journeyId: string }) {
     }
   };
 
+  const handleDeleteJourney = async () => {
+    setDeleting(true);
+    try {
+      await deleteJourney(journeyId);
+      router.push('/studio/journeys');
+    } catch (err) {
+      setStatusMsg({ ok: false, text: (err as Error).message });
+      setDeleting(false);
+      setShowDeleteConfirm(false);
+    }
+  };
+
   const selectedNode = nodes.find((n) => n.id === selectedNodeId) || null;
 
   if (loading) return <div className="flex items-center justify-center h-screen text-slate-400">Loading editor...</div>;
@@ -675,12 +762,7 @@ function EditorInner({ journeyId }: { journeyId: string }) {
         </div>
 
         <div className="flex items-center gap-2">
-          {!readOnly && (
-            <button onClick={handleAddStage}
-              className="px-3 py-1.5 rounded-md bg-slate-800 border border-slate-700 text-slate-200 text-xs hover:bg-slate-700 transition-colors">
-              + Stage
-            </button>
-          )}
+          {!readOnly && <AddStageDropdown onAdd={handleAddStageOfType} />}
           {!readOnly && (
             <>
               <button onClick={handleSave} disabled={!dirty || saving}
@@ -697,16 +779,20 @@ function EditorInner({ journeyId }: { journeyId: string }) {
               </button>
             </>
           )}
+          <button onClick={() => setShowDeleteConfirm(true)}
+            className="px-3 py-1.5 rounded-md bg-rose-500/10 border border-rose-500/30 text-rose-400 text-xs font-medium hover:bg-rose-500/20 transition-colors">
+            Excluir
+          </button>
         </div>
       </div>
 
       {/* Main content */}
       <div className="flex flex-1 overflow-hidden">
-        {/* Left: Capability catalog */}
-        <CapabilityCatalog capabilities={catalog} selectedNodeId={selectedNodeId} onAddToStage={handleAddCapToSelected} />
+        {/* Left: Stage palette */}
+        <StagePalette readOnly={readOnly} />
 
         {/* Center: Canvas */}
-        <div className="flex-1">
+        <div className="flex-1 border-x border-slate-700/40" ref={reactFlowWrapper}>
           <ReactFlow
             nodes={nodes}
             edges={edges}
@@ -717,6 +803,8 @@ function EditorInner({ journeyId }: { journeyId: string }) {
             onNodeClick={(_, node) => { setSelectedNodeId(node.id); setSelectedEdge(null); }}
             onEdgeClick={(_, edge) => { setSelectedEdge(edge); setSelectedNodeId(null); }}
             onPaneClick={() => { setSelectedNodeId(null); setSelectedEdge(null); }}
+            onDragOver={onDragOver}
+            onDrop={onDrop}
             nodesDraggable={!readOnly}
             nodesConnectable={!readOnly}
             elementsSelectable={true}
@@ -725,11 +813,23 @@ function EditorInner({ journeyId }: { journeyId: string }) {
             snapGrid={[20, 20]}
             minZoom={0.3}
             maxZoom={2}
-            style={{ background: '#0b0d1a' }}
+            style={{ background: '#1a1d2e' }}
           >
-            <Controls />
-            <MiniMap nodeStrokeColor="#6366f1" nodeColor="#141627" />
-            <Background color="#1e293b" gap={20} />
+            <MiniMap
+              nodeStrokeColor="#6366f1"
+              nodeColor="#2d3154"
+              maskColor="rgba(13, 15, 28, 0.7)"
+              position="top-left"
+              pannable
+              zoomable
+              style={{ background: '#141627', border: '1px solid rgba(100, 116, 139, 0.3)', borderRadius: 8, cursor: 'grab' }}
+            />
+            <Controls
+              position="top-left"
+              className="!bg-slate-800 !border-slate-600 !shadow-lg [&>button]:!bg-slate-800 [&>button]:!border-slate-600 [&>button]:!text-slate-300 [&>button:hover]:!bg-slate-700"
+              style={{ top: 165 }}
+            />
+            <Background color="#334155" gap={20} size={1.5} />
           </ReactFlow>
         </div>
 
@@ -755,6 +855,26 @@ function EditorInner({ journeyId }: { journeyId: string }) {
           onClose={() => setSelectedEdge(null)}
           readOnly={readOnly}
         />
+      )}
+
+      {/* Delete journey confirmation */}
+      {showDeleteConfirm && (
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50" onClick={() => setShowDeleteConfirm(false)}>
+          <div className="bg-[#141627] border border-slate-700 rounded-xl p-5 w-96 space-y-4" onClick={(e) => e.stopPropagation()}>
+            <h3 className="text-sm font-semibold text-slate-200">Excluir Jornada</h3>
+            <p className="text-xs text-slate-400">Tem certeza que deseja excluir <strong className="text-slate-200">{journey?.name}</strong>? Esta ação não pode ser desfeita.</p>
+            <div className="flex gap-2 justify-end">
+              <button onClick={() => setShowDeleteConfirm(false)}
+                className="px-3 py-1.5 rounded bg-slate-700 text-slate-200 text-xs font-medium hover:bg-slate-600 transition-colors">
+                Cancelar
+              </button>
+              <button onClick={handleDeleteJourney} disabled={deleting}
+                className="px-3 py-1.5 rounded bg-rose-600 text-white text-xs font-semibold hover:bg-rose-500 transition-colors disabled:opacity-50">
+                {deleting ? 'Excluindo...' : 'Excluir'}
+              </button>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );
