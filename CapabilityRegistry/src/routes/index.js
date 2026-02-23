@@ -487,11 +487,31 @@ router.post('/execute', async (req, res) => {
 
   try {
     if (row.execution_type.toUpperCase() === 'HTTP') {
-      const endpoint = row.execution_config_json?.endpoint;
+      let endpoint = row.execution_config_json?.endpoint;
       const method = (row.execution_config_json?.method || 'POST').toUpperCase();
       if (!endpoint) throw new Error('execution_config_json.endpoint is required for HTTP execution');
 
-      const response = await fetch(endpoint, {
+      // Interpolate {placeholders} in endpoint URL with values from input_json
+      endpoint = endpoint.replace(/\{(\w+)\}/g, (_, key) => {
+        const val = input_json?.[key];
+        return val != null ? encodeURIComponent(String(val)) : `{${key}}`;
+      });
+
+      // Append remaining input_json keys as query params for GET/DELETE
+      let fetchUrl = endpoint;
+      if (['GET', 'DELETE'].includes(method) && input_json && typeof input_json === 'object') {
+        const usedKeys = new Set();
+        (row.execution_config_json?.endpoint || '').replace(/\{(\w+)\}/g, (_, key) => { usedKeys.add(key); return ''; });
+        const queryParams = Object.entries(input_json)
+          .filter(([k, v]) => !usedKeys.has(k) && v != null)
+          .map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(String(v))}`)
+          .join('&');
+        if (queryParams) {
+          fetchUrl += (fetchUrl.includes('?') ? '&' : '?') + queryParams;
+        }
+      }
+
+      const response = await fetch(fetchUrl, {
         method,
         headers: { 'Content-Type': 'application/json', ...(row.execution_config_json?.headers || {}) },
         body: ['GET', 'DELETE'].includes(method) ? undefined : JSON.stringify(input_json)

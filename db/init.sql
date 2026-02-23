@@ -754,7 +754,7 @@ BEGIN
             rec_id,
             (CURRENT_DATE - ((i * 30 + (random() * 10)::int) || ' days')::interval)::date,
             (SELECT COALESCE(SUM(monthly_value), 99.90) FROM product_instances WHERE customer_id = r.customer_id AND status IN ('ACTIVE','SUSPENDED')),
-            (ARRAY['VENCIDA','VENCIDA','VENCIDA','PAGA','NEGOCIADA'])[1 + (random() * 4.99)::int]
+            (ARRAY['VENCIDA','VENCIDA','VENCIDA','PAGA','NEGOCIADA'])[1 + floor(random() * 5)::int]
           );
         END LOOP;
       END;
