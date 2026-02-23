@@ -167,7 +167,7 @@ export async function publishJourneyVersion(journeyId: string, versionId: string
 }
 
 export async function fetchCapabilityCatalog() {
-  return request(`${API_PROXY}/registry/capabilities?page=1&pageSize=200&status=ACTIVE`);
+  return request(`${API_PROXY}/registry/capabilities?page=1&pageSize=200`);
 }
 
 /* ─── Journey AI Generation ───────────────────────────────────────────────── */

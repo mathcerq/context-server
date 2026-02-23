@@ -369,11 +369,11 @@ export default function JourneysListPage() {
                 <div className="card p-4 space-y-3">
                   <div className="flex items-center gap-2 mb-1">
                     <span className="w-5 h-5 rounded-full bg-violet-500/20 text-violet-300 text-[10px] font-bold flex items-center justify-center">2</span>
-                    <h3 className="text-xs font-semibold" style={{ color: '#334155' }}>
+                    <h3 className="text-xs font-semibold text-muted">
                       Capabilities
                       {genCapabilities.length > 0 && (
-                        <span className="ml-2 px-1.5 py-0.5 rounded-full bg-cyan-500/20 text-cyan-600 text-[10px] font-bold">
-                          {genCapabilities.length} selecionadas
+                        <span className="ml-2 px-1.5 py-0.5 rounded-full bg-cyan-500/20 text-cyan-300 text-[10px] font-bold">
+                          {genCapabilities.length} selecionada{genCapabilities.length > 1 ? 's' : ''}
                         </span>
                       )}
                     </h3>
@@ -384,22 +384,28 @@ export default function JourneysListPage() {
                     placeholder="Buscar capabilities..."
                     className={inputCls}
                   />
-                  <div className="max-h-40 overflow-y-auto space-y-1 border border-slate-200 rounded-lg p-2">
+                  <div className="max-h-52 overflow-y-auto space-y-1 border border-border rounded-lg p-2">
                     {filteredCapabilities.length === 0 ? (
                       <p className="text-xs text-muted py-2 text-center">Nenhuma capability encontrada</p>
                     ) : (
                       filteredCapabilities.map((cap: any) => {
                         const isSelected = genCapabilities.some((c: any) => c.capability_key === cap.capability_key);
+                        const isActive = cap.status === 'ACTIVE' || cap.status === 'active';
                         return (
                           <label key={cap.capability_key}
-                            className={`flex items-start gap-2 px-2 py-1.5 rounded-md cursor-pointer transition-colors ${isSelected ? 'bg-cyan-50' : 'hover:bg-slate-50'}`}>
+                            className={`flex items-start gap-2 px-2.5 py-2 rounded-lg cursor-pointer transition-colors ${isSelected ? 'bg-cyan-500/10 border border-cyan-500/30' : 'border border-transparent hover:bg-surface-hover'}`}>
                             <input type="checkbox" checked={isSelected} onChange={() => toggleCapability(cap)}
-                              className="mt-0.5 accent-cyan-600" />
-                            <div className="min-w-0">
-                              <span className="text-xs font-medium" style={{ color: '#1e293b' }}>{cap.display_name}</span>
-                              <span className="ml-1.5 text-[10px] font-mono text-slate-400">{cap.capability_key}</span>
+                              className="mt-0.5 accent-cyan-500" />
+                            <div className="min-w-0 flex-1">
+                              <div className="flex items-center gap-2">
+                                <span className="text-xs font-medium text-slate-200">{cap.display_name}</span>
+                                <span className={`text-[9px] px-1.5 py-0.5 rounded-full font-semibold ${isActive ? 'bg-emerald-500/20 text-emerald-300' : 'bg-amber-500/20 text-amber-300'}`}>
+                                  {cap.status}
+                                </span>
+                              </div>
+                              <span className="text-[10px] font-mono text-muted">{cap.capability_key}</span>
                               {cap.description && (
-                                <p className="text-[10px] text-slate-400 truncate">{cap.description}</p>
+                                <p className="text-[10px] text-muted truncate">{cap.description}</p>
                               )}
                             </div>
                           </label>

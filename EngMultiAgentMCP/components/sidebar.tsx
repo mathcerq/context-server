@@ -26,6 +26,7 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   ChevronDown,
+  Home,
   type LucideIcon
 } from 'lucide-react';
 
@@ -111,21 +112,35 @@ export default function Sidebar() {
     >
       {/* Header */}
       <div className={`shrink-0 ${collapsed ? 'px-2 py-4' : 'p-5'}`}>
-        <div className={`rounded-2xl bg-gradient-to-br from-indigo-600 via-violet-600 to-cyan-500 text-white shadow-glow ${collapsed ? 'p-2 flex items-center justify-center' : 'p-4'}`}>
-          {collapsed ? (
-            <Image src="/eng-logo.png" alt="eng" width={28} height={28} className="brightness-0 invert" />
-          ) : (
-            <>
-              <Image src="/eng-logo.png" alt="eng" width={80} height={32} className="mb-3 brightness-0 invert" />
-              <p className="text-xs uppercase tracking-[0.2em] text-indigo-200">Platform</p>
-              <h1 className="mt-1 text-xl font-bold">Eng Context Server</h1>
-            </>
-          )}
-        </div>
+        <Link href="/dashboard" className="block">
+          <div className={`rounded-2xl bg-gradient-to-br from-indigo-600 via-violet-600 to-cyan-500 text-white shadow-glow transition-opacity hover:opacity-90 ${collapsed ? 'p-2 flex items-center justify-center' : 'p-4'}`}>
+            {collapsed ? (
+              <Image src="/eng-logo.png" alt="eng" width={28} height={28} className="brightness-0 invert" />
+            ) : (
+              <>
+                <Image src="/eng-logo.png" alt="eng" width={80} height={32} className="mb-3 brightness-0 invert" />
+                <p className="text-xs uppercase tracking-[0.2em] text-indigo-200">Platform</p>
+                <h1 className="mt-1 text-xl font-bold">Eng Context Server</h1>
+              </>
+            )}
+          </div>
+        </Link>
       </div>
 
       {/* Navigation */}
       <div className={`flex-1 overflow-y-auto space-y-1 ${collapsed ? 'px-1.5 py-2' : 'px-5 pb-5'}`}>
+        {/* Home link */}
+        <Link
+          href="/dashboard"
+          title={collapsed ? 'Início' : undefined}
+          className={`flex items-center gap-2 rounded-xl text-sm transition mb-2 ${
+            collapsed ? 'justify-center px-2 py-2' : 'px-3 py-2'
+          } ${pathname === '/dashboard' ? 'bg-accent text-white shadow-glow' : 'text-muted hover:bg-surface-hover hover:text-white'}`}
+        >
+          <Home size={16} />
+          {!collapsed && 'Início'}
+        </Link>
+
         {sections.map((section) => {
           const SectionIcon = section.icon;
           const isOpen = openSections.has(section.title);
