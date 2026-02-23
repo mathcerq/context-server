@@ -16,20 +16,7 @@ jobs:
     timeout-minutes: 45
 
     steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
-
-      - name: Sync code to VPS
-        uses: appleboy/scp-action@v0.1.7
-        with:
-          host: ${{ secrets.VPS_HOST }}
-          username: ${{ secrets.VPS_USER }}
-          key: ${{ secrets.VPS_SSH_KEY }}
-          source: "."
-          target: /opt/context-server
-          overwrite: true
-
-      - name: Run deploy script
+      - name: Deploy to VPS via SSH
         uses: appleboy/ssh-action@v1
         with:
           host: ${{ secrets.VPS_HOST }}
@@ -39,4 +26,5 @@ jobs:
           script: |
             set -e
             cd /opt/context-server
+            git pull
             bash scripts/deploy.sh
