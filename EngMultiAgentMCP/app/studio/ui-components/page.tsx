@@ -11,6 +11,26 @@ import { HowItWorksUIComponents } from '@/components/how-it-works-content';
 const PROXY = '/api/proxy';
 const CATEGORIES = ['FORM', 'TABLE', 'KPI_DASHBOARD', 'DETAIL_VIEW', 'WIZARD', 'CONFIRMATION', 'SUMMARY', 'CHAT_CARD', 'CUSTOM'];
 
+const CATEGORY_META: Record<string, { icon: string; label: string; desc: string }> = {
+  FORM: { icon: '📝', label: 'Form', desc: 'Formulario de entrada de dados' },
+  TABLE: { icon: '📊', label: 'Table', desc: 'Tabela de dados com colunas e linhas' },
+  KPI_DASHBOARD: { icon: '📈', label: 'KPI Dashboard', desc: 'Painel de indicadores e metricas' },
+  DETAIL_VIEW: { icon: '🔍', label: 'Detail View', desc: 'Visualizacao detalhada de um registro' },
+  WIZARD: { icon: '🧙', label: 'Wizard', desc: 'Fluxo passo-a-passo guiado' },
+  CONFIRMATION: { icon: '✅', label: 'Confirmation', desc: 'Tela de confirmacao de acao' },
+  SUMMARY: { icon: '📋', label: 'Summary', desc: 'Resumo consolidado de informacoes' },
+  CHAT_CARD: { icon: '💬', label: 'Chat Card', desc: 'Card inline no chat do agente' },
+  CUSTOM: { icon: '⚙️', label: 'Custom', desc: 'Componente personalizado' },
+};
+
+function toSlug(name: string): string {
+  return name
+    .toLowerCase()
+    .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+}
+
 type ModalAction = {
   type: 'delete' | 'deprecate';
   componentId: string;
@@ -235,37 +255,64 @@ export default function UIComponentsPage() {
 
       {/* Create Modal */}
       {showCreate && (
-        <div className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center z-50" onClick={() => setShowCreate(false)}>
-          <div className="bg-surface-raised border border-border rounded-2xl p-6 w-full max-w-lg space-y-4" onClick={e => e.stopPropagation()}>
-            <h2 className="text-lg font-semibold text-slate-100">New UI Component</h2>
+        <div className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center z-50 overflow-y-auto py-8" onClick={() => setShowCreate(false)}>
+          <div className="bg-surface-raised border border-border rounded-2xl p-7 w-full max-w-2xl space-y-5" onClick={e => e.stopPropagation()}>
+            <h2 className="text-xl font-semibold text-slate-100">New UI Component</h2>
 
             {createError && <div className="rounded-lg px-3 py-2 text-xs bg-rose-500/10 border border-rose-500/30 text-rose-300">{createError}</div>}
 
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="text-xs text-muted block mb-1">Component Code *</label>
-                <input value={createForm.componentCode} onChange={e => setCreateForm(f => ({ ...f, componentCode: e.target.value }))}
-                  placeholder="e.g. invoice-detail-view"
-                  className="w-full rounded-md px-3 py-2 bg-surface-hover text-slate-100 border border-slate-600/40 text-sm focus:outline-none focus:ring-2 focus:ring-accent/60" />
-              </div>
-              <div>
+            <div className="grid grid-cols-2 gap-4">
+              {/* Name first — Component Code auto-generated */}
+              <div className="col-span-2">
                 <label className="text-xs text-muted block mb-1">Name *</label>
-                <input value={createForm.name} onChange={e => setCreateForm(f => ({ ...f, name: e.target.value }))}
-                  placeholder="Invoice Detail View"
-                  className="w-full rounded-md px-3 py-2 bg-surface-hover text-slate-100 border border-slate-600/40 text-sm focus:outline-none focus:ring-2 focus:ring-accent/60" />
+                <input value={createForm.name} onChange={e => {
+                  const name = e.target.value;
+                  setCreateForm(f => ({ ...f, name, componentCode: toSlug(name) }));
+                }}
+                  placeholder="Ex: Invoice Detail View"
+                  className="w-full rounded-md px-3 py-2.5 bg-surface-hover text-slate-100 border border-slate-600/40 text-sm focus:outline-none focus:ring-2 focus:ring-accent/60" />
               </div>
-              <div>
-                <label className="text-xs text-muted block mb-1">Category</label>
-                <select value={createForm.category} onChange={e => setCreateForm(f => ({ ...f, category: e.target.value }))}
-                  className="w-full rounded-md px-3 py-2 bg-surface-hover text-slate-100 border border-slate-600/40 text-sm focus:outline-none">
-                  {CATEGORIES.map(c => <option key={c} value={c}>{c}</option>)}
-                </select>
+              <div className="col-span-2">
+                <label className="text-xs text-muted block mb-1">Component Code * <span className="text-muted/60">(gerado automaticamente)</span></label>
+                <input value={createForm.componentCode} onChange={e => setCreateForm(f => ({ ...f, componentCode: e.target.value }))}
+                  placeholder="invoice-detail-view"
+                  className="w-full rounded-md px-3 py-2.5 bg-surface-hover text-slate-100/70 border border-slate-600/40 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-accent/60" />
               </div>
+
+              {/* Category with visual icons */}
+              <div className="col-span-2">
+                <label className="text-xs text-muted block mb-2">Category</label>
+                <div className="grid grid-cols-3 gap-2">
+                  {CATEGORIES.map(c => {
+                    const meta = CATEGORY_META[c];
+                    const selected = createForm.category === c;
+                    return (
+                      <button
+                        key={c}
+                        type="button"
+                        onClick={() => setCreateForm(f => ({ ...f, category: c }))}
+                        className={`flex items-center gap-2.5 rounded-lg border px-3 py-2.5 text-left transition-all ${
+                          selected
+                            ? 'border-accent bg-accent/10 ring-1 ring-accent/40'
+                            : 'border-slate-600/30 bg-surface-hover/50 hover:border-slate-500/50'
+                        }`}
+                      >
+                        <span className="text-xl shrink-0">{meta.icon}</span>
+                        <div className="min-w-0">
+                          <p className={`text-xs font-semibold ${selected ? 'text-accent-light' : 'text-slate-300'}`}>{meta.label}</p>
+                          <p className="text-[10px] text-muted truncate">{meta.desc}</p>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
               <div>
                 <label className="text-xs text-muted block mb-1">Domain *</label>
                 <select value={createForm.domain} onChange={e => setCreateForm(f => ({ ...f, domain: e.target.value }))}
-                  className="w-full rounded-md px-3 py-2 bg-surface-hover text-slate-100 border border-slate-600/40 text-sm focus:outline-none">
-                  <option value="">Select...</option>
+                  className="w-full rounded-md px-3 py-2.5 bg-surface-hover text-slate-100 border border-slate-600/40 text-sm focus:outline-none">
+                  <option value="">Selecionar...</option>
                   {domains.map((d: any) => <option key={d.id} value={d.name}>{d.name}</option>)}
                 </select>
               </div>
@@ -273,17 +320,23 @@ export default function UIComponentsPage() {
                 <label className="text-xs text-muted block mb-1">Owner Team *</label>
                 <input value={createForm.ownerTeam} onChange={e => setCreateForm(f => ({ ...f, ownerTeam: e.target.value }))}
                   placeholder="e.g. platform-team"
-                  className="w-full rounded-md px-3 py-2 bg-surface-hover text-slate-100 border border-slate-600/40 text-sm focus:outline-none focus:ring-2 focus:ring-accent/60" />
+                  className="w-full rounded-md px-3 py-2.5 bg-surface-hover text-slate-100 border border-slate-600/40 text-sm focus:outline-none focus:ring-2 focus:ring-accent/60" />
               </div>
-              <div>
+
+              {/* Description — larger textarea with resize */}
+              <div className="col-span-2">
                 <label className="text-xs text-muted block mb-1">Description</label>
-                <input value={createForm.description} onChange={e => setCreateForm(f => ({ ...f, description: e.target.value }))}
-                  className="w-full rounded-md px-3 py-2 bg-surface-hover text-slate-100 border border-slate-600/40 text-sm focus:outline-none focus:ring-2 focus:ring-accent/60" />
+                <textarea value={createForm.description} onChange={e => setCreateForm(f => ({ ...f, description: e.target.value }))}
+                  rows={3}
+                  placeholder="Descreva o proposito do componente, quais dados renderiza e como e usado no atendimento..."
+                  className="w-full rounded-md px-3 py-2.5 bg-surface-hover text-slate-100 border border-slate-600/40 text-sm focus:outline-none focus:ring-2 focus:ring-accent/60 resize-y min-h-[72px]" />
               </div>
+
+              {/* Capability selector */}
               <div className="col-span-2">
                 <label className="text-xs text-muted block mb-1">Capability (renderiza o resultado de)</label>
                 <select value={createForm.capabilityKey} onChange={e => setCreateForm(f => ({ ...f, capabilityKey: e.target.value }))}
-                  className="w-full rounded-md px-3 py-2 bg-surface-hover text-slate-100 border border-slate-600/40 text-sm focus:outline-none focus:ring-2 focus:ring-accent/60">
+                  className="w-full rounded-md px-3 py-2.5 bg-surface-hover text-slate-100 border border-slate-600/40 text-sm focus:outline-none focus:ring-2 focus:ring-accent/60">
                   <option value="">Nenhuma (associar depois)</option>
                   {capabilities.map((c: any) => (
                     <option key={c.capability_key} value={c.capability_key}>
