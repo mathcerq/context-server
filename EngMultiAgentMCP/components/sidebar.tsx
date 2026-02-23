@@ -117,13 +117,16 @@ export default function Sidebar() {
       {/* Header */}
       <div className={`shrink-0 ${collapsed ? 'px-2 py-4' : 'p-5'}`}>
         <Link href="/dashboard" className="block">
-          <div className={`rounded-2xl bg-gradient-to-br from-indigo-600 via-violet-600 to-cyan-500 text-white shadow-glow transition-opacity hover:opacity-90 ${collapsed ? 'p-2 flex items-center justify-center' : 'p-4'}`}>
+          <div
+            className={`rounded-2xl text-white shadow-glow transition-opacity hover:opacity-90 ${!branding?.headerColor ? 'bg-gradient-to-br from-indigo-600 via-violet-600 to-cyan-500' : ''} ${collapsed ? 'p-2 flex items-center justify-center' : 'p-4'}`}
+            style={branding?.headerColor ? { background: branding.headerColor } : undefined}
+          >
             {collapsed ? (
               <Image src={branding?.governanceLogoUrl || '/eng-logo.png'} alt="logo" width={28} height={28} className="brightness-0 invert" unoptimized />
             ) : (
               <>
                 <Image src={branding?.governanceLogoUrl || '/eng-logo.png'} alt="logo" width={80} height={32} className="mb-3 brightness-0 invert" unoptimized />
-                <p className="text-xs uppercase tracking-[0.2em] text-indigo-200">Platform</p>
+                <p className="text-xs uppercase tracking-[0.2em] text-white/60">Platform</p>
                 <h1 className="mt-1 text-xl font-bold">{branding?.governanceTitle || 'Eng Context Server'}</h1>
               </>
             )}
