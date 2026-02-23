@@ -127,22 +127,28 @@ export default function CapabilityDetailPage({ params }: { params: { capabilityK
             </div>
           </div>
         ) : (
-          <div className="grid grid-cols-2 gap-4 text-sm">
-            <div>
-              <span className="text-muted text-xs uppercase tracking-wide">Name</span>
-              <p className="text-slate-100 font-medium mt-1">{capability?.display_name}</p>
+          <div className="space-y-4">
+            <div className="flex items-center gap-3">
+              <span className="text-muted text-xs uppercase tracking-wide">Code:</span>
+              <span className="font-mono text-sm font-semibold text-cyan-400 bg-cyan-500/10 px-3 py-1 rounded-lg">{capability?.capability_key}</span>
             </div>
-            <div>
-              <span className="text-muted text-xs uppercase tracking-wide">Domain</span>
-              <p className="text-slate-100 font-medium mt-1">{capability?.domain || '-'}</p>
-            </div>
-            <div>
-              <span className="text-muted text-xs uppercase tracking-wide">Owner</span>
-              <p className="text-slate-100 font-medium mt-1">{capability?.owner_team}</p>
-            </div>
-            <div>
-              <span className="text-muted text-xs uppercase tracking-wide">Description</span>
-              <p className="text-slate-300 text-xs mt-1">{capability?.description || '-'}</p>
+            <div className="grid grid-cols-2 gap-4 text-sm">
+              <div>
+                <span className="text-muted text-xs uppercase tracking-wide">Name</span>
+                <p className="text-slate-100 font-medium mt-1">{capability?.display_name}</p>
+              </div>
+              <div>
+                <span className="text-muted text-xs uppercase tracking-wide">Domain</span>
+                <p className="text-slate-100 font-medium mt-1">{capability?.domain || '-'}</p>
+              </div>
+              <div>
+                <span className="text-muted text-xs uppercase tracking-wide">Owner</span>
+                <p className="text-slate-100 font-medium mt-1">{capability?.owner_team}</p>
+              </div>
+              <div>
+                <span className="text-muted text-xs uppercase tracking-wide">Description</span>
+                <p className="text-slate-300 text-xs mt-1">{capability?.description || '-'}</p>
+              </div>
             </div>
           </div>
         )}

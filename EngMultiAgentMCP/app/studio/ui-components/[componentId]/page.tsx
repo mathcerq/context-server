@@ -1,12 +1,15 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useQuery } from '@/hooks/use-query';
-import { fetchUIComponent, createUIComponentVersion, publishUIComponentVersion, deprecateUIComponentVersion, deleteUIComponent } from '@/lib/api';
+import { fetchUIComponent, fetchUIComponentVersion, createUIComponentVersion, publishUIComponentVersion, deprecateUIComponentVersion, deleteUIComponent, updateUIComponent, simulateUIComponent } from '@/lib/api';
 import { PageHeader } from '@/components/page-header';
 import { StatusBadge } from '@/components/status-badge';
+import { UIPreviewRenderer } from '@/components/ui-preview-renderer';
+
+const API_PROXY = '/api/proxy';
 
 export default function UIComponentDetailPage({ params }: { params: { componentId: string } }) {
   const router = useRouter();
@@ -14,6 +17,49 @@ export default function UIComponentDetailPage({ params }: { params: { componentI
   const [actionLoading, setActionLoading] = useState<string | null>(null);
   const [actionMsg, setActionMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
+
+  // Edit component state
+  const [editing, setEditing] = useState(false);
+  const [editForm, setEditForm] = useState({ name: '', category: '', domain: '', owner_team: '', description: '', capability_key: '' });
+  const [capabilities, setCapabilities] = useState<any[]>([]);
+
+  useEffect(() => {
+    fetch(`${API_PROXY}/registry/capabilities?page=1&pageSize=100`)
+      .then(r => r.json())
+      .then(d => setCapabilities(d.items || []))
+      .catch(() => {});
+  }, []);
+
+  const startEdit = () => {
+    const c = query.data?.component;
+    if (!c) return;
+    setEditForm({ name: c.name || '', category: c.category || '', domain: c.domain || '', owner_team: c.owner_team || '', description: c.description || '', capability_key: c.capability_key || '' });
+    setEditing(true);
+    setActionMsg(null);
+  };
+
+  const handleSaveEdit = async () => {
+    setActionLoading('edit');
+    setActionMsg(null);
+    try {
+      await updateUIComponent(params.componentId, editForm);
+      query.refetch();
+      setEditing(false);
+      setActionMsg({ ok: true, text: 'Component updated.' });
+    } catch (err) {
+      setActionMsg({ ok: false, text: (err as Error).message });
+    } finally {
+      setActionLoading(null);
+    }
+  };
+
+  // Preview state
+  const [previewVersionId, setPreviewVersionId] = useState<string | null>(null);
+  const [previewLoading, setPreviewLoading] = useState(false);
+  const [previewData, setPreviewData] = useState<{ schema: any; contract: any; mock_data: any } | null>(null);
+  const [previewError, setPreviewError] = useState<string | null>(null);
+  const [llmResources, setLlmResources] = useState<any[]>([]);
+  const [selectedLlm, setSelectedLlm] = useState('');
 
   const handleCreateVersion = async () => {
     setActionLoading('create');
@@ -71,6 +117,80 @@ export default function UIComponentDetailPage({ params }: { params: { componentI
     }
   };
 
+  const openPreview = async (versionId: string) => {
+    setPreviewVersionId(versionId);
+    setPreviewData(null);
+    setPreviewError(null);
+    setPreviewLoading(true);
+
+    // Load LLM resources if not loaded
+    if (llmResources.length === 0) {
+      try {
+        const res = await fetch(`${API_PROXY}/resource/api/resources?type=LLM_PROVIDER&page=1&pageSize=50`);
+        const d = await res.json();
+        const items = d.items || [];
+        setLlmResources(items);
+        if (items.length > 0) setSelectedLlm(items[0].resourceKey || items[0].resource_key || '');
+      } catch { /* ignore */ }
+    }
+
+    // Fetch version data
+    try {
+      const vData = await fetchUIComponentVersion(params.componentId, versionId);
+      const schema = vData.schema_json || {};
+      const contract = vData.ui_contract_json || { sections: [] };
+      const fields = Object.keys(schema.properties || {});
+
+      if (fields.length === 0) {
+        setPreviewError('Nenhum campo definido no Schema. Abra o Editor e defina campos primeiro.');
+        setPreviewLoading(false);
+        return;
+      }
+
+      // Try to simulate with first LLM
+      const llmKey = selectedLlm || llmResources[0]?.resourceKey || llmResources[0]?.resource_key;
+      if (llmKey) {
+        try {
+          const result = await simulateUIComponent({
+            schema_json: schema,
+            contract_json: contract,
+            llm_resource_key: llmKey,
+            context: `Preview do componente ${query.data?.component?.name || ''}`,
+          });
+          setPreviewData(result);
+        } catch {
+          // LLM failed, generate basic mock data from schema
+          const mockData: Record<string, any> = {};
+          for (const [key, def] of Object.entries(schema.properties || {} as Record<string, any>)) {
+            const d = def as any;
+            if (d.type === 'string') mockData[key] = `Exemplo de ${key}`;
+            else if (d.type === 'number' || d.type === 'integer') mockData[key] = 42;
+            else if (d.type === 'boolean') mockData[key] = true;
+            else if (d.type === 'array') mockData[key] = [];
+            else mockData[key] = null;
+          }
+          setPreviewData({ schema, contract, mock_data: mockData });
+        }
+      } else {
+        // No LLM, generate basic mock data
+        const mockData: Record<string, any> = {};
+        for (const [key, def] of Object.entries(schema.properties || {} as Record<string, any>)) {
+          const d = def as any;
+          if (d.type === 'string') mockData[key] = `Exemplo de ${key}`;
+          else if (d.type === 'number' || d.type === 'integer') mockData[key] = 42;
+          else if (d.type === 'boolean') mockData[key] = true;
+          else if (d.type === 'array') mockData[key] = [];
+          else mockData[key] = null;
+        }
+        setPreviewData({ schema, contract, mock_data: mockData });
+      }
+    } catch (err) {
+      setPreviewError((err as Error).message);
+    } finally {
+      setPreviewLoading(false);
+    }
+  };
+
   if (query.isLoading) return <div className="rounded-2xl border border-border bg-surface-raised p-6">Loading component...</div>;
   if (query.isError) return <div className="rounded-2xl border border-rose-500/30 bg-rose-500/10 p-6 text-rose-300">Failed to load component.</div>;
 
@@ -87,28 +207,95 @@ export default function UIComponentDetailPage({ params }: { params: { componentI
 
       {/* Component info */}
       <div className="card p-5">
-        <div className="grid grid-cols-5 gap-4 text-sm">
-          <div>
-            <span className="text-muted text-xs uppercase tracking-wide">Code</span>
-            <p className="font-mono font-medium mt-1">{component.component_code}</p>
+        {editing ? (
+          <div className="space-y-4">
+            <div className="grid grid-cols-2 gap-4 text-sm">
+              <div>
+                <label className="text-muted text-xs uppercase tracking-wide block mb-1">Name</label>
+                <input value={editForm.name} onChange={e => setEditForm(f => ({ ...f, name: e.target.value }))}
+                  className="w-full rounded-md px-3 py-2 bg-surface text-slate-200 border border-border text-sm focus:outline-none focus:ring-1 focus:ring-accent" />
+              </div>
+              <div>
+                <label className="text-muted text-xs uppercase tracking-wide block mb-1">Category</label>
+                <input value={editForm.category} onChange={e => setEditForm(f => ({ ...f, category: e.target.value }))}
+                  className="w-full rounded-md px-3 py-2 bg-surface text-slate-200 border border-border text-sm focus:outline-none focus:ring-1 focus:ring-accent" />
+              </div>
+              <div>
+                <label className="text-muted text-xs uppercase tracking-wide block mb-1">Domain</label>
+                <input value={editForm.domain} onChange={e => setEditForm(f => ({ ...f, domain: e.target.value }))}
+                  className="w-full rounded-md px-3 py-2 bg-surface text-slate-200 border border-border text-sm focus:outline-none focus:ring-1 focus:ring-accent" />
+              </div>
+              <div>
+                <label className="text-muted text-xs uppercase tracking-wide block mb-1">Owner Team</label>
+                <input value={editForm.owner_team} onChange={e => setEditForm(f => ({ ...f, owner_team: e.target.value }))}
+                  className="w-full rounded-md px-3 py-2 bg-surface text-slate-200 border border-border text-sm focus:outline-none focus:ring-1 focus:ring-accent" />
+              </div>
+            </div>
+            <div className="grid grid-cols-2 gap-4 text-sm">
+              <div>
+                <label className="text-muted text-xs uppercase tracking-wide block mb-1">Capability</label>
+                <select value={editForm.capability_key} onChange={e => setEditForm(f => ({ ...f, capability_key: e.target.value }))}
+                  className="w-full rounded-md px-3 py-2 bg-surface text-slate-200 border border-border text-sm focus:outline-none focus:ring-1 focus:ring-accent">
+                  <option value="">Nenhuma</option>
+                  {capabilities.map((c: any) => (
+                    <option key={c.capability_key} value={c.capability_key}>
+                      {c.capability_key} — {c.display_name || c.description?.slice(0, 60)}
+                    </option>
+                  ))}
+                  {editForm.capability_key && !capabilities.some((c: any) => c.capability_key === editForm.capability_key) && (
+                    <option value={editForm.capability_key}>{editForm.capability_key}</option>
+                  )}
+                </select>
+              </div>
+              <div>
+                <label className="text-muted text-xs uppercase tracking-wide block mb-1">Description</label>
+                <input value={editForm.description} onChange={e => setEditForm(f => ({ ...f, description: e.target.value }))}
+                  className="w-full rounded-md px-3 py-2 bg-surface text-slate-200 border border-border text-sm focus:outline-none focus:ring-1 focus:ring-accent" />
+              </div>
+            </div>
+            <div className="flex gap-2 justify-end">
+              <button onClick={() => setEditing(false)}
+                className="px-3 py-1.5 rounded-md bg-surface-hover text-muted text-xs hover:text-slate-100 transition-colors">Cancel</button>
+              <button onClick={handleSaveEdit} disabled={actionLoading === 'edit'}
+                className="px-4 py-1.5 rounded-md bg-accent text-white text-xs font-semibold disabled:opacity-40 hover:opacity-90 transition-opacity">
+                {actionLoading === 'edit' ? 'Saving...' : 'Save'}
+              </button>
+            </div>
           </div>
-          <div>
-            <span className="text-muted text-xs uppercase tracking-wide">Category</span>
-            <p className="font-medium mt-1">{component.category}</p>
+        ) : (
+          <div className="flex items-start justify-between">
+            <div className="grid grid-cols-3 gap-4 text-sm flex-1">
+              <div>
+                <span className="text-muted text-xs uppercase tracking-wide">Code</span>
+                <p className="font-mono font-medium mt-1">{component.component_code}</p>
+              </div>
+              <div>
+                <span className="text-muted text-xs uppercase tracking-wide">Category</span>
+                <p className="font-medium mt-1">{component.category}</p>
+              </div>
+              <div>
+                <span className="text-muted text-xs uppercase tracking-wide">Domain</span>
+                <p className="font-medium mt-1">{component.domain}</p>
+              </div>
+              <div>
+                <span className="text-muted text-xs uppercase tracking-wide">Owner</span>
+                <p className="font-medium mt-1">{component.owner_team}</p>
+              </div>
+              <div>
+                <span className="text-muted text-xs uppercase tracking-wide">Capability</span>
+                <p className="font-mono font-medium mt-1 text-cyan-400">{component.capability_key || '—'}</p>
+              </div>
+              <div>
+                <span className="text-muted text-xs uppercase tracking-wide">Description</span>
+                <p className="font-medium mt-1 text-muted">{component.description || '—'}</p>
+              </div>
+            </div>
+            <button onClick={startEdit}
+              className="ml-4 px-3 py-1.5 rounded-md bg-surface-hover text-slate-300 text-xs border border-border hover:text-slate-100 hover:border-accent/50 transition-colors shrink-0">
+              Edit
+            </button>
           </div>
-          <div>
-            <span className="text-muted text-xs uppercase tracking-wide">Domain</span>
-            <p className="font-medium mt-1">{component.domain}</p>
-          </div>
-          <div>
-            <span className="text-muted text-xs uppercase tracking-wide">Owner</span>
-            <p className="font-medium mt-1">{component.owner_team}</p>
-          </div>
-          <div>
-            <span className="text-muted text-xs uppercase tracking-wide">Description</span>
-            <p className="font-medium mt-1 text-muted">{component.description || '—'}</p>
-          </div>
-        </div>
+        )}
       </div>
 
       {/* Feedback */}
@@ -142,6 +329,12 @@ export default function UIComponentDetailPage({ params }: { params: { componentI
                   )}
                 </div>
                 <div className="flex items-center gap-2">
+                  {/* Preview button - always available */}
+                  <button onClick={() => openPreview(v.id)}
+                    className="px-3 py-1.5 rounded-md bg-violet-600 text-white text-xs font-semibold hover:bg-violet-500 transition-colors">
+                    Preview
+                  </button>
+
                   {v.status === 'DRAFT' && (
                     <>
                       <Link href={`/studio/ui-components/${params.componentId}/editor?versionId=${v.id}`}
@@ -204,6 +397,61 @@ export default function UIComponentDetailPage({ params }: { params: { componentI
                 className="px-4 py-2 rounded-md bg-rose-600 text-white text-sm font-semibold disabled:opacity-40 hover:bg-rose-500 transition-colors">
                 {actionLoading === 'delete' ? 'Deleting...' : 'Delete'}
               </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Preview Modal */}
+      {previewVersionId && (
+        <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-50" onClick={() => { setPreviewVersionId(null); setPreviewData(null); }}>
+          <div className="bg-surface-raised border border-border rounded-2xl w-full max-w-4xl max-h-[85vh] overflow-y-auto" onClick={e => e.stopPropagation()}>
+            <div className="flex items-center justify-between px-6 py-4 border-b border-border">
+              <div className="flex items-center gap-3">
+                <h2 className="text-lg font-semibold text-slate-100">Preview</h2>
+                <span className="text-xs text-muted font-mono">{component.component_code}</span>
+              </div>
+              <button onClick={() => { setPreviewVersionId(null); setPreviewData(null); }}
+                className="text-muted hover:text-slate-200 text-lg transition-colors">&times;</button>
+            </div>
+
+            <div className="p-6">
+              {previewLoading && (
+                <div className="flex items-center justify-center py-16">
+                  <div className="flex items-center gap-3 text-muted">
+                    <div className="w-5 h-5 border-2 border-accent border-t-transparent rounded-full animate-spin" />
+                    <span className="text-sm">Gerando preview com dados simulados...</span>
+                  </div>
+                </div>
+              )}
+
+              {previewError && (
+                <div className="rounded-lg px-4 py-3 bg-rose-500/10 border border-rose-500/30 text-rose-300 text-sm">
+                  {previewError}
+                </div>
+              )}
+
+              {previewData && (
+                <div className="space-y-6">
+                  <UIPreviewRenderer
+                    component={component.component_code}
+                    version={versions.find((v: any) => v.id === previewVersionId)?.version || '1.0.0'}
+                    schema={previewData.schema}
+                    contract={previewData.contract}
+                    data={previewData.mock_data}
+                    actions={[]}
+                  />
+
+                  <details className="group">
+                    <summary className="text-xs text-muted cursor-pointer hover:text-slate-300 transition-colors">
+                      Ver dados simulados (JSON)
+                    </summary>
+                    <pre className="mt-2 p-3 rounded-lg bg-surface-hover text-xs font-mono overflow-auto max-h-48 border border-slate-600/30">
+                      {JSON.stringify(previewData.mock_data, null, 2)}
+                    </pre>
+                  </details>
+                </div>
+              )}
             </div>
           </div>
         </div>
