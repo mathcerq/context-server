@@ -4,13 +4,6 @@ set -e
 echo "==> Changing to /opt/context-server..."
 cd /opt/context-server
 
-echo "==> Fixing git permissions..."
-chown -R "$(whoami)" .git/objects 2>/dev/null || true
-chmod -R u+w .git/objects 2>/dev/null || true
-
-echo "==> Pulling latest code..."
-git pull
-
 echo "==> Building all service images..."
 docker compose build
 
