@@ -4,6 +4,7 @@ import { useState, useMemo } from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
+import { useAppContext } from '@/components/app-context';
 import {
   Workflow,
   Layers,
@@ -27,6 +28,8 @@ import {
   PanelLeftOpen,
   ChevronDown,
   Home,
+  Settings,
+  Paintbrush,
   type LucideIcon
 } from 'lucide-react';
 
@@ -75,11 +78,12 @@ const sections: SectionDef[] = [
       { label: 'Audit', route: '/governance/audit', icon: FileText },
       { label: 'Policies', route: '/governance/policies', icon: Lock }
     ]
-  }
+  },
 ];
 
 export default function Sidebar() {
   const pathname = usePathname();
+  const { branding } = useAppContext();
   const [collapsed, setCollapsed] = useState(false);
 
   // Auto-expand the section containing the active route
@@ -108,19 +112,19 @@ export default function Sidebar() {
 
   return (
     <aside
-      className={`min-h-screen border-r border-border bg-surface-raised transition-all duration-300 flex flex-col ${collapsed ? 'w-16' : 'w-72'}`}
+      className={`h-screen sticky top-0 border-r border-border bg-surface-raised transition-all duration-300 flex flex-col ${collapsed ? 'w-16' : 'w-72'}`}
     >
       {/* Header */}
       <div className={`shrink-0 ${collapsed ? 'px-2 py-4' : 'p-5'}`}>
         <Link href="/dashboard" className="block">
           <div className={`rounded-2xl bg-gradient-to-br from-indigo-600 via-violet-600 to-cyan-500 text-white shadow-glow transition-opacity hover:opacity-90 ${collapsed ? 'p-2 flex items-center justify-center' : 'p-4'}`}>
             {collapsed ? (
-              <Image src="/eng-logo.png" alt="eng" width={28} height={28} className="brightness-0 invert" />
+              <Image src={branding?.governanceLogoUrl || '/eng-logo.png'} alt="logo" width={28} height={28} className="brightness-0 invert" unoptimized />
             ) : (
               <>
-                <Image src="/eng-logo.png" alt="eng" width={80} height={32} className="mb-3 brightness-0 invert" />
+                <Image src={branding?.governanceLogoUrl || '/eng-logo.png'} alt="logo" width={80} height={32} className="mb-3 brightness-0 invert" unoptimized />
                 <p className="text-xs uppercase tracking-[0.2em] text-indigo-200">Platform</p>
-                <h1 className="mt-1 text-xl font-bold">Eng Context Server</h1>
+                <h1 className="mt-1 text-xl font-bold">{branding?.governanceTitle || 'Eng Context Server'}</h1>
               </>
             )}
           </div>
@@ -202,8 +206,18 @@ export default function Sidebar() {
         })}
       </div>
 
-      {/* Toggle */}
-      <div className={`shrink-0 border-t border-border ${collapsed ? 'px-1.5 py-3' : 'px-5 py-3'}`}>
+      {/* Footer */}
+      <div className={`shrink-0 border-t border-border ${collapsed ? 'px-1.5 py-3' : 'px-5 py-3'} space-y-1`}>
+        <Link
+          href="/settings/branding"
+          title={collapsed ? 'Branding' : undefined}
+          className={`flex items-center gap-2 rounded-xl px-3 py-2 text-sm transition ${
+            collapsed ? 'justify-center' : ''
+          } ${pathname.startsWith('/settings') ? 'bg-accent text-white shadow-glow' : 'text-muted hover:bg-surface-hover hover:text-white'}`}
+        >
+          <Settings size={16} />
+          {!collapsed && 'Settings'}
+        </Link>
         <button
           onClick={() => setCollapsed(c => !c)}
           className={`flex items-center gap-2 rounded-xl px-3 py-2 text-sm text-muted hover:bg-surface-hover hover:text-white transition w-full ${collapsed ? 'justify-center' : ''}`}

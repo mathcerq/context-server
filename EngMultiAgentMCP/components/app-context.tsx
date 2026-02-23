@@ -2,6 +2,7 @@
 
 import { createContext, useContext, useEffect, useMemo, useState } from 'react';
 import type { AppRole } from '@/lib/types';
+import type { BrandingConfig } from '@/lib/branding-store';
 
 type AuthUser = {
   id: string;
@@ -18,9 +19,11 @@ interface AppContextShape {
   tenant: string;
   environment: 'DEV' | 'PRD';
   loadingAuth: boolean;
+  branding: BrandingConfig | null;
   setTenant: (value: string) => void;
   setEnvironment: (value: 'DEV' | 'PRD') => void;
   refreshUser: () => Promise<void>;
+  refreshBranding: () => Promise<void>;
   logout: () => Promise<void>;
 }
 
@@ -35,6 +38,7 @@ export function AppContextProvider({ children }: { children: React.ReactNode }) 
   const [tenant, setTenant] = useState('default');
   const [environment, setEnvironment] = useState<'DEV' | 'PRD'>('DEV');
   const [loadingAuth, setLoadingAuth] = useState(false);
+  const [branding, setBranding] = useState<BrandingConfig | null>(null);
 
   const refreshUser = async () => {
     setLoadingAuth(true);
@@ -65,6 +69,13 @@ export function AppContextProvider({ children }: { children: React.ReactNode }) 
     }
   };
 
+  const refreshBranding = async () => {
+    try {
+      const res = await fetch('/api/branding', { cache: 'no-store' });
+      if (res.ok) setBranding(await res.json());
+    } catch {}
+  };
+
   const logout = async () => {
     try { await fetch('/api/auth/logout', { method: 'POST' }); } catch {}
     setUser(null);
@@ -77,6 +88,7 @@ export function AppContextProvider({ children }: { children: React.ReactNode }) 
     if (storedTenant) setTenant(storedTenant);
     if (storedEnv) setEnvironment(storedEnv);
     refreshUser();
+    fetch('/api/branding').then(r => r.json()).then(setBranding).catch(() => {});
   }, []);
 
   useEffect(() => localStorage.setItem('gi:tenant', tenant), [tenant]);
@@ -89,12 +101,14 @@ export function AppContextProvider({ children }: { children: React.ReactNode }) 
       tenant,
       environment,
       loadingAuth,
+      branding,
       setTenant,
       setEnvironment,
       refreshUser,
+      refreshBranding,
       logout
     }),
-    [user, tenant, environment, loadingAuth]
+    [user, tenant, environment, loadingAuth, branding]
   );
 
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;
