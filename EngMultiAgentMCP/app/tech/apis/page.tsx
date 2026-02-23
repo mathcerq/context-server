@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { PageHeader } from '@/components/page-header';
+import { HowItWorksAPICatalog } from '@/components/how-it-works-content';
 import { SERVICES } from '@/lib/api-catalog';
 
 const METHOD_COLORS: Record<string, string> = {
@@ -58,6 +59,7 @@ export default function APICatalogPage() {
       <PageHeader
         title="API Catalog"
         description="All platform APIs, their endpoints, and live health status."
+        actions={<HowItWorksAPICatalog />}
       />
 
       {/* Summary */}

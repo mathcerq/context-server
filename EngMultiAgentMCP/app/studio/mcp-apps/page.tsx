@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation';
 import { useQuery } from '@/hooks/use-query';
 import { fetchMcpApps, createMcpApp, updateMcpApp, deleteMcpApp } from '@/lib/api';
 import { PageHeader } from '@/components/page-header';
+import { HowItWorksMcpApps } from '@/components/how-it-works-content';
 import { StatusBadge } from '@/components/status-badge';
 
 const API_PROXY = '/api/proxy';
@@ -86,7 +87,7 @@ export default function McpAppsListPage() {
 
   return (
     <section className="space-y-5">
-      <PageHeader title="MCP Apps" description="Aplicações conversacionais integradas com Journey Engine e Capability Engine" />
+      <PageHeader title="MCP Apps" description="Aplicações conversacionais integradas com Journey Engine e Capability Engine" actions={<HowItWorksMcpApps />} />
 
       <div className="flex items-center justify-between">
         <span className="px-3 py-1.5 rounded-md bg-surface-raised border border-border text-sm text-muted">

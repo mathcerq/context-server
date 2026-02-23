@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { PageHeader } from '@/components/page-header';
+import { HowItWorksDashboard } from '@/components/how-it-works-content';
 import { useQuery } from '@/hooks/use-query';
 import { fetchAssistants, fetchTools, fetchCapabilities, fetchJourneys, fetchMcpApps, fetchUIComponents } from '@/lib/api';
 import { SERVICES } from '@/lib/api-catalog';
@@ -181,7 +182,7 @@ export default function DashboardPage() {
 
   return (
     <div className="space-y-6">
-      <PageHeader title="Dashboard" description="Visao geral da plataforma" />
+      <PageHeader title="Dashboard" description="Visao geral da plataforma" actions={<HowItWorksDashboard />} />
 
       {/* KPI Cards */}
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">

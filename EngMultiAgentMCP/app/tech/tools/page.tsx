@@ -2,6 +2,7 @@
 
 import { useEffect, useState, useCallback, useRef } from 'react';
 import { PageHeader } from '@/components/page-header';
+import { HowItWorksTools } from '@/components/how-it-works-content';
 import { SERVICES, type ServiceDef, type Endpoint } from '@/lib/api-catalog';
 
 /* ─── Types ─────────────────────────────────────────────────────────────────── */
@@ -628,6 +629,7 @@ export default function MCPToolsPage() {
       <PageHeader
         title="MCP Tools"
         description="Tools (conectores técnicos de API), geração com IA, e composição em Capabilities de negócio."
+        actions={<HowItWorksTools />}
       />
 
       {/* Stats row */}

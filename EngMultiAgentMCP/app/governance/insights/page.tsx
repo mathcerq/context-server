@@ -4,6 +4,7 @@ import { useMemo } from 'react';
 import { useQuery } from '@/hooks/use-query';
 import { fetchCapabilityExecutions, fetchPlans } from '@/lib/api';
 import { PageHeader } from '@/components/page-header';
+import { HowItWorksInsights } from '@/components/how-it-works-content';
 
 export default function InsightsPage() {
   const plansQ = useQuery({ queryKey: ['plansList'], queryFn: fetchPlans });
@@ -24,7 +25,7 @@ export default function InsightsPage() {
 
   return (
     <section className="space-y-5">
-      <PageHeader title="Insights" description="Deteccoes rule-based para governanca operacional" />
+      <PageHeader title="Insights" description="Deteccoes rule-based para governanca operacional" actions={<HowItWorksInsights />} />
       <div className="grid gap-4 md:grid-cols-3">
         {insights.map((item) => (
           <div key={item.title} className="rounded-2xl border border-border bg-surface-raised p-4 shadow-soft">

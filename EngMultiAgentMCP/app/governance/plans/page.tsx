@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useQuery } from '@/hooks/use-query';
 import { fetchPlans } from '@/lib/api';
 import { PageHeader } from '@/components/page-header';
+import { HowItWorksPlans } from '@/components/how-it-works-content';
 import { StatusBadge } from '@/components/status-badge';
 
 export default function ExecutionPlansPage() {
@@ -14,7 +15,7 @@ export default function ExecutionPlansPage() {
 
   return (
     <section className="space-y-5">
-      <PageHeader title="Execution Plans" description="Lista de planos com drill-down de steps e eventos" />
+      <PageHeader title="Execution Plans" description="Lista de planos com drill-down de steps e eventos" actions={<HowItWorksPlans />} />
       <div className="rounded-2xl border border-border bg-surface-raised p-4 shadow-soft overflow-x-auto">
         <table className="w-full text-sm">
           <thead className="text-left text-xs uppercase tracking-[0.2em] text-muted">

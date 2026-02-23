@@ -2,6 +2,7 @@
 
 import { useEffect, useState, useCallback } from 'react';
 import { PageHeader } from '@/components/page-header';
+import { HowItWorksAssistants } from '@/components/how-it-works-content';
 
 /* ─── Types ─────────────────────────────────────────────────────────────────── */
 
@@ -412,6 +413,7 @@ export default function AssistantsPage() {
       <PageHeader
         title="Assistants"
         description="Cadastro de AI Assistants — cada assistant pode ser associado a uma Jornada."
+        actions={<HowItWorksAssistants />}
       />
 
       {/* Stats */}

@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation';
 import { useQuery } from '@/hooks/use-query';
 import { fetchUIComponents, createUIComponent, deleteUIComponent, fetchCapabilityCatalog } from '@/lib/api';
 import { PageHeader } from '@/components/page-header';
+import { HowItWorksUIComponents } from '@/components/how-it-works-content';
 
 const PROXY = '/api/proxy';
 const CATEGORIES = ['FORM', 'TABLE', 'KPI_DASHBOARD', 'DETAIL_VIEW', 'WIZARD', 'CONFIRMATION', 'SUMMARY', 'CHAT_CARD', 'CUSTOM'];
@@ -113,7 +114,7 @@ export default function UIComponentsPage() {
 
   return (
     <section className="space-y-5">
-      <PageHeader title="UI Components" description="Registry of dynamic UI components for MCP Apps" />
+      <PageHeader title="UI Components" description="Registry of dynamic UI components for MCP Apps" actions={<HowItWorksUIComponents />} />
 
       {/* Toolbar */}
       <div className="card p-4 flex items-center justify-between gap-3">

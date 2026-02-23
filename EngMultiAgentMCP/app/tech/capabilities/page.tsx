@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation';
 import { useQuery } from '@/hooks/use-query';
 import { fetchCapabilities } from '@/lib/api';
 import { PageHeader } from '@/components/page-header';
+import { HowItWorksCapabilities } from '@/components/how-it-works-content';
 import { StatusBadge } from '@/components/status-badge';
 
 const PROXY = '/api/proxy';
@@ -432,7 +433,7 @@ export default function CapabilitiesCatalogPage() {
 
   return (
     <section className="space-y-5">
-      <PageHeader title="Capabilities Catalog" description="Catalogo com status, owner e versoes" />
+      <PageHeader title="Capabilities Catalog" description="Catalogo com status, owner e versoes" actions={<HowItWorksCapabilities />} />
 
       {/* Tabs */}
       <div className="flex gap-1 bg-surface-raised rounded-md p-1 border border-border w-fit">

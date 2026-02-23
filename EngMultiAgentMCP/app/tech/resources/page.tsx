@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import { useQuery } from '@/hooks/use-query';
 import { PageHeader } from '@/components/page-header';
+import { HowItWorksResources } from '@/components/how-it-works-content';
 import { StatusBadge } from '@/components/status-badge';
 import {
   createResource,
@@ -546,7 +547,7 @@ export default function ResourcesPage() {
   return (
     <section className="space-y-5 max-w-full overflow-hidden">
       <div className="flex items-center justify-between gap-4 flex-wrap">
-        <PageHeader title="Resources" description="Cadastro e listagem de recursos do Resource Registry" />
+        <PageHeader title="Resources" description="Cadastro e listagem de recursos do Resource Registry" actions={<HowItWorksResources />} />
         <button
           onClick={() => setDrawer({ mode: 'create' })}
           className="shrink-0 rounded-lg bg-accent px-4 py-2 text-sm font-semibold text-white hover:opacity-90 transition-opacity"

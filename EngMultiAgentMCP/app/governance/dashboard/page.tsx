@@ -4,6 +4,7 @@ import { useMemo } from 'react';
 import { useQuery } from '@/hooks/use-query';
 import { fetchCapabilityExecutions, fetchCapabilities, fetchJourneys, fetchPlans } from '@/lib/api';
 import { PageHeader } from '@/components/page-header';
+import { HowItWorksGovernanceDashboard } from '@/components/how-it-works-content';
 import { StatusBadge } from '@/components/status-badge';
 import { Bar, BarChart, CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 
@@ -61,7 +62,7 @@ export default function DashboardPage() {
 
   return (
     <section className="space-y-5">
-      <PageHeader title="Dashboard" description="KPIs executivos e operacionais da plataforma" />
+      <PageHeader title="Dashboard" description="KPIs executivos e operacionais da plataforma" actions={<HowItWorksGovernanceDashboard />} />
 
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
         <Kpi label="Total Plans" value={metrics.totalPlans} />

@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation';
 import { useQuery } from '@/hooks/use-query';
 import { fetchJourneys, createJourney, createJourneyVersion, fetchCapabilityCatalog, fetchLlmResources, generateJourneyWithAI } from '@/lib/api';
 import { PageHeader } from '@/components/page-header';
+import { HowItWorksJourneys } from '@/components/how-it-works-content';
 
 const API_PROXY = '/api/proxy';
 
@@ -181,7 +182,7 @@ export default function JourneysListPage() {
 
   return (
     <section className="space-y-5">
-      <PageHeader title="Journeys" description="Catálogo de jornadas por domínio/produto" />
+      <PageHeader title="Journeys" description="Catálogo de jornadas por domínio/produto" actions={<HowItWorksJourneys />} />
 
       {/* Toolbar */}
       <div className="flex items-center justify-between">
