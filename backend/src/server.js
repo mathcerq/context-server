@@ -2922,6 +2922,22 @@ Se a mensagem for uma saudação ou não tiver intenção clara, use intent "gre
       console.error('V2 journey resolve error:', journeyErr.message);
     }
 
+    // Auto-advance through START/empty stages (no capabilities to execute)
+    if (journeyResult?.stage?.stageType === 'START' || (journeyResult?.executionBlueprint?.steps?.length === 0 && journeyResult?.executionBlueprint?.transitionCandidates?.length)) {
+      const nextStage = journeyResult.executionBlueprint.transitionCandidates.find(t => t.conditionPass);
+      if (nextStage) {
+        try {
+          const advanceRes = await fetch(`${INTERNAL_SERVICE_MAP.journey}/api/journey/resolve`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'x-role': 'admin', 'x-actor-id': 'mcp-app-v2' },
+            body: JSON.stringify({ domain: domainCode, productKey, actorRole: 'agent', channel: session.channel || 'web', intent: intentResult.intent, stageHint: nextStage.to, context: { cpf: session.customer_cpf, ...(session.context_json || {}), ...intentResult.entities } }),
+            signal: AbortSignal.timeout(10000)
+          });
+          if (advanceRes.ok) journeyResult = await advanceRes.json();
+        } catch {}
+      }
+    }
+
     // If no journey found and fallback configured, try fallback
     if (!journeyResult && mcpApp.fallback_journey_code) {
       try {
