@@ -26,7 +26,7 @@ jobs:
           script: |
             set -e
             cd /opt/context-server
-            chown -R "$(whoami)" .git 2>/dev/null || true
-            chmod -R u+w .git 2>/dev/null || true
+            sudo chown -R "$(whoami)" .git
+            sudo chown -R "$(whoami)" .
             git pull
             bash scripts/deploy.sh
