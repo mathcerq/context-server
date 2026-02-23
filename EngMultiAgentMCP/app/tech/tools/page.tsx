@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState, useCallback, useRef } from 'react';
+import { useRouter } from 'next/navigation';
 import { PageHeader } from '@/components/page-header';
 import { HowItWorksTools } from '@/components/how-it-works-content';
 import { SERVICES, type ServiceDef, type Endpoint } from '@/lib/api-catalog';
@@ -83,21 +84,22 @@ async function updateToolStatus(toolId: string, status: string) {
 /* ─── Tab 1: Tools List ─────────────────────────────────────────────────────── */
 
 function ToolsTab({ tools, loading, onRefresh }: { tools: ToolRow[]; loading: boolean; onRefresh: () => void }) {
-  const [expandedId, setExpandedId] = useState<string | null>(null);
+  const router = useRouter();
 
-  const handleDelete = async (toolId: string) => {
+  const handleDelete = async (e: React.MouseEvent, toolId: string) => {
+    e.stopPropagation();
     await deleteToolApi(toolId);
     onRefresh();
   };
 
-  const handleStatusChange = async (toolId: string, status: string) => {
+  const handleStatusChange = async (e: React.MouseEvent, toolId: string, status: string) => {
+    e.stopPropagation();
     await updateToolStatus(toolId, status);
     onRefresh();
   };
 
   return (
     <div className="space-y-6">
-      {/* DB Tools */}
       <div>
         <div className="flex items-center justify-between mb-3">
           <h3 className="text-slate-300 text-xs font-semibold uppercase tracking-wide">Tools</h3>
@@ -112,70 +114,41 @@ function ToolsTab({ tools, loading, onRefresh }: { tools: ToolRow[]; loading: bo
           </div>
         ) : (
           <div className="space-y-3">
-            {tools.map((tool) => {
-              const isExpanded = expandedId === tool.tool_id;
-              return (
-                <div key={tool.tool_id} className="card overflow-hidden p-0">
-                  <button
-                    onClick={() => setExpandedId(isExpanded ? null : tool.tool_id)}
-                    className="w-full text-left px-5 py-4 flex items-start justify-between gap-4 hover:bg-surface-raised/40 transition-colors"
-                  >
-                    <div className="flex-1 min-w-0">
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <span className="text-slate-100 font-mono text-sm font-semibold">{tool.name}</span>
-                        <span className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${STATUS_COLORS[tool.status]}`}>{tool.status}</span>
-                        <span className={`px-1.5 py-0.5 rounded text-[10px] font-bold font-mono ${METHOD_COLORS[tool.api_method] ?? 'bg-slate-500/20 text-slate-300'}`}>{tool.api_method}</span>
-                        <span className="text-muted text-xs font-mono">{tool.api_path}</span>
-                      </div>
-                      <p className="text-muted text-xs mt-1">{tool.display_name} — {tool.api_service}</p>
+            {tools.map((tool) => (
+              <div
+                key={tool.tool_id}
+                onClick={() => router.push(`/tech/tools/${tool.tool_id}`)}
+                className="card overflow-hidden p-0 cursor-pointer hover:border-accent/40 transition-colors"
+              >
+                <div className="px-5 py-4 flex items-start justify-between gap-4">
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="text-slate-100 font-mono text-sm font-semibold">{tool.name}</span>
+                      <span className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${STATUS_COLORS[tool.status]}`}>{tool.status}</span>
+                      <span className={`px-1.5 py-0.5 rounded text-[10px] font-bold font-mono ${METHOD_COLORS[tool.api_method] ?? 'bg-slate-500/20 text-slate-300'}`}>{tool.api_method}</span>
+                      <span className="text-muted text-xs font-mono">{tool.api_path}</span>
                     </div>
-                    <span className={`text-muted text-xs transition-transform ${isExpanded ? 'rotate-90' : ''}`}>›</span>
-                  </button>
-
-                  {isExpanded && (
-                    <div className="border-t border-border px-5 py-4 space-y-4">
-                      <p className="text-slate-300 text-xs leading-relaxed">{tool.description}</p>
-
-                      {tool.input_schema && Object.keys(tool.input_schema).length > 0 && (
-                        <div>
-                          <h4 className="text-slate-400 text-[10px] font-semibold uppercase tracking-wide mb-2">Input Schema</h4>
-                          <pre className="text-xs text-slate-200 bg-surface-hover rounded p-3 border border-slate-600/40 overflow-x-auto max-h-40 overflow-y-auto">
-                            {JSON.stringify(tool.input_schema, null, 2)}
-                          </pre>
-                        </div>
-                      )}
-
-                      {tool.output_description && (
-                        <div>
-                          <h4 className="text-slate-400 text-[10px] font-semibold uppercase tracking-wide mb-1">Output</h4>
-                          <p className="text-muted text-xs">{tool.output_description}</p>
-                        </div>
-                      )}
-
-                      {tool.generated_by && (
-                        <p className="text-muted text-[10px]">Gerada por: <span className="font-mono">{tool.generated_by}</span></p>
-                      )}
-
-                      <div className="flex items-center gap-2 pt-2 border-t border-border">
-                        {tool.status === 'DRAFT' && (
-                          <button onClick={() => handleStatusChange(tool.tool_id, 'ACTIVE')} className="px-3 py-1.5 rounded text-xs font-semibold bg-emerald-500/20 text-emerald-300 hover:bg-emerald-500/30 transition-colors">
-                            Ativar
-                          </button>
-                        )}
-                        {tool.status === 'ACTIVE' && (
-                          <button onClick={() => handleStatusChange(tool.tool_id, 'DEPRECATED')} className="px-3 py-1.5 rounded text-xs font-semibold bg-slate-500/20 text-slate-300 hover:bg-slate-500/30 transition-colors">
-                            Depreciar
-                          </button>
-                        )}
-                        <button onClick={() => handleDelete(tool.tool_id)} className="px-3 py-1.5 rounded text-xs font-semibold bg-rose-500/20 text-rose-300 hover:bg-rose-500/30 transition-colors">
-                          Excluir
-                        </button>
-                      </div>
-                    </div>
-                  )}
+                    <p className="text-muted text-xs mt-1">{tool.display_name} — {tool.api_service}</p>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    {tool.status === 'DRAFT' && (
+                      <button onClick={(e) => handleStatusChange(e, tool.tool_id, 'ACTIVE')} className="px-3 py-1.5 rounded text-xs font-semibold bg-emerald-500/20 text-emerald-300 hover:bg-emerald-500/30 transition-colors">
+                        Ativar
+                      </button>
+                    )}
+                    {tool.status === 'ACTIVE' && (
+                      <button onClick={(e) => handleStatusChange(e, tool.tool_id, 'DEPRECATED')} className="px-3 py-1.5 rounded text-xs font-semibold bg-slate-500/20 text-slate-300 hover:bg-slate-500/30 transition-colors">
+                        Depreciar
+                      </button>
+                    )}
+                    <button onClick={(e) => handleDelete(e, tool.tool_id)} className="px-3 py-1.5 rounded text-xs font-semibold bg-rose-500/20 text-rose-300 hover:bg-rose-500/30 transition-colors">
+                      Excluir
+                    </button>
+                    <span className="text-muted text-xs">›</span>
+                  </div>
                 </div>
-              );
-            })}
+              </div>
+            ))}
           </div>
         )}
       </div>
