@@ -619,6 +619,38 @@ router.post('/journeys/:journeyId/versions/:versionId/publish', async (req, res)
   }
 });
 
+// ─── Deprecate (deactivate) a version ────────────────────────────────────────
+router.post('/journeys/:journeyId/versions/:versionId/deprecate', async (req, res) => {
+  try {
+    const role = req.headers['x-role'] || '';
+    if (!['admin', 'tech_lead'].includes(role)) {
+      return res.status(403).json({ message: 'Only admin or tech_lead can deprecate versions' });
+    }
+
+    const current = await pool.query(
+      'SELECT * FROM journey_versions WHERE id = $1 AND journey_id = $2',
+      [req.params.versionId, req.params.journeyId]
+    );
+    if (!current.rowCount) return res.status(404).json({ message: 'Version not found' });
+    if (current.rows[0].status !== 'ACTIVE') {
+      return res.status(400).json({ message: `Cannot deprecate a version with status ${current.rows[0].status}. Only ACTIVE versions can be deprecated.` });
+    }
+
+    const result = await pool.query(
+      `UPDATE journey_versions SET status = 'DEPRECATED', is_active = false, deprecated_at = now() WHERE id = $1 RETURNING *`,
+      [req.params.versionId]
+    );
+
+    await addAudit('journey.version.deprecate', req, req.params.journeyId, req.params.versionId, {
+      version: result.rows[0].version,
+      status: 'DEPRECATED'
+    });
+    return res.json(result.rows[0]);
+  } catch (error) {
+    return res.status(500).json({ message: 'Unable to deprecate version', error: error.message });
+  }
+});
+
 async function resolveJourneyInternal(payload, req, simulation = false) {
   const {
     domain,

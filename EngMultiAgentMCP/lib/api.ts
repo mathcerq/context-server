@@ -166,6 +166,16 @@ export async function publishJourneyVersion(journeyId: string, versionId: string
   return body;
 }
 
+export async function deprecateJourneyVersion(journeyId: string, versionId: string) {
+  const res = await fetch(`${API_PROXY}/journey/api/journeys/${journeyId}/versions/${versionId}/deprecate`, {
+    method: 'POST',
+    headers: { 'x-role': 'admin', 'x-actor-id': 'governance-console' },
+  });
+  const body = await parseJson(res);
+  if (!res.ok) throw new Error(body.message || 'Deprecate failed');
+  return body;
+}
+
 export async function fetchCapabilityCatalog() {
   return request(`${API_PROXY}/registry/capabilities?page=1&pageSize=200`);
 }
