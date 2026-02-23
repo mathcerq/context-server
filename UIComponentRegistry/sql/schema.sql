@@ -148,3 +148,8 @@ CREATE TABLE IF NOT EXISTS ui_component_audit (
 CREATE INDEX IF NOT EXISTS idx_ui_comp_audit_component ON ui_component_audit(component_id);
 CREATE INDEX IF NOT EXISTS idx_ui_comp_audit_version ON ui_component_audit(component_version_id);
 CREATE INDEX IF NOT EXISTS idx_ui_comp_audit_created ON ui_component_audit(created_at DESC);
+
+-- ═══ Migrations ═══
+
+ALTER TABLE ui_components ADD COLUMN IF NOT EXISTS capability_key TEXT;
+CREATE INDEX IF NOT EXISTS idx_ui_components_capability ON ui_components(capability_key);

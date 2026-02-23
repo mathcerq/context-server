@@ -17,6 +17,14 @@ async function request(url: string) {
 }
 
 
+export async function fetchAssistants() {
+  return request(`${API_PROXY}/context/api/assistants`);
+}
+
+export async function fetchTools() {
+  return request(`${API_PROXY}/context/api/tools`);
+}
+
 export async function fetchCapabilities() {
   return request(`${API_PROXY}/registry/capabilities?page=1&pageSize=100`);
 }
@@ -340,6 +348,7 @@ export async function fetchUIComponent(componentId: string) {
 export async function createUIComponent(payload: {
   componentCode: string; name: string; category?: string;
   domain: string; ownerTeam: string; description?: string; tags?: string[];
+  capabilityKey?: string;
 }) {
   const res = await fetch(`${API_PROXY}/uicomponents/api/components`, {
     method: 'POST',

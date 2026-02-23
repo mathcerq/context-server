@@ -4,7 +4,7 @@ import { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useQuery } from '@/hooks/use-query';
-import { fetchUIComponents, createUIComponent, deleteUIComponent } from '@/lib/api';
+import { fetchUIComponents, createUIComponent, deleteUIComponent, fetchCapabilityCatalog } from '@/lib/api';
 import { PageHeader } from '@/components/page-header';
 
 const PROXY = '/api/proxy';
@@ -48,8 +48,9 @@ export default function UIComponentsPage() {
   });
 
   const [domains, setDomains] = useState<any[]>([]);
+  const [capabilities, setCapabilities] = useState<any[]>([]);
   const [showCreate, setShowCreate] = useState(false);
-  const [createForm, setCreateForm] = useState({ componentCode: '', name: '', category: 'CUSTOM', domain: '', ownerTeam: '', description: '' });
+  const [createForm, setCreateForm] = useState({ componentCode: '', name: '', category: 'CUSTOM', domain: '', ownerTeam: '', description: '', capabilityKey: '' });
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -57,6 +58,7 @@ export default function UIComponentsPage() {
 
   useEffect(() => {
     fetch('/api/domains').then(r => r.json()).then(d => setDomains(Array.isArray(d) ? d : (d.items || []))).catch(() => {});
+    fetchCapabilityCatalog().then(d => setCapabilities(d.items || [])).catch(() => {});
   }, []);
 
   const handleCreate = async () => {
@@ -67,7 +69,7 @@ export default function UIComponentsPage() {
       await createUIComponent(createForm);
       query.refetch();
       setShowCreate(false);
-      setCreateForm({ componentCode: '', name: '', category: 'CUSTOM', domain: '', ownerTeam: '', description: '' });
+      setCreateForm({ componentCode: '', name: '', category: 'CUSTOM', domain: '', ownerTeam: '', description: '', capabilityKey: '' });
     } catch (err) {
       setCreateError((err as Error).message);
     } finally {
@@ -160,6 +162,7 @@ export default function UIComponentsPage() {
                 <th className="px-4 py-3">Name</th>
                 <th className="px-4 py-3">Category</th>
                 <th className="px-4 py-3">Domain</th>
+                <th className="px-4 py-3">Capability</th>
                 <th className="px-4 py-3">Owner</th>
                 <th className="px-4 py-3">Versions</th>
                 <th className="px-4 py-3">Created</th>
@@ -178,6 +181,7 @@ export default function UIComponentsPage() {
                     <td className="px-4 py-3 font-medium">{c.name}</td>
                     <td className="px-4 py-3"><span className="text-xs px-2 py-0.5 rounded-full bg-slate-500/20 text-slate-400">{c.category}</span></td>
                     <td className="px-4 py-3">{c.domain}</td>
+                    <td className="px-4 py-3 font-mono text-xs text-cyan-400">{c.capability_key || <span className="text-muted italic">—</span>}</td>
                     <td className="px-4 py-3 text-muted">{c.owner_team}</td>
                     <td className="px-4 py-3 text-center">
                       <span className="text-xs">{c.version_count || 0}</span>
@@ -274,6 +278,18 @@ export default function UIComponentsPage() {
                 <label className="text-xs text-muted block mb-1">Description</label>
                 <input value={createForm.description} onChange={e => setCreateForm(f => ({ ...f, description: e.target.value }))}
                   className="w-full rounded-md px-3 py-2 bg-surface-hover text-slate-100 border border-slate-600/40 text-sm focus:outline-none focus:ring-2 focus:ring-accent/60" />
+              </div>
+              <div className="col-span-2">
+                <label className="text-xs text-muted block mb-1">Capability (renderiza o resultado de)</label>
+                <select value={createForm.capabilityKey} onChange={e => setCreateForm(f => ({ ...f, capabilityKey: e.target.value }))}
+                  className="w-full rounded-md px-3 py-2 bg-surface-hover text-slate-100 border border-slate-600/40 text-sm focus:outline-none focus:ring-2 focus:ring-accent/60">
+                  <option value="">Nenhuma (associar depois)</option>
+                  {capabilities.map((c: any) => (
+                    <option key={c.capability_key} value={c.capability_key}>
+                      {c.capability_key} — {c.display_name || c.description?.slice(0, 60)}
+                    </option>
+                  ))}
+                </select>
               </div>
             </div>
 

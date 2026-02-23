@@ -83,16 +83,16 @@ router.get('/components/:componentId', async (req, res) => {
 // Create component
 router.post('/components', async (req, res) => {
   try {
-    const { componentCode, name, category, domain, ownerTeam, description, tags } = req.body;
+    const { componentCode, name, category, domain, ownerTeam, description, tags, capabilityKey } = req.body;
     if (!componentCode || !name || !domain || !ownerTeam) {
       return res.status(400).json({ message: 'componentCode, name, domain, ownerTeam are required' });
     }
 
     const result = await pool.query(
-      `INSERT INTO ui_components (component_code, name, category, domain, owner_team, description, tags)
-       VALUES ($1, $2, $3::ui_component_category, $4, $5, $6, $7)
+      `INSERT INTO ui_components (component_code, name, category, domain, owner_team, description, tags, capability_key)
+       VALUES ($1, $2, $3::ui_component_category, $4, $5, $6, $7, $8)
        RETURNING *`,
-      [componentCode, name, category || 'CUSTOM', domain, ownerTeam, description || null, tags || []]
+      [componentCode, name, category || 'CUSTOM', domain, ownerTeam, description || null, tags || [], capabilityKey || null]
     );
 
     await addAudit('component.created', req, result.rows[0].id, null, { componentCode, name, domain });
@@ -106,7 +106,7 @@ router.post('/components', async (req, res) => {
 // Update component
 router.put('/components/:componentId', async (req, res) => {
   try {
-    const { name, category, domain, ownerTeam, description, tags } = req.body;
+    const { name, category, domain, ownerTeam, description, tags, capabilityKey } = req.body;
     const result = await pool.query(
       `UPDATE ui_components SET
          name = COALESCE($2, name),
@@ -114,10 +114,11 @@ router.put('/components/:componentId', async (req, res) => {
          domain = COALESCE($4, domain),
          owner_team = COALESCE($5, owner_team),
          description = COALESCE($6, description),
-         tags = COALESCE($7, tags)
+         tags = COALESCE($7, tags),
+         capability_key = COALESCE($8, capability_key)
        WHERE id = $1 AND deleted_at IS NULL
        RETURNING *`,
-      [req.params.componentId, name, category, domain, ownerTeam, description, tags]
+      [req.params.componentId, name, category, domain, ownerTeam, description, tags, capabilityKey]
     );
     if (!result.rowCount) return res.status(404).json({ message: 'Component not found' });
     await addAudit('component.updated', req, req.params.componentId, null, req.body);
