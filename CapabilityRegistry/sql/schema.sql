@@ -5,7 +5,7 @@ DO $$ BEGIN
 EXCEPTION WHEN duplicate_object THEN NULL; END $$;
 
 DO $$ BEGIN
-  CREATE TYPE invocation_source AS ENUM ('ui_test_console', 'orchestrator', 'mcp', 'system');
+  CREATE TYPE invocation_source AS ENUM ('ui_test_console', 'orchestrator', 'mcp', 'mcp-v2', 'mcp-app', 'mcp-app-v2', 'eoiw', 'system');
 EXCEPTION WHEN duplicate_object THEN NULL; END $$;
 
 DO $$ BEGIN
