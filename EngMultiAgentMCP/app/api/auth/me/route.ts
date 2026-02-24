@@ -1,17 +1,23 @@
 import { NextResponse } from 'next/server';
-import { getCurrentUserFromRequest } from '@/lib/auth/server';
-import { listUsers } from '@/lib/auth/store';
+import { getAccessTokenFromRequest, verifyAccessToken } from '@/lib/auth/jwt';
 
 export async function GET(request: Request) {
-  // Try to resolve user from session store
-  const user = getCurrentUserFromRequest(request);
-  if (user) return NextResponse.json({ user });
+  const token = getAccessTokenFromRequest(request);
+  if (!token) return NextResponse.json({ message: 'Unauthorized' }, { status: 401 });
 
-  // Fallback: return the first admin user so the UI doesn't break
-  // The middleware already protects pages (redirects to /login if no cookie)
-  const users = listUsers();
-  const admin = users.find((u) => u.role === 'admin');
-  if (admin) return NextResponse.json({ user: admin });
+  const payload = await verifyAccessToken(token);
+  if (!payload) return NextResponse.json({ message: 'Invalid or expired token' }, { status: 401 });
 
-  return NextResponse.json({ message: 'Unauthorized' }, { status: 401 });
+  return NextResponse.json({
+    user: {
+      id: payload.sub,
+      name: payload.name,
+      email: payload.email,
+      role: payload.studio_role || 'operator',
+      studio_role: payload.studio_role || null,
+      eoiw_role: payload.role || null,
+      tenant: payload.tenant || 'default',
+      appProfiles: payload.app_profiles || {}
+    }
+  });
 }

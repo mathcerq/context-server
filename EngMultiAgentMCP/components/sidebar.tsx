@@ -30,6 +30,7 @@ import {
   Home,
   Settings,
   Paintbrush,
+  BookOpen,
   type LucideIcon
 } from 'lucide-react';
 
@@ -37,6 +38,7 @@ interface SectionDef {
   title: string;
   icon: LucideIcon;
   items: { label: string; route: string; icon: LucideIcon }[];
+  roles?: string[];
 }
 
 const sections: SectionDef[] = [
@@ -44,17 +46,19 @@ const sections: SectionDef[] = [
     title: 'Estúdio',
     icon: Palette,
     items: [
-      { label: 'Journeys', route: '/studio/journeys', icon: Workflow },
       { label: 'Capabilities', route: '/tech/capabilities', icon: Cpu },
       { label: 'MCP Tools', route: '/tech/tools', icon: Wrench },
+      { label: 'UI Components', route: '/studio/ui-components', icon: LayoutTemplate },
+      { label: 'Journeys', route: '/studio/journeys', icon: Workflow },
       { label: 'Assistants', route: '/tech/assistants', icon: Bot },
       { label: 'MCP Apps', route: '/studio/mcp-apps', icon: MessageSquare },
-      { label: 'UI Components', route: '/studio/ui-components', icon: LayoutTemplate }
+      { label: 'Knowledge Bases', route: '/studio/knowledge-bases', icon: BookOpen }
     ]
   },
   {
     title: 'Taxonomy',
     icon: Layers,
+    roles: ['admin', 'ops_lead', 'tech_lead'],
     items: [
       { label: 'Clientes', route: '/taxonomy/customers', icon: UserCheck },
       { label: 'Domínios', route: '/taxonomy/domains', icon: Layers },
@@ -64,6 +68,7 @@ const sections: SectionDef[] = [
   {
     title: 'Tech',
     icon: Server,
+    roles: ['admin', 'tech_lead'],
     items: [
       { label: 'Resources', route: '/tech/resources', icon: Database },
       { label: 'API Catalog', route: '/tech/apis', icon: Globe }
@@ -72,10 +77,12 @@ const sections: SectionDef[] = [
   {
     title: 'Governance',
     icon: ShieldCheck,
+    roles: ['admin', 'auditor', 'tech_lead'],
     items: [
       { label: 'Usuários', route: '/taxonomy/users', icon: Users },
       { label: 'Perfis', route: '/taxonomy/profiles', icon: Shield },
       { label: 'Audit', route: '/governance/audit', icon: FileText },
+      { label: 'Log de Auditoria', route: '/governance/audit-log', icon: FileText },
       { label: 'Policies', route: '/governance/policies', icon: Lock }
     ]
   },
@@ -83,18 +90,24 @@ const sections: SectionDef[] = [
 
 export default function Sidebar() {
   const pathname = usePathname();
-  const { branding } = useAppContext();
+  const { branding, role } = useAppContext();
   const [collapsed, setCollapsed] = useState(false);
+
+  // Filter sections by user role
+  const visibleSections = useMemo(() =>
+    sections.filter(s => !s.roles || s.roles.includes(role)),
+    [role]
+  );
 
   // Auto-expand the section containing the active route
   const activeSection = useMemo(() => {
-    for (const section of sections) {
+    for (const section of visibleSections) {
       if (section.items.some(item => pathname === item.route || pathname.startsWith(`${item.route}/`))) {
         return section.title;
       }
     }
-    return sections[0]?.title || '';
-  }, [pathname]);
+    return visibleSections[0]?.title || '';
+  }, [pathname, visibleSections]);
 
   const [openSections, setOpenSections] = useState<Set<string>>(new Set([activeSection]));
 
@@ -148,7 +161,7 @@ export default function Sidebar() {
           {!collapsed && 'Início'}
         </Link>
 
-        {sections.map((section) => {
+        {visibleSections.map((section) => {
           const SectionIcon = section.icon;
           const isOpen = openSections.has(section.title);
           const hasActive = section.items.some(item => pathname === item.route || pathname.startsWith(`${item.route}/`));

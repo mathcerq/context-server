@@ -1,4 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { verifyAccessToken } from '@/lib/auth/jwt';
+
+const ACCESS_COOKIE = 'gi_session';
 
 const SERVICE_BASE: Record<string, string> = {
   orchestrator: process.env.ORCH_INTERNAL_BASE_URL || process.env.NEXT_PUBLIC_ORCH || 'http://orchestrator:4300',
@@ -28,8 +31,25 @@ async function proxy(request: NextRequest, params: { service: string; path: stri
   const contentType = request.headers.get('content-type');
   if (contentType) headers.set('content-type', contentType);
 
-  headers.set('x-role', request.headers.get('x-role') || 'admin');
-  headers.set('x-actor-id', request.headers.get('x-actor-id') || 'governance-console');
+  // Resolve real user role from JWT cookie instead of hardcoded 'admin'
+  let userRole = 'operator';
+  let actorId = 'governance-console';
+  const jwtToken = request.cookies.get(ACCESS_COOKIE)?.value;
+  if (jwtToken) {
+    const payload = await verifyAccessToken(jwtToken);
+    if (payload) {
+      userRole = payload.studio_role || payload.role || 'operator';
+      actorId = payload.sub || 'governance-console';
+    }
+  }
+
+  // Forward JWT as Bearer token for backend auth
+  if (jwtToken) {
+    headers.set('authorization', `Bearer ${jwtToken}`);
+  }
+
+  headers.set('x-role', request.headers.get('x-role') || userRole);
+  headers.set('x-actor-id', request.headers.get('x-actor-id') || actorId);
   headers.set('x-actor-type', request.headers.get('x-actor-type') || 'service');
 
   const init: RequestInit = {

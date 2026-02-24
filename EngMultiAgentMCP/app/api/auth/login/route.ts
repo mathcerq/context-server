@@ -1,28 +1,37 @@
 import { NextResponse } from 'next/server';
-import { createSession, findUserByEmail, sanitizeUser } from '@/lib/auth/store';
-import { SESSION_COOKIE } from '@/lib/auth/server';
+import { ACCESS_COOKIE, REFRESH_COOKIE } from '@/lib/auth/jwt';
+
+const BACKEND_URL = process.env.CONTEXT_INTERNAL_BASE_URL || process.env.NEXT_PUBLIC_CONTEXT || 'http://backend:4000';
 
 export async function POST(request: Request) {
   try {
     const body = await request.json();
-    const email = String(body.email || '').trim();
-    const password = String(body.password || '');
 
-    if (!email || !password) {
-      return NextResponse.json({ message: 'email and password are required' }, { status: 400 });
+    const upstream = await fetch(`${BACKEND_URL}/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: body.email, password: body.password })
+    });
+
+    const data = await upstream.json();
+    if (!upstream.ok) {
+      return NextResponse.json(data, { status: upstream.status });
     }
 
-    const user = findUserByEmail(email);
-    if (!user || user.password !== password) {
-      return NextResponse.json({ message: 'Invalid credentials' }, { status: 401 });
-    }
+    const response = NextResponse.json({ user: data.user });
 
-    const session = createSession(user.id);
-    const response = NextResponse.json({ user: sanitizeUser(user) });
-    response.cookies.set(SESSION_COOKIE, session.token, {
+    response.cookies.set(ACCESS_COOKIE, data.access_token, {
       httpOnly: true,
       sameSite: 'lax',
-      path: '/'
+      path: '/',
+      maxAge: 60 * 60
+    });
+
+    response.cookies.set(REFRESH_COOKIE, data.refresh_token, {
+      httpOnly: true,
+      sameSite: 'lax',
+      path: '/',
+      maxAge: 7 * 24 * 60 * 60
     });
 
     return response;

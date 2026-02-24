@@ -1,6 +1,6 @@
 'use client';
 
-import { createContext, useContext, useEffect, useMemo, useState } from 'react';
+import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type { AppRole } from '@/lib/types';
 import type { BrandingConfig } from '@/lib/branding-store';
 
@@ -9,6 +9,8 @@ type AuthUser = {
   name: string;
   email: string;
   role: AppRole;
+  studio_role: string | null;
+  eoiw_role: string | null;
   tenant: string;
   appProfiles: Record<string, string[]>;
 };
@@ -29,8 +31,9 @@ interface AppContextShape {
 
 const AppContext = createContext<AppContextShape | null>(null);
 
-function clearSessionCookie() {
+function clearAuthCookies() {
   document.cookie = 'gi_session=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT';
+  document.cookie = 'gi_refresh=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT';
 }
 
 export function AppContextProvider({ children }: { children: React.ReactNode }) {
@@ -39,6 +42,28 @@ export function AppContextProvider({ children }: { children: React.ReactNode }) 
   const [environment, setEnvironment] = useState<'DEV' | 'PRD'>('DEV');
   const [loadingAuth, setLoadingAuth] = useState(false);
   const [branding, setBranding] = useState<BrandingConfig | null>(null);
+  const refreshTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const scheduleRefresh = () => {
+    if (refreshTimer.current) clearTimeout(refreshTimer.current);
+    // Refresh access token 5 minutes before expiry (55 min)
+    refreshTimer.current = setTimeout(async () => {
+      try {
+        const res = await fetch('/api/auth/refresh', { method: 'POST' });
+        if (res.ok) {
+          const body = await res.json();
+          if (body.user) setUser(body.user);
+          scheduleRefresh();
+        } else {
+          setUser(null);
+          clearAuthCookies();
+          if (window.location.pathname !== '/login') window.location.replace('/login');
+        }
+      } catch {
+        // Silently fail — next page action will catch it
+      }
+    }, 55 * 60 * 1000);
+  };
 
   const refreshUser = async () => {
     setLoadingAuth(true);
@@ -48,8 +73,17 @@ export function AppContextProvider({ children }: { children: React.ReactNode }) 
       const res = await fetch('/api/auth/me', { cache: 'no-store', signal: ctrl.signal });
       clearTimeout(timer);
       if (!res.ok) {
+        // Try refresh if access token expired
+        const refreshRes = await fetch('/api/auth/refresh', { method: 'POST' });
+        if (refreshRes.ok) {
+          const body = await refreshRes.json();
+          setUser(body.user || null);
+          if (body.user?.tenant) setTenant(body.user.tenant);
+          scheduleRefresh();
+          return;
+        }
         setUser(null);
-        clearSessionCookie();
+        clearAuthCookies();
         if (window.location.pathname !== '/login') {
           window.location.replace('/login');
         }
@@ -58,9 +92,10 @@ export function AppContextProvider({ children }: { children: React.ReactNode }) 
       const body = await res.json();
       setUser(body.user || null);
       if (body.user?.tenant) setTenant(body.user.tenant);
+      scheduleRefresh();
     } catch {
       setUser(null);
-      clearSessionCookie();
+      clearAuthCookies();
       if (window.location.pathname !== '/login') {
         window.location.replace('/login');
       }
@@ -77,9 +112,10 @@ export function AppContextProvider({ children }: { children: React.ReactNode }) 
   };
 
   const logout = async () => {
+    if (refreshTimer.current) clearTimeout(refreshTimer.current);
     try { await fetch('/api/auth/logout', { method: 'POST' }); } catch {}
     setUser(null);
-    clearSessionCookie();
+    clearAuthCookies();
   };
 
   useEffect(() => {
@@ -89,6 +125,7 @@ export function AppContextProvider({ children }: { children: React.ReactNode }) 
     if (storedEnv) setEnvironment(storedEnv);
     refreshUser();
     fetch('/api/branding').then(r => r.json()).then(setBranding).catch(() => {});
+    return () => { if (refreshTimer.current) clearTimeout(refreshTimer.current); };
   }, []);
 
   useEffect(() => localStorage.setItem('gi:tenant', tenant), [tenant]);
@@ -97,7 +134,7 @@ export function AppContextProvider({ children }: { children: React.ReactNode }) 
   const value = useMemo(
     () => ({
       user,
-      role: user?.role || 'operator',
+      role: (user?.role || 'operator') as AppRole,
       tenant,
       environment,
       loadingAuth,

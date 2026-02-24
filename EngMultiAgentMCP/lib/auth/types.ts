@@ -18,18 +18,13 @@ export interface UserRecord {
   id: string;
   name: string;
   email: string;
-  password: string;
   role: AppRole;
+  studio_role: string | null;
+  eoiw_role: string | null;
   tenant: string;
-  isActive: boolean;
+  is_active: boolean;
   appProfiles: Record<AppKey, AppPermission[]>;
-  createdAt: string;
-  updatedAt: string;
-}
-
-export interface SessionRecord {
-  token: string;
-  userId: string;
-  createdAt: string;
-  expiresAt: string;
+  app_profiles: Record<string, string[]>;
+  created_at: string;
+  updated_at: string;
 }

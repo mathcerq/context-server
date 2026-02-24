@@ -147,7 +147,7 @@ export default function ProfilesPage() {
                 <div className="flex items-center justify-between mb-4">
                   <div>
                     <h3 className="text-slate-100 font-semibold">{user.name}</h3>
-                    <p className="text-xs text-muted">{user.email} · {user.role} · {user.tenant}</p>
+                    <p className="text-xs text-muted">{user.email} · EOIW: {(user as any).role || '—'} · Studio: {(user as any).studio_role || '—'} · {user.tenant}</p>
                   </div>
                   <div className="flex gap-2">
                     {isEditing ? (

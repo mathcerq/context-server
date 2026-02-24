@@ -13,7 +13,8 @@ const schema = z.object({
   name: z.string().min(2),
   email: z.string().email(),
   password: z.string().min(4),
-  role: z.enum(['operator', 'ops_lead', 'tech_lead', 'admin', 'auditor']),
+  eoiw_role: z.string().optional(),
+  studio_role: z.enum(['operator', 'ops_lead', 'tech_lead', 'admin', 'auditor']),
   tenant: z.string().min(1)
 });
 
@@ -21,7 +22,8 @@ type FormData = z.infer<typeof schema>;
 type ProfileLevel = 'NONE' | 'READ' | 'WRITE' | 'ADMIN';
 
 const levels: ProfileLevel[] = ['NONE', 'READ', 'WRITE', 'ADMIN'];
-const roles = ['operator', 'ops_lead', 'tech_lead', 'admin', 'auditor'] as const;
+const studioRoles = ['operator', 'ops_lead', 'tech_lead', 'admin', 'auditor'] as const;
+const eoiwRoles = ['CALL_CENTER_AGENT', 'SUPERVISOR', 'ADMIN'] as const;
 
 const INPUT_CLS = 'w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-slate-200 placeholder:text-muted focus:outline-none focus:ring-2 focus:ring-accent/50';
 const SELECT_CLS = 'w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-slate-200 focus:outline-none focus:ring-2 focus:ring-accent/50';
@@ -61,12 +63,12 @@ export default function UsersAdminPage() {
   );
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
-  const [editForm, setEditForm] = useState<{ name: string; role: string; tenant: string }>({ name: '', role: '', tenant: '' });
+  const [editForm, setEditForm] = useState<{ name: string; studio_role: string; eoiw_role: string; tenant: string }>({ name: '', studio_role: '', eoiw_role: '', tenant: '' });
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
   const form = useForm<FormData>({
     resolver: zodResolver(schema),
-    defaultValues: { name: '', email: '', password: '', role: 'operator', tenant: 'default' }
+    defaultValues: { name: '', email: '', password: '', eoiw_role: 'CALL_CENTER_AGENT', studio_role: 'operator', tenant: 'default' }
   });
 
   const createUser = useMutation({
@@ -83,7 +85,15 @@ export default function UsersAdminPage() {
       const res = await fetch('/api/auth/users', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ...payload, appProfiles })
+        body: JSON.stringify({
+          name: payload.name,
+          email: payload.email,
+          password: payload.password,
+          eoiw_role: payload.eoiw_role || 'CALL_CENTER_AGENT',
+          studio_role: payload.studio_role,
+          tenant: payload.tenant,
+          appProfiles
+        })
       });
       if (res.status === 401) { window.location.href = '/login'; return; }
       const body = await res.json();
@@ -91,9 +101,9 @@ export default function UsersAdminPage() {
       return body;
     },
     onSuccess: () => {
-      form.reset({ name: '', email: '', password: '', role: 'operator', tenant: 'default' });
+      form.reset({ name: '', email: '', password: '', eoiw_role: 'CALL_CENTER_AGENT', studio_role: 'operator', tenant: 'default' });
       setProfiles(Object.fromEntries(APP_KEYS.map((key) => [key, 'READ'])));
-      setSuccessMsg('User created successfully.');
+      setSuccessMsg('Usuario criado com sucesso.');
       queryClient.invalidateQueries({ queryKey: ['authUsers'] });
     }
   });
@@ -102,7 +112,7 @@ export default function UsersAdminPage() {
     mutationFn: async ({ userId, patch }: { userId: string; patch: Record<string, unknown> }) => patchUser(userId, patch),
     onSuccess: () => {
       setEditingId(null);
-      setSuccessMsg('User updated.');
+      setSuccessMsg('Usuario atualizado.');
       queryClient.invalidateQueries({ queryKey: ['authUsers'] });
     }
   });
@@ -110,7 +120,7 @@ export default function UsersAdminPage() {
   const toggleActiveMutation = useMutation({
     mutationFn: async ({ userId, isActive }: { userId: string; isActive: boolean }) => patchUser(userId, { isActive }),
     onSuccess: (_data, vars) => {
-      setSuccessMsg(vars.isActive ? 'User activated.' : 'User deactivated.');
+      setSuccessMsg(vars.isActive ? 'Usuario ativado.' : 'Usuario desativado.');
       queryClient.invalidateQueries({ queryKey: ['authUsers'] });
     }
   });
@@ -119,7 +129,7 @@ export default function UsersAdminPage() {
     mutationFn: async (userId: string) => removeUser(userId),
     onSuccess: () => {
       setConfirmDeleteId(null);
-      setSuccessMsg('User deleted.');
+      setSuccessMsg('Usuario excluido.');
       queryClient.invalidateQueries({ queryKey: ['authUsers'] });
     }
   });
@@ -131,16 +141,16 @@ export default function UsersAdminPage() {
 
   function startEdit(u: any) {
     setEditingId(u.id);
-    setEditForm({ name: u.name, role: u.role, tenant: u.tenant });
+    setEditForm({ name: u.name, studio_role: u.studio_role || '', eoiw_role: u.role || '', tenant: u.tenant || 'default' });
   }
 
   function saveEdit(userId: string) {
-    updateMutation.mutate({ userId, patch: editForm });
+    updateMutation.mutate({ userId, patch: { name: editForm.name, studio_role: editForm.studio_role, eoiw_role: editForm.eoiw_role, tenant: editForm.tenant } });
   }
 
   return (
     <section className="space-y-5">
-      <PageHeader title="Users & Access Profiles" description="Cadastro de usuarios e perfis por aplicação" />
+      <PageHeader title="Usuarios & Permissoes" description="Gestao unificada de usuarios — EOIW e Studio compartilham a mesma base" />
 
       {successMsg && (
         <div className="card p-3 border border-emerald-500/30 bg-emerald-500/10">
@@ -155,13 +165,20 @@ export default function UsersAdminPage() {
             <input {...form.register('name')} placeholder="Nome" className={INPUT_CLS} />
             <input {...form.register('email')} placeholder="Email" className={INPUT_CLS} />
             <input {...form.register('password')} type="password" placeholder="Senha" className={INPUT_CLS} />
-            <select {...form.register('role')} className={SELECT_CLS}>
-              <option value="operator">operator</option>
-              <option value="ops_lead">ops_lead</option>
-              <option value="tech_lead">tech_lead</option>
-              <option value="auditor">auditor</option>
-              <option value="admin">admin</option>
-            </select>
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label className="text-xs text-muted block mb-1">Role EOIW</label>
+                <select {...form.register('eoiw_role')} className={SELECT_CLS}>
+                  {eoiwRoles.map((r) => <option key={r} value={r}>{r}</option>)}
+                </select>
+              </div>
+              <div>
+                <label className="text-xs text-muted block mb-1">Role Studio</label>
+                <select {...form.register('studio_role')} className={SELECT_CLS}>
+                  {studioRoles.map((r) => <option key={r} value={r}>{r}</option>)}
+                </select>
+              </div>
+            </div>
             <input {...form.register('tenant')} placeholder="Tenant" className={INPUT_CLS} />
           </div>
           {createUser.isError ? <p className="mt-2 text-sm text-rose-300">{(createUser.error as Error).message}</p> : null}
@@ -172,7 +189,7 @@ export default function UsersAdminPage() {
 
         <div className="card p-4">
           <h3 className="text-lg font-semibold text-slate-100">Perfis por Aplicacao</h3>
-          <p className="text-xs text-muted mt-1 mb-3">Define o nível de acesso do novo usuário em cada serviço.</p>
+          <p className="text-xs text-muted mt-1 mb-3">Define o nivel de acesso do novo usuario em cada servico.</p>
           <div className="grid grid-cols-1 gap-2 text-sm">
             {APP_KEYS.map((app) => (
               <div key={app} className="flex items-center justify-between rounded-lg border border-border bg-surface px-3 py-2">
@@ -197,18 +214,18 @@ export default function UsersAdminPage() {
         {users.isLoading ? (
           <p className="text-muted text-sm animate-pulse py-4 text-center">Loading users…</p>
         ) : (users.data || []).length === 0 ? (
-          <p className="text-muted text-sm py-4 text-center">No users found.</p>
+          <p className="text-muted text-sm py-4 text-center">Nenhum usuario encontrado.</p>
         ) : (
           <table className="w-full text-sm">
             <thead className="text-left text-xs uppercase tracking-[0.2em] text-muted">
               <tr>
                 <th className="pb-2 px-2">Nome</th>
                 <th className="pb-2 px-2">Email</th>
-                <th className="pb-2 px-2">Role</th>
+                <th className="pb-2 px-2">EOIW</th>
+                <th className="pb-2 px-2">Studio</th>
                 <th className="pb-2 px-2">Tenant</th>
                 <th className="pb-2 px-2">Status</th>
-                <th className="pb-2 px-2">Profiles</th>
-                <th className="pb-2 px-2 text-right">Ações</th>
+                <th className="pb-2 px-2 text-right">Acoes</th>
               </tr>
             </thead>
             <tbody>
@@ -226,11 +243,20 @@ export default function UsersAdminPage() {
                       <td className="py-2 px-2 text-slate-400 text-xs">{u.email}</td>
                       <td className="py-2 px-2">
                         <select
-                          value={editForm.role}
-                          onChange={(e) => setEditForm((s) => ({ ...s, role: e.target.value }))}
+                          value={editForm.eoiw_role}
+                          onChange={(e) => setEditForm((s) => ({ ...s, eoiw_role: e.target.value }))}
                           className="rounded border border-border bg-surface px-2 py-1 text-xs text-slate-200"
                         >
-                          {roles.map((r) => <option key={r} value={r}>{r}</option>)}
+                          {eoiwRoles.map((r) => <option key={r} value={r}>{r}</option>)}
+                        </select>
+                      </td>
+                      <td className="py-2 px-2">
+                        <select
+                          value={editForm.studio_role}
+                          onChange={(e) => setEditForm((s) => ({ ...s, studio_role: e.target.value }))}
+                          className="rounded border border-border bg-surface px-2 py-1 text-xs text-slate-200"
+                        >
+                          {studioRoles.map((r) => <option key={r} value={r}>{r}</option>)}
                         </select>
                       </td>
                       <td className="py-2 px-2">
@@ -241,9 +267,8 @@ export default function UsersAdminPage() {
                         />
                       </td>
                       <td className="py-2 px-2">
-                        <StatusBadge value={u.isActive === false ? 'inactive' : 'active'} />
+                        <StatusBadge value={u.is_active === false ? 'inactive' : 'active'} />
                       </td>
-                      <td className="py-2 px-2 text-xs text-muted">{Object.keys(u.appProfiles || {}).length} apps</td>
                       <td className="py-2 px-2 text-right space-x-1">
                         <button
                           onClick={() => saveEdit(u.id)}
@@ -263,13 +288,13 @@ export default function UsersAdminPage() {
                   ) : (
                     <>
                       <td className="py-3 px-2 font-medium text-slate-100">{u.name}</td>
-                      <td className="py-3 px-2 text-slate-300">{u.email}</td>
-                      <td className="py-3 px-2"><StatusBadge value={u.role} /></td>
-                      <td className="py-3 px-2 text-slate-300">{u.tenant}</td>
+                      <td className="py-3 px-2 text-slate-300 text-xs">{u.email}</td>
+                      <td className="py-3 px-2"><StatusBadge value={u.role || '—'} /></td>
+                      <td className="py-3 px-2"><StatusBadge value={u.studio_role || '—'} /></td>
+                      <td className="py-3 px-2 text-slate-300">{u.tenant || 'default'}</td>
                       <td className="py-3 px-2">
-                        <StatusBadge value={u.isActive === false ? 'inactive' : 'active'} />
+                        <StatusBadge value={u.is_active === false ? 'inactive' : 'active'} />
                       </td>
-                      <td className="py-3 px-2 text-xs text-muted">{Object.keys(u.appProfiles || {}).length} apps</td>
                       <td className="py-3 px-2 text-right space-x-1">
                         <button
                           onClick={() => startEdit(u)}
@@ -278,15 +303,15 @@ export default function UsersAdminPage() {
                           Editar
                         </button>
                         <button
-                          onClick={() => toggleActiveMutation.mutate({ userId: u.id, isActive: u.isActive === false })}
+                          onClick={() => toggleActiveMutation.mutate({ userId: u.id, isActive: u.is_active === false })}
                           disabled={toggleActiveMutation.isPending}
                           className={`rounded px-2 py-1 text-xs hover:opacity-90 disabled:opacity-50 ${
-                            u.isActive === false
+                            u.is_active === false
                               ? 'bg-emerald-600/20 text-emerald-300'
                               : 'bg-amber-500/20 text-amber-300'
                           }`}
                         >
-                          {u.isActive === false ? 'Ativar' : 'Desativar'}
+                          {u.is_active === false ? 'Ativar' : 'Desativar'}
                         </button>
                         {confirmDeleteId === u.id ? (
                           <span className="inline-flex gap-1">
@@ -301,7 +326,7 @@ export default function UsersAdminPage() {
                               onClick={() => setConfirmDeleteId(null)}
                               className="rounded bg-surface px-2 py-1 text-xs text-muted border border-border hover:text-slate-200"
                             >
-                              Não
+                              Nao
                             </button>
                           </span>
                         ) : (

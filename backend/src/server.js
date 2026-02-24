@@ -80,22 +80,54 @@ if (pool) {
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
   `).then(async () => {
+    // Migrate: add unified auth columns (studio_role, app_profiles, tenant)
+    await pool.query(`
+      ALTER TABLE eoiw_users ADD COLUMN IF NOT EXISTS studio_role TEXT;
+      ALTER TABLE eoiw_users ADD COLUMN IF NOT EXISTS app_profiles JSONB DEFAULT '{}';
+      ALTER TABLE eoiw_users ADD COLUMN IF NOT EXISTS tenant TEXT DEFAULT 'default';
+    `).catch(() => {});
+
     // Seed default users if table is empty
     const { rows } = await pool.query('SELECT COUNT(*) AS c FROM eoiw_users');
     if (Number(rows[0].c) === 0) {
+      const allAppProfiles = JSON.stringify({
+        'governance-insight': ['READ','WRITE','ADMIN'],
+        'journey-designer-web': ['READ','WRITE','ADMIN'],
+        'journey-designer-api': ['READ','WRITE','ADMIN'],
+        'capability-registry': ['READ','WRITE','ADMIN'],
+        'orchestrator': ['READ','WRITE','ADMIN'],
+        'mcp-bff': ['READ','WRITE','ADMIN'],
+        'context-server': ['READ','WRITE','ADMIN']
+      });
+      const readOnlyProfiles = JSON.stringify({
+        'governance-insight': ['READ'],
+        'journey-designer-web': ['READ'],
+        'journey-designer-api': ['READ'],
+        'capability-registry': ['READ'],
+        'orchestrator': ['READ'],
+        'mcp-bff': ['READ'],
+        'context-server': ['READ']
+      });
       const seeds = [
-        { name: 'Agent Default', email: 'agent@eoiw.local', password: 'agent123', role: 'CALL_CENTER_AGENT' },
-        { name: 'Supervisor Default', email: 'supervisor@eoiw.local', password: 'super123', role: 'SUPERVISOR' },
-        { name: 'Admin Default', email: 'admin@eoiw.local', password: 'admin123', role: 'ADMIN' }
+        { name: 'Agent Default', email: 'agent@eoiw.local', password: 'agent123', role: 'CALL_CENTER_AGENT', studio_role: 'operator', app_profiles: readOnlyProfiles },
+        { name: 'Supervisor Default', email: 'supervisor@eoiw.local', password: 'super123', role: 'SUPERVISOR', studio_role: 'ops_lead', app_profiles: readOnlyProfiles },
+        { name: 'Admin Default', email: 'admin@eoiw.local', password: 'admin123', role: 'ADMIN', studio_role: 'admin', app_profiles: allAppProfiles }
       ];
       for (const s of seeds) {
         const hash = await bcrypt.hash(s.password, 10);
         await pool.query(
-          'INSERT INTO eoiw_users (name, email, password_hash, role) VALUES ($1, $2, $3, $4)',
-          [s.name, s.email, hash, s.role]
+          'INSERT INTO eoiw_users (name, email, password_hash, role, studio_role, app_profiles, tenant) VALUES ($1, $2, $3, $4, $5, $6, $7)',
+          [s.name, s.email, hash, s.role, s.studio_role, s.app_profiles, 'default']
         );
       }
-      console.log('EOIW: seeded 3 default users');
+      console.log('EOIW: seeded 3 default users (with unified auth fields)');
+    } else {
+      // Ensure existing admin user has studio_role if missing
+      await pool.query(`
+        UPDATE eoiw_users SET studio_role = 'admin',
+          app_profiles = '{"governance-insight":["READ","WRITE","ADMIN"],"journey-designer-web":["READ","WRITE","ADMIN"],"journey-designer-api":["READ","WRITE","ADMIN"],"capability-registry":["READ","WRITE","ADMIN"],"orchestrator":["READ","WRITE","ADMIN"],"mcp-bff":["READ","WRITE","ADMIN"],"context-server":["READ","WRITE","ADMIN"]}'
+        WHERE role = 'ADMIN' AND (studio_role IS NULL OR studio_role = '')
+      `).catch(() => {});
     }
   }).catch(e => console.error('EOIW tables auto-create:', e.message));
 }
@@ -1705,6 +1737,88 @@ async function callLLM(resourceKey, messages) {
   const llmData = await llmRes.json();
   const content = llmData.choices?.[0]?.message?.content || '{}';
   return JSON.parse(content);
+}
+
+// ─── Embedding helper (reuses Resource Registry resolution from callLLM) ──────
+
+async function getEmbedding(resourceKey, text, embeddingModel) {
+  // Resolve resource the same way callLLM does
+  const resResource = await fetch(`${resourceRegistryUrl}/api/resources/${encodeURIComponent(resourceKey)}`, {
+    headers: { 'x-role': 'admin' }
+  });
+  if (!resResource.ok) throw new Error(`LLM resource "${resourceKey}" not found`);
+  const resource = await resResource.json();
+
+  const activeVersions = resource.activeVersions || {};
+  const firstActive = Object.entries(activeVersions).find(([, v]) => v !== null);
+  if (!firstActive) throw new Error(`LLM resource "${resourceKey}" has no active version`);
+
+  const [activeEnv, activeVersionSummary] = firstActive;
+  const resVersion = await fetch(
+    `${resourceRegistryUrl}/api/resources/${encodeURIComponent(resourceKey)}/versions/${encodeURIComponent(activeVersionSummary.versionId)}`,
+    { headers: { 'x-role': 'admin' } }
+  );
+  if (!resVersion.ok) throw new Error(`Unable to fetch version details for "${resourceKey}"`);
+  const version = await resVersion.json();
+
+  const baseUrl = (version.endpointUrl || '').replace(/\/chat\/completions\/?$/, '').replace(/\/$/, '');
+  const embeddingsUrl = `${baseUrl}/embeddings`;
+  const authRef = version.authRef || '';
+  const model = embeddingModel || version.connection?.embedding_model || 'text-embedding-3-small';
+
+  const embRes = await fetch(embeddingsUrl, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'Authorization': `Bearer ${authRef}`
+    },
+    body: JSON.stringify({ model, input: text })
+  });
+
+  if (!embRes.ok) {
+    const errBody = await embRes.text();
+    throw new Error(`Embedding call failed (${embRes.status}): ${errBody}`);
+  }
+
+  const embData = await embRes.json();
+  return embData.data?.[0]?.embedding || null;
+}
+
+// ─── Text chunking helper ────────────────────────────────────────────────────
+
+function chunkText(text, chunkSize = 500, overlap = 50) {
+  const charLimit = chunkSize * 4; // ~4 chars per token
+  const overlapChars = overlap * 4;
+  const paragraphs = text.split(/\n\n+/).filter(p => p.trim());
+
+  const chunks = [];
+  let current = '';
+
+  for (const para of paragraphs) {
+    if (current.length + para.length + 2 > charLimit && current.length > 0) {
+      chunks.push(current.trim());
+      // Keep overlap from end of current chunk
+      const overlapText = current.slice(-overlapChars);
+      current = overlapText + '\n\n' + para;
+    } else {
+      current += (current ? '\n\n' : '') + para;
+    }
+  }
+  if (current.trim()) chunks.push(current.trim());
+
+  // If no paragraph breaks, split by sentences
+  if (chunks.length === 1 && chunks[0].length > charLimit) {
+    const longText = chunks[0];
+    chunks.length = 0;
+    let pos = 0;
+    while (pos < longText.length) {
+      const end = Math.min(pos + charLimit, longText.length);
+      chunks.push(longText.slice(pos, end).trim());
+      pos = end - overlapChars;
+    }
+  }
+
+  return chunks.length > 0 ? chunks : [text.trim()];
 }
 
 // ─── UI Component Simulator: LLM-powered mock data generation ────────────────
@@ -3397,6 +3511,808 @@ app.get('/api/v2/mcp-apps/:appId/sessions/:sessionId/state', async (req, res) =>
   }
 });
 
+// ═══════════════════════════════════════════════════════════════════════════════
+// ─── Knowledge Base: Document vectorization with pgvector ────────────────────
+// ═══════════════════════════════════════════════════════════════════════════════
+
+// Auto-create KB tables
+if (pool) {
+  pool.query(`
+    CREATE TABLE IF NOT EXISTS knowledge_bases (
+      id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+      name VARCHAR(200) NOT NULL,
+      description TEXT,
+      domain TEXT,
+      embedding_model TEXT NOT NULL DEFAULT 'text-embedding-3-small',
+      embedding_dimensions INTEGER NOT NULL DEFAULT 1536,
+      llm_resource_key TEXT NOT NULL,
+      chunk_size INTEGER NOT NULL DEFAULT 500,
+      chunk_overlap INTEGER NOT NULL DEFAULT 50,
+      status TEXT NOT NULL CHECK (status IN ('DRAFT','ACTIVE','ARCHIVED')) DEFAULT 'DRAFT',
+      document_count INTEGER NOT NULL DEFAULT 0,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+    CREATE TABLE IF NOT EXISTS kb_documents (
+      id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+      kb_id UUID NOT NULL REFERENCES knowledge_bases(id) ON DELETE CASCADE,
+      title TEXT NOT NULL,
+      original_content TEXT NOT NULL,
+      chunk_content TEXT NOT NULL,
+      chunk_index INTEGER NOT NULL DEFAULT 0,
+      total_chunks INTEGER NOT NULL DEFAULT 1,
+      embedding vector(1536),
+      metadata JSONB DEFAULT '{}',
+      source_type TEXT CHECK (source_type IN ('PDF','TXT','MANUAL','URL')) DEFAULT 'MANUAL',
+      source_name TEXT,
+      token_count INTEGER,
+      status TEXT NOT NULL CHECK (status IN ('PENDING','INDEXED','FAILED')) DEFAULT 'PENDING',
+      error_message TEXT,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+    CREATE INDEX IF NOT EXISTS idx_kb_docs_kb ON kb_documents(kb_id);
+    CREATE INDEX IF NOT EXISTS idx_kb_docs_status ON kb_documents(kb_id, status);
+
+    CREATE TABLE IF NOT EXISTS kb_audit_events (
+      id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+      action TEXT NOT NULL,
+      actor TEXT DEFAULT 'system',
+      actor_role TEXT DEFAULT 'system',
+      entity_type TEXT NOT NULL,
+      entity_id TEXT,
+      entity_label TEXT,
+      before_json JSONB,
+      after_json JSONB,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+    CREATE INDEX IF NOT EXISTS idx_kb_audit_created ON kb_audit_events(created_at DESC);
+  `).catch(e => console.error('KB tables auto-create:', e.message));
+}
+
+async function logKbAudit(req, action, entityType, entityId, entityLabel, before, after) {
+  try {
+    const actor = req?.header?.('x-actor-id') || 'system';
+    const actorRole = req?.header?.('x-role') || 'system';
+    await pool.query(
+      `INSERT INTO kb_audit_events (action, actor, actor_role, entity_type, entity_id, entity_label, before_json, after_json)
+       VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8::jsonb)`,
+      [action, actor, actorRole, entityType, entityId, entityLabel, before ? JSON.stringify(before) : null, after ? JSON.stringify(after) : null]
+    );
+  } catch (e) { console.error('KB audit log error:', e.message); }
+}
+
+// GET /api/knowledge-bases — list KBs
+app.get('/api/knowledge-bases', async (req, res) => {
+  const err = ensureDb(res); if (err) return err;
+  try {
+    const conditions = [];
+    const params = [];
+    let idx = 1;
+
+    if (req.query.domain) { conditions.push(`domain = $${idx++}`); params.push(req.query.domain); }
+    if (req.query.status) { conditions.push(`status = $${idx++}`); params.push(req.query.status); }
+    if (req.query.q) { conditions.push(`(name ILIKE $${idx} OR description ILIKE $${idx})`); params.push(`%${req.query.q}%`); idx++; }
+
+    const where = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
+    const { rows } = await pool.query(`SELECT * FROM knowledge_bases ${where} ORDER BY updated_at DESC`, params);
+
+    return res.json({ items: rows, total: rows.length });
+  } catch (error) {
+    return res.status(500).json({ message: 'Failed to list knowledge bases', error: error.message });
+  }
+});
+
+// POST /api/knowledge-bases — create KB
+app.post('/api/knowledge-bases', async (req, res) => {
+  const err = ensureDb(res); if (err) return err;
+  try {
+    const { name, description, domain, llm_resource_key, embedding_model, chunk_size, chunk_overlap } = req.body;
+    if (!name || !llm_resource_key) return res.status(400).json({ message: 'name and llm_resource_key are required' });
+
+    const { rows } = await pool.query(
+      `INSERT INTO knowledge_bases (name, description, domain, llm_resource_key, embedding_model, chunk_size, chunk_overlap)
+       VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING *`,
+      [name, description || null, domain || null, llm_resource_key, embedding_model || 'text-embedding-3-small', chunk_size || 500, chunk_overlap || 50]
+    );
+    logKbAudit(req, 'CREATE', 'knowledge_base', rows[0].id, name, null, rows[0]);
+    return res.status(201).json(rows[0]);
+  } catch (error) {
+    return res.status(500).json({ message: 'Failed to create knowledge base', error: error.message });
+  }
+});
+
+// GET /api/knowledge-bases/:kbId — detail with stats
+app.get('/api/knowledge-bases/:kbId', async (req, res) => {
+  const err = ensureDb(res); if (err) return err;
+  try {
+    const { rows } = await pool.query('SELECT * FROM knowledge_bases WHERE id = $1', [req.params.kbId]);
+    if (!rows[0]) return res.status(404).json({ message: 'Knowledge base not found' });
+
+    const stats = await pool.query(
+      `SELECT status, COUNT(*)::int AS count FROM kb_documents WHERE kb_id = $1 GROUP BY status`,
+      [req.params.kbId]
+    );
+    const statMap = { PENDING: 0, INDEXED: 0, FAILED: 0 };
+    for (const s of stats.rows) statMap[s.status] = s.count;
+
+    const docs = await pool.query(
+      `SELECT id, title, source_type, source_name, chunk_index, total_chunks, status, error_message, token_count, created_at
+       FROM kb_documents WHERE kb_id = $1 AND chunk_index = 0 ORDER BY created_at DESC`,
+      [req.params.kbId]
+    );
+
+    return res.json({ ...rows[0], stats: statMap, documents: docs.rows });
+  } catch (error) {
+    return res.status(500).json({ message: 'Failed to load knowledge base', error: error.message });
+  }
+});
+
+// PUT /api/knowledge-bases/:kbId — update KB
+app.put('/api/knowledge-bases/:kbId', async (req, res) => {
+  const err = ensureDb(res); if (err) return err;
+  try {
+    const { name, description, domain, status, llm_resource_key, embedding_model, chunk_size, chunk_overlap } = req.body;
+    const fields = [];
+    const params = [];
+    let idx = 1;
+
+    if (name !== undefined) { fields.push(`name = $${idx++}`); params.push(name); }
+    if (description !== undefined) { fields.push(`description = $${idx++}`); params.push(description); }
+    if (domain !== undefined) { fields.push(`domain = $${idx++}`); params.push(domain); }
+    if (status !== undefined) { fields.push(`status = $${idx++}`); params.push(status); }
+    if (llm_resource_key !== undefined) { fields.push(`llm_resource_key = $${idx++}`); params.push(llm_resource_key); }
+    if (embedding_model !== undefined) { fields.push(`embedding_model = $${idx++}`); params.push(embedding_model); }
+    if (chunk_size !== undefined) { fields.push(`chunk_size = $${idx++}`); params.push(chunk_size); }
+    if (chunk_overlap !== undefined) { fields.push(`chunk_overlap = $${idx++}`); params.push(chunk_overlap); }
+
+    if (fields.length === 0) return res.status(400).json({ message: 'No fields to update' });
+
+    // Fetch before state for audit
+    const { rows: beforeRows } = await pool.query('SELECT * FROM knowledge_bases WHERE id = $1', [req.params.kbId]);
+    if (!beforeRows[0]) return res.status(404).json({ message: 'Knowledge base not found' });
+
+    fields.push('updated_at = NOW()');
+    params.push(req.params.kbId);
+
+    const { rows } = await pool.query(
+      `UPDATE knowledge_bases SET ${fields.join(', ')} WHERE id = $${idx} RETURNING *`,
+      params
+    );
+    logKbAudit(req, 'UPDATE', 'knowledge_base', req.params.kbId, rows[0].name, beforeRows[0], rows[0]);
+    return res.json(rows[0]);
+  } catch (error) {
+    return res.status(500).json({ message: 'Failed to update knowledge base', error: error.message });
+  }
+});
+
+// DELETE /api/knowledge-bases/:kbId — delete KB + documents (cascade)
+app.delete('/api/knowledge-bases/:kbId', async (req, res) => {
+  const err = ensureDb(res); if (err) return err;
+  try {
+    const { rows: beforeRows } = await pool.query('SELECT * FROM knowledge_bases WHERE id = $1', [req.params.kbId]);
+    if (!beforeRows[0]) return res.status(404).json({ message: 'Knowledge base not found' });
+    await pool.query('DELETE FROM knowledge_bases WHERE id = $1', [req.params.kbId]);
+    logKbAudit(req, 'DELETE', 'knowledge_base', req.params.kbId, beforeRows[0].name, beforeRows[0], null);
+    return res.json({ message: 'Knowledge base deleted' });
+  } catch (error) {
+    return res.status(500).json({ message: 'Failed to delete knowledge base', error: error.message });
+  }
+});
+
+// GET /api/knowledge-bases/:kbId/documents/:docId — get document detail with original content
+app.get('/api/knowledge-bases/:kbId/documents/:docId', async (req, res) => {
+  const err = ensureDb(res); if (err) return err;
+  try {
+    const { rows } = await pool.query(
+      `SELECT id, kb_id, title, original_content, chunk_content, chunk_index, total_chunks,
+              source_type, source_name, status, error_message, token_count, created_at
+       FROM kb_documents WHERE id = $1 AND kb_id = $2`,
+      [req.params.docId, req.params.kbId]
+    );
+    if (!rows[0]) return res.status(404).json({ message: 'Document not found' });
+
+    // If this is chunk_index=0, also get all chunks for this document
+    const doc = rows[0];
+    let chunks = [];
+    if (doc.total_chunks > 1) {
+      const { rows: chunkRows } = await pool.query(
+        `SELECT id, chunk_index, chunk_content, status, token_count FROM kb_documents
+         WHERE kb_id = $1 AND title = $2 ORDER BY chunk_index`,
+        [req.params.kbId, doc.title]
+      );
+      chunks = chunkRows;
+    }
+
+    return res.json({ ...doc, chunks });
+  } catch (error) {
+    return res.status(500).json({ message: 'Failed to load document', error: error.message });
+  }
+});
+
+// POST /api/knowledge-bases/:kbId/documents — add document (text or file upload)
+app.post('/api/knowledge-bases/:kbId/documents', async (req, res) => {
+  const err = ensureDb(res); if (err) return err;
+  try {
+    const { rows: kbRows } = await pool.query('SELECT * FROM knowledge_bases WHERE id = $1', [req.params.kbId]);
+    if (!kbRows[0]) return res.status(404).json({ message: 'Knowledge base not found' });
+    const kb = kbRows[0];
+
+    let title, content, sourceType, sourceName;
+    const contentType = req.headers['content-type'] || '';
+
+    if (contentType.includes('application/json')) {
+      // JSON body: { title, content, source_type }
+      ({ title, content, source_type: sourceType } = req.body);
+      sourceName = req.body.source_name || null;
+    } else {
+      // Raw text body with headers
+      title = req.headers['x-document-title'] || 'Untitled';
+      sourceType = req.headers['x-source-type'] || 'TXT';
+      sourceName = req.headers['x-source-name'] || null;
+      content = typeof req.body === 'string' ? req.body : JSON.stringify(req.body);
+    }
+
+    if (!title || !content) return res.status(400).json({ message: 'title and content are required' });
+
+    // Chunk the content
+    const chunks = chunkText(content, kb.chunk_size, kb.chunk_overlap);
+
+    // Insert all chunks as PENDING documents
+    const insertedIds = [];
+    for (let i = 0; i < chunks.length; i++) {
+      const { rows } = await pool.query(
+        `INSERT INTO kb_documents (kb_id, title, original_content, chunk_content, chunk_index, total_chunks, source_type, source_name, token_count)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id`,
+        [req.params.kbId, title, i === 0 ? content : '', chunks[i], i, chunks.length, sourceType || 'MANUAL', sourceName, Math.ceil(chunks[i].length / 4)]
+      );
+      insertedIds.push(rows[0].id);
+    }
+
+    // Update document count
+    await pool.query(
+      `UPDATE knowledge_bases SET document_count = (SELECT COUNT(DISTINCT title) FROM kb_documents WHERE kb_id = $1), updated_at = NOW() WHERE id = $1`,
+      [req.params.kbId]
+    );
+
+    logKbAudit(req, 'ADD_DOCUMENT', 'kb_document', insertedIds[0], title, null, { kb_id: req.params.kbId, title, source_type: sourceType, chunks: chunks.length });
+    return res.status(201).json({ message: `Document added: ${chunks.length} chunk(s)`, chunks: chunks.length, ids: insertedIds });
+  } catch (error) {
+    return res.status(500).json({ message: 'Failed to add document', error: error.message });
+  }
+});
+
+// POST /api/knowledge-bases/:kbId/documents/:docId/index — vectorize a single document
+app.post('/api/knowledge-bases/:kbId/documents/:docId/index', async (req, res) => {
+  const err = ensureDb(res); if (err) return err;
+  try {
+    const { rows: kbRows } = await pool.query('SELECT * FROM knowledge_bases WHERE id = $1', [req.params.kbId]);
+    if (!kbRows[0]) return res.status(404).json({ message: 'Knowledge base not found' });
+    const kb = kbRows[0];
+
+    // Find all chunks for this document (by doc ID or same title if chunk_index > 0)
+    const { rows: doc } = await pool.query('SELECT * FROM kb_documents WHERE id = $1 AND kb_id = $2', [req.params.docId, req.params.kbId]);
+    if (!doc[0]) return res.status(404).json({ message: 'Document not found' });
+
+    // Get all chunks for this document
+    const { rows: chunks } = await pool.query(
+      'SELECT * FROM kb_documents WHERE kb_id = $1 AND title = $2 ORDER BY chunk_index',
+      [req.params.kbId, doc[0].title]
+    );
+
+    let indexed = 0;
+    let failed = 0;
+    for (const chunk of chunks) {
+      try {
+        const embedding = await getEmbedding(kb.llm_resource_key, chunk.chunk_content, kb.embedding_model);
+        if (embedding) {
+          const vectorStr = `[${embedding.join(',')}]`;
+          await pool.query(
+            `UPDATE kb_documents SET embedding = $1, status = 'INDEXED', error_message = NULL WHERE id = $2`,
+            [vectorStr, chunk.id]
+          );
+          indexed++;
+        } else {
+          await pool.query(`UPDATE kb_documents SET status = 'FAILED', error_message = 'Empty embedding returned' WHERE id = $1`, [chunk.id]);
+          failed++;
+        }
+      } catch (embErr) {
+        await pool.query(`UPDATE kb_documents SET status = 'FAILED', error_message = $1 WHERE id = $2`, [embErr.message, chunk.id]);
+        failed++;
+      }
+    }
+
+    return res.json({ message: `Indexed ${indexed} chunk(s), ${failed} failed`, indexed, failed, total: chunks.length });
+  } catch (error) {
+    return res.status(500).json({ message: 'Failed to index document', error: error.message });
+  }
+});
+
+// POST /api/knowledge-bases/:kbId/index-all — vectorize all PENDING documents
+app.post('/api/knowledge-bases/:kbId/index-all', async (req, res) => {
+  const err = ensureDb(res); if (err) return err;
+  try {
+    const { rows: kbRows } = await pool.query('SELECT * FROM knowledge_bases WHERE id = $1', [req.params.kbId]);
+    if (!kbRows[0]) return res.status(404).json({ message: 'Knowledge base not found' });
+    const kb = kbRows[0];
+
+    const { rows: pending } = await pool.query(
+      `SELECT * FROM kb_documents WHERE kb_id = $1 AND status = 'PENDING' ORDER BY created_at, chunk_index`,
+      [req.params.kbId]
+    );
+
+    if (pending.length === 0) return res.json({ message: 'No pending documents', indexed: 0, failed: 0 });
+
+    let indexed = 0;
+    let failed = 0;
+    for (const chunk of pending) {
+      try {
+        const embedding = await getEmbedding(kb.llm_resource_key, chunk.chunk_content, kb.embedding_model);
+        if (embedding) {
+          const vectorStr = `[${embedding.join(',')}]`;
+          await pool.query(
+            `UPDATE kb_documents SET embedding = $1, status = 'INDEXED', error_message = NULL WHERE id = $2`,
+            [vectorStr, chunk.id]
+          );
+          indexed++;
+        } else {
+          await pool.query(`UPDATE kb_documents SET status = 'FAILED', error_message = 'Empty embedding returned' WHERE id = $1`, [chunk.id]);
+          failed++;
+        }
+      } catch (embErr) {
+        await pool.query(`UPDATE kb_documents SET status = 'FAILED', error_message = $1 WHERE id = $2`, [embErr.message, chunk.id]);
+        failed++;
+      }
+    }
+
+    return res.json({ message: `Indexed ${indexed} chunk(s), ${failed} failed`, indexed, failed, total: pending.length });
+  } catch (error) {
+    return res.status(500).json({ message: 'Failed to index documents', error: error.message });
+  }
+});
+
+// POST /api/knowledge-bases/:kbId/search — semantic search
+app.post('/api/knowledge-bases/:kbId/search', async (req, res) => {
+  const err = ensureDb(res); if (err) return err;
+  try {
+    const { rows: kbRows } = await pool.query('SELECT * FROM knowledge_bases WHERE id = $1', [req.params.kbId]);
+    if (!kbRows[0]) return res.status(404).json({ message: 'Knowledge base not found' });
+    const kb = kbRows[0];
+
+    const { query, top_k } = req.body;
+    if (!query) return res.status(400).json({ message: 'query is required' });
+    const limit = Math.min(Number(top_k) || 5, 20);
+
+    // Generate embedding for the query
+    const queryEmbedding = await getEmbedding(kb.llm_resource_key, query, kb.embedding_model);
+    if (!queryEmbedding) return res.status(500).json({ message: 'Failed to generate query embedding' });
+
+    const vectorStr = `[${queryEmbedding.join(',')}]`;
+
+    // Cosine similarity search
+    const { rows } = await pool.query(
+      `SELECT id, title, chunk_content, chunk_index, source_type, source_name, token_count,
+              1 - (embedding <=> $1::vector) AS similarity
+       FROM kb_documents
+       WHERE kb_id = $2 AND status = 'INDEXED'
+       ORDER BY embedding <=> $1::vector
+       LIMIT $3`,
+      [vectorStr, req.params.kbId, limit]
+    );
+
+    return res.json({ query, results: rows, total: rows.length });
+  } catch (error) {
+    return res.status(500).json({ message: 'Failed to search knowledge base', error: error.message });
+  }
+});
+
+// DELETE /api/knowledge-bases/:kbId/documents/:docId — delete a document and its chunks
+app.delete('/api/knowledge-bases/:kbId/documents/:docId', async (req, res) => {
+  const err = ensureDb(res); if (err) return err;
+  try {
+    const { rows: doc } = await pool.query('SELECT title FROM kb_documents WHERE id = $1 AND kb_id = $2', [req.params.docId, req.params.kbId]);
+    if (!doc[0]) return res.status(404).json({ message: 'Document not found' });
+
+    // Delete all chunks with same title
+    const { rowCount } = await pool.query(
+      'DELETE FROM kb_documents WHERE kb_id = $1 AND title = $2',
+      [req.params.kbId, doc[0].title]
+    );
+
+    // Update document count
+    await pool.query(
+      `UPDATE knowledge_bases SET document_count = (SELECT COUNT(DISTINCT title) FROM kb_documents WHERE kb_id = $1), updated_at = NOW() WHERE id = $1`,
+      [req.params.kbId]
+    );
+
+    logKbAudit(req, 'DELETE_DOCUMENT', 'kb_document', req.params.docId, doc[0].title, { kb_id: req.params.kbId, title: doc[0].title }, null);
+    return res.json({ message: `Deleted ${rowCount} chunk(s)` });
+  } catch (error) {
+    return res.status(500).json({ message: 'Failed to delete document', error: error.message });
+  }
+});
+
+// GET /api/kb-audit — list KB audit events
+app.get('/api/kb-audit', async (req, res) => {
+  const err = ensureDb(res); if (err) return err;
+  try {
+    const conditions = [];
+    const params = [];
+    let idx = 1;
+
+    if (req.query.from) { conditions.push(`created_at >= $${idx++}`); params.push(req.query.from); }
+    if (req.query.to) { conditions.push(`created_at <= $${idx++}`); params.push(req.query.to); }
+    if (req.query.action) { conditions.push(`action = $${idx++}`); params.push(req.query.action); }
+    if (req.query.entityType) { conditions.push(`entity_type = $${idx++}`); params.push(req.query.entityType); }
+
+    const where = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
+    const limit = Math.min(Number(req.query.limit) || 100, 500);
+    params.push(limit);
+
+    const { rows } = await pool.query(
+      `SELECT * FROM kb_audit_events ${where} ORDER BY created_at DESC LIMIT $${idx++}`,
+      params
+    );
+
+    return res.json({ items: rows, total: rows.length });
+  } catch (error) {
+    return res.status(500).json({ message: 'Failed to list KB audit events', error: error.message });
+  }
+});
+
+// ─── API Catalog ────────────────────────────────────────────────────────────
+
+async function ensureApiCatalogTables() {
+  if (!pool) return;
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS api_catalog_services (
+      id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+      name VARCHAR(200) NOT NULL,
+      proxy_key VARCHAR(50),
+      base_url TEXT,
+      port INTEGER,
+      health_path TEXT DEFAULT '/health',
+      description TEXT,
+      is_internal BOOLEAN DEFAULT false,
+      status TEXT CHECK (status IN ('ACTIVE','INACTIVE')) DEFAULT 'ACTIVE',
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+    CREATE TABLE IF NOT EXISTS api_catalog_endpoints (
+      id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+      service_id UUID NOT NULL REFERENCES api_catalog_services(id) ON DELETE CASCADE,
+      method TEXT NOT NULL CHECK (method IN ('GET','POST','PUT','PATCH','DELETE')),
+      path TEXT NOT NULL,
+      description TEXT,
+      parameters JSONB DEFAULT '{}',
+      request_body JSONB DEFAULT '{}',
+      response_schema JSONB DEFAULT '{}',
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+    CREATE INDEX IF NOT EXISTS idx_api_catalog_ep_svc ON api_catalog_endpoints(service_id);
+  `).catch(e => console.error('API Catalog tables auto-create:', e.message));
+}
+ensureApiCatalogTables();
+
+// GET /api/api-catalog/services — list services
+app.get('/api/api-catalog/services', async (req, res) => {
+  const err = ensureDb(res); if (err) return err;
+  try {
+    const conditions = [];
+    const params = [];
+    let idx = 1;
+
+    if (req.query.status) { conditions.push(`status = $${idx++}`); params.push(req.query.status); }
+    if (req.query.q) { conditions.push(`(name ILIKE $${idx} OR description ILIKE $${idx})`); params.push(`%${req.query.q}%`); idx++; }
+
+    const where = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
+    const { rows } = await pool.query(`SELECT * FROM api_catalog_services ${where} ORDER BY name`, params);
+
+    // For each service, load endpoints
+    for (const svc of rows) {
+      const { rows: eps } = await pool.query('SELECT * FROM api_catalog_endpoints WHERE service_id = $1 ORDER BY path, method', [svc.id]);
+      svc.endpoints = eps;
+      svc.endpoint_count = eps.length;
+    }
+
+    return res.json({ items: rows, total: rows.length });
+  } catch (error) {
+    return res.status(500).json({ message: 'Failed to list services', error: error.message });
+  }
+});
+
+// POST /api/api-catalog/services — create service
+app.post('/api/api-catalog/services', async (req, res) => {
+  const err = ensureDb(res); if (err) return err;
+  try {
+    const { name, proxy_key, base_url, port, health_path, description, is_internal, status } = req.body;
+    if (!name) return res.status(400).json({ message: 'name is required' });
+
+    const { rows } = await pool.query(
+      `INSERT INTO api_catalog_services (name, proxy_key, base_url, port, health_path, description, is_internal, status)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING *`,
+      [name, proxy_key || null, base_url || null, port || null, health_path || '/health', description || null, is_internal || false, status || 'ACTIVE']
+    );
+    return res.status(201).json(rows[0]);
+  } catch (error) {
+    return res.status(500).json({ message: 'Failed to create service', error: error.message });
+  }
+});
+
+// GET /api/api-catalog/services/:id — detail with endpoints
+app.get('/api/api-catalog/services/:id', async (req, res) => {
+  const err = ensureDb(res); if (err) return err;
+  try {
+    const { rows } = await pool.query('SELECT * FROM api_catalog_services WHERE id = $1', [req.params.id]);
+    if (!rows[0]) return res.status(404).json({ message: 'Service not found' });
+
+    const { rows: endpoints } = await pool.query(
+      'SELECT * FROM api_catalog_endpoints WHERE service_id = $1 ORDER BY path, method',
+      [req.params.id]
+    );
+
+    return res.json({ ...rows[0], endpoints });
+  } catch (error) {
+    return res.status(500).json({ message: 'Failed to load service', error: error.message });
+  }
+});
+
+// PUT /api/api-catalog/services/:id — update service
+app.put('/api/api-catalog/services/:id', async (req, res) => {
+  const err = ensureDb(res); if (err) return err;
+  try {
+    const { name, proxy_key, base_url, port, health_path, description, is_internal, status } = req.body;
+    const fields = [];
+    const params = [];
+    let idx = 1;
+
+    if (name !== undefined) { fields.push(`name = $${idx++}`); params.push(name); }
+    if (proxy_key !== undefined) { fields.push(`proxy_key = $${idx++}`); params.push(proxy_key); }
+    if (base_url !== undefined) { fields.push(`base_url = $${idx++}`); params.push(base_url); }
+    if (port !== undefined) { fields.push(`port = $${idx++}`); params.push(port); }
+    if (health_path !== undefined) { fields.push(`health_path = $${idx++}`); params.push(health_path); }
+    if (description !== undefined) { fields.push(`description = $${idx++}`); params.push(description); }
+    if (is_internal !== undefined) { fields.push(`is_internal = $${idx++}`); params.push(is_internal); }
+    if (status !== undefined) { fields.push(`status = $${idx++}`); params.push(status); }
+
+    if (fields.length === 0) return res.status(400).json({ message: 'No fields to update' });
+    fields.push('updated_at = NOW()');
+    params.push(req.params.id);
+
+    const { rows } = await pool.query(
+      `UPDATE api_catalog_services SET ${fields.join(', ')} WHERE id = $${idx} RETURNING *`,
+      params
+    );
+    if (!rows[0]) return res.status(404).json({ message: 'Service not found' });
+    return res.json(rows[0]);
+  } catch (error) {
+    return res.status(500).json({ message: 'Failed to update service', error: error.message });
+  }
+});
+
+// DELETE /api/api-catalog/services/:id — delete service + endpoints (cascade)
+app.delete('/api/api-catalog/services/:id', async (req, res) => {
+  const err = ensureDb(res); if (err) return err;
+  try {
+    const { rowCount } = await pool.query('DELETE FROM api_catalog_services WHERE id = $1', [req.params.id]);
+    if (!rowCount) return res.status(404).json({ message: 'Service not found' });
+    return res.json({ message: 'Service deleted' });
+  } catch (error) {
+    return res.status(500).json({ message: 'Failed to delete service', error: error.message });
+  }
+});
+
+// POST /api/api-catalog/services/:id/endpoints — add endpoint
+app.post('/api/api-catalog/services/:id/endpoints', async (req, res) => {
+  const err = ensureDb(res); if (err) return err;
+  try {
+    const { method, path, description, parameters, request_body, response_schema } = req.body;
+    if (!method || !path) return res.status(400).json({ message: 'method and path are required' });
+
+    const { rows } = await pool.query(
+      `INSERT INTO api_catalog_endpoints (service_id, method, path, description, parameters, request_body, response_schema)
+       VALUES ($1, $2, $3, $4, $5::jsonb, $6::jsonb, $7::jsonb) RETURNING *`,
+      [req.params.id, method, path, description || null, JSON.stringify(parameters || {}), JSON.stringify(request_body || {}), JSON.stringify(response_schema || {})]
+    );
+    return res.status(201).json(rows[0]);
+  } catch (error) {
+    return res.status(500).json({ message: 'Failed to add endpoint', error: error.message });
+  }
+});
+
+// PUT /api/api-catalog/endpoints/:epId — update endpoint
+app.put('/api/api-catalog/endpoints/:epId', async (req, res) => {
+  const err = ensureDb(res); if (err) return err;
+  try {
+    const { method, path, description, parameters, request_body, response_schema } = req.body;
+    const fields = [];
+    const params = [];
+    let idx = 1;
+
+    if (method !== undefined) { fields.push(`method = $${idx++}`); params.push(method); }
+    if (path !== undefined) { fields.push(`path = $${idx++}`); params.push(path); }
+    if (description !== undefined) { fields.push(`description = $${idx++}`); params.push(description); }
+    if (parameters !== undefined) { fields.push(`parameters = $${idx++}::jsonb`); params.push(JSON.stringify(parameters)); }
+    if (request_body !== undefined) { fields.push(`request_body = $${idx++}::jsonb`); params.push(JSON.stringify(request_body)); }
+    if (response_schema !== undefined) { fields.push(`response_schema = $${idx++}::jsonb`); params.push(JSON.stringify(response_schema)); }
+
+    if (fields.length === 0) return res.status(400).json({ message: 'No fields to update' });
+    params.push(req.params.epId);
+
+    const { rows } = await pool.query(
+      `UPDATE api_catalog_endpoints SET ${fields.join(', ')} WHERE id = $${idx} RETURNING *`,
+      params
+    );
+    if (!rows[0]) return res.status(404).json({ message: 'Endpoint not found' });
+    return res.json(rows[0]);
+  } catch (error) {
+    return res.status(500).json({ message: 'Failed to update endpoint', error: error.message });
+  }
+});
+
+// DELETE /api/api-catalog/endpoints/:epId — delete endpoint
+app.delete('/api/api-catalog/endpoints/:epId', async (req, res) => {
+  const err = ensureDb(res); if (err) return err;
+  try {
+    const { rowCount } = await pool.query('DELETE FROM api_catalog_endpoints WHERE id = $1', [req.params.epId]);
+    if (!rowCount) return res.status(404).json({ message: 'Endpoint not found' });
+    return res.json({ message: 'Endpoint deleted' });
+  } catch (error) {
+    return res.status(500).json({ message: 'Failed to delete endpoint', error: error.message });
+  }
+});
+
+// POST /api/api-catalog/discover — auto-discover API from URL
+app.post('/api/api-catalog/discover', async (req, res) => {
+  const err = ensureDb(res); if (err) return err;
+  try {
+    const { url } = req.body;
+    if (!url) return res.status(400).json({ message: 'url is required' });
+
+    const baseUrl = url.replace(/\/+$/, '');
+    const specPaths = ['/openapi.json', '/swagger.json', '/api-docs', '/docs/openapi.json', '/v3/api-docs'];
+
+    let spec = null;
+    let specUrl = '';
+
+    for (const p of specPaths) {
+      try {
+        const controller = new AbortController();
+        const timeout = setTimeout(() => controller.abort(), 5000);
+        const r = await fetch(`${baseUrl}${p}`, { signal: controller.signal });
+        clearTimeout(timeout);
+        if (r.ok) {
+          const contentType = r.headers.get('content-type') || '';
+          if (contentType.includes('json') || p.endsWith('.json')) {
+            spec = await r.json();
+            specUrl = `${baseUrl}${p}`;
+            break;
+          }
+        }
+      } catch { /* continue */ }
+    }
+
+    if (!spec) {
+      // Try health check to confirm service exists
+      let healthOk = false;
+      try {
+        const controller = new AbortController();
+        const timeout = setTimeout(() => controller.abort(), 5000);
+        const r = await fetch(`${baseUrl}/health`, { signal: controller.signal });
+        clearTimeout(timeout);
+        healthOk = r.ok;
+      } catch { /* ignore */ }
+
+      return res.json({
+        discovered: false,
+        service_reachable: healthOk,
+        message: healthOk ? 'Service is reachable but no OpenAPI spec found' : 'Service not reachable',
+        url: baseUrl,
+      });
+    }
+
+    // Parse OpenAPI/Swagger spec
+    const service = {
+      name: spec.info?.title || 'Unknown Service',
+      description: spec.info?.description || '',
+      base_url: baseUrl,
+    };
+
+    const endpoints = [];
+    const paths = spec.paths || {};
+    for (const [path, methods] of Object.entries(paths)) {
+      for (const [method, detail] of Object.entries(methods)) {
+        if (['get', 'post', 'put', 'patch', 'delete'].includes(method.toLowerCase())) {
+          endpoints.push({
+            method: method.toUpperCase(),
+            path,
+            description: detail.summary || detail.description || '',
+            parameters: detail.parameters || {},
+          });
+        }
+      }
+    }
+
+    return res.json({
+      discovered: true,
+      spec_url: specUrl,
+      service,
+      endpoints,
+      total_endpoints: endpoints.length,
+    });
+  } catch (error) {
+    return res.status(500).json({ message: 'Discovery failed', error: error.message });
+  }
+});
+
+// ─── UI Component ↔ App Links ───────────────────────────────────────────────
+
+async function ensureComponentAppLinksTable() {
+  if (!pool) return;
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS ui_component_app_links (
+      id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+      component_id UUID NOT NULL,
+      app_id UUID NOT NULL REFERENCES mcp_apps(id) ON DELETE CASCADE,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      UNIQUE(component_id, app_id)
+    );
+    CREATE INDEX IF NOT EXISTS idx_comp_app_links_comp ON ui_component_app_links(component_id);
+  `).catch(e => console.error('ui_component_app_links auto-create:', e.message));
+}
+ensureComponentAppLinksTable();
+
+// GET /api/component-app-links/:componentId — list linked apps for a component
+app.get('/api/component-app-links/:componentId', async (req, res) => {
+  const err = ensureDb(res); if (err) return err;
+  try {
+    const { rows } = await pool.query(
+      `SELECT l.id AS link_id, l.app_id, l.created_at AS linked_at,
+              a.name, a.domain, a.product_key, a.status, a.description
+       FROM ui_component_app_links l
+       JOIN mcp_apps a ON a.id = l.app_id
+       WHERE l.component_id = $1
+       ORDER BY l.created_at DESC`,
+      [req.params.componentId]
+    );
+    return res.json({ items: rows });
+  } catch (error) {
+    return res.status(500).json({ message: error.message });
+  }
+});
+
+// POST /api/component-app-links/:componentId — link an app
+app.post('/api/component-app-links/:componentId', async (req, res) => {
+  const err = ensureDb(res); if (err) return err;
+  try {
+    const { app_id } = req.body;
+    if (!app_id) return res.status(400).json({ message: 'app_id is required' });
+    const { rows } = await pool.query(
+      `INSERT INTO ui_component_app_links (component_id, app_id) VALUES ($1, $2)
+       ON CONFLICT (component_id, app_id) DO NOTHING
+       RETURNING *`,
+      [req.params.componentId, app_id]
+    );
+    if (rows.length === 0) return res.json({ message: 'Already linked' });
+    return res.status(201).json(rows[0]);
+  } catch (error) {
+    return res.status(500).json({ message: error.message });
+  }
+});
+
+// DELETE /api/component-app-links/:componentId/:appId — unlink an app
+app.delete('/api/component-app-links/:componentId/:appId', async (req, res) => {
+  const err = ensureDb(res); if (err) return err;
+  try {
+    await pool.query(
+      'DELETE FROM ui_component_app_links WHERE component_id = $1 AND app_id = $2',
+      [req.params.componentId, req.params.appId]
+    );
+    return res.json({ message: 'Unlinked' });
+  } catch (error) {
+    return res.status(500).json({ message: error.message });
+  }
+});
+
 // ─── EOIW Session Domain Routes ─────────────────────────────────────────────
 
 function computeSlaRisk(session) {
@@ -3993,6 +4909,128 @@ app.post('/eoiw/sessions/:id/mcp-link', async (req, res) => {
   }
 });
 
+// ─── Unified User Management CRUD ────────────────────────────────────────────
+
+// Helper: verify JWT and check admin role
+async function requireAdmin(req, res) {
+  const auth = req.headers.authorization || '';
+  const token = auth.startsWith('Bearer ') ? auth.slice(7) : null;
+  if (!token) { res.status(401).json({ message: 'No token provided' }); return null; }
+  try {
+    const payload = jwt.verify(token, JWT_SECRET);
+    if (payload.role !== 'ADMIN' && payload.studio_role !== 'admin') {
+      res.status(403).json({ message: 'Admin access required' }); return null;
+    }
+    return payload;
+  } catch {
+    res.status(401).json({ message: 'Invalid token' }); return null;
+  }
+}
+
+// GET /api/users — list all users
+app.get('/api/users', async (req, res) => {
+  if (!pool) return res.status(503).json({ message: 'Database not configured' });
+  const admin = await requireAdmin(req, res);
+  if (!admin) return;
+  try {
+    const { rows } = await pool.query(
+      'SELECT id, name, email, role, studio_role, app_profiles, tenant, is_active, created_at, updated_at FROM eoiw_users ORDER BY created_at ASC'
+    );
+    return res.json({ items: rows });
+  } catch (error) {
+    return res.status(500).json({ message: 'Failed to list users', error: error.message });
+  }
+});
+
+// POST /api/users — create user
+app.post('/api/users', async (req, res) => {
+  if (!pool) return res.status(503).json({ message: 'Database not configured' });
+  const admin = await requireAdmin(req, res);
+  if (!admin) return;
+  try {
+    const { name, email, password, role, studio_role, app_profiles, tenant } = req.body;
+    if (!name || !email || !password) return res.status(400).json({ message: 'name, email, and password are required' });
+
+    const hash = await bcrypt.hash(password, 10);
+    const { rows } = await pool.query(
+      `INSERT INTO eoiw_users (name, email, password_hash, role, studio_role, app_profiles, tenant)
+       VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id, name, email, role, studio_role, app_profiles, tenant, is_active, created_at`,
+      [name.trim(), email.trim().toLowerCase(), hash, role || 'CALL_CENTER_AGENT', studio_role || null,
+       JSON.stringify(app_profiles || {}), tenant || 'default']
+    );
+    return res.status(201).json(rows[0]);
+  } catch (error) {
+    if (error.code === '23505') return res.status(409).json({ message: 'Email already exists' });
+    return res.status(500).json({ message: 'Failed to create user', error: error.message });
+  }
+});
+
+// GET /api/users/:id — get user detail
+app.get('/api/users/:id', async (req, res) => {
+  if (!pool) return res.status(503).json({ message: 'Database not configured' });
+  const admin = await requireAdmin(req, res);
+  if (!admin) return;
+  try {
+    const { rows } = await pool.query(
+      'SELECT id, name, email, role, studio_role, app_profiles, tenant, is_active, created_at, updated_at FROM eoiw_users WHERE id = $1',
+      [req.params.id]
+    );
+    if (rows.length === 0) return res.status(404).json({ message: 'User not found' });
+    return res.json(rows[0]);
+  } catch (error) {
+    return res.status(500).json({ message: 'Failed to get user', error: error.message });
+  }
+});
+
+// PUT /api/users/:id — update user
+app.put('/api/users/:id', async (req, res) => {
+  if (!pool) return res.status(503).json({ message: 'Database not configured' });
+  const admin = await requireAdmin(req, res);
+  if (!admin) return;
+  try {
+    const { name, role, studio_role, app_profiles, tenant, is_active, password } = req.body;
+    const sets = [];
+    const values = [];
+    let idx = 1;
+
+    if (name !== undefined) { sets.push(`name = $${idx++}`); values.push(name.trim()); }
+    if (role !== undefined) { sets.push(`role = $${idx++}`); values.push(role || null); }
+    if (studio_role !== undefined) { sets.push(`studio_role = $${idx++}`); values.push(studio_role || null); }
+    if (app_profiles !== undefined) { sets.push(`app_profiles = $${idx++}`); values.push(JSON.stringify(app_profiles)); }
+    if (tenant !== undefined) { sets.push(`tenant = $${idx++}`); values.push(tenant); }
+    if (is_active !== undefined) { sets.push(`is_active = $${idx++}`); values.push(is_active); }
+    if (password) { const hash = await bcrypt.hash(password, 10); sets.push(`password_hash = $${idx++}`); values.push(hash); }
+
+    if (sets.length === 0) return res.status(400).json({ message: 'No fields to update' });
+
+    sets.push(`updated_at = NOW()`);
+    values.push(req.params.id);
+
+    const { rows } = await pool.query(
+      `UPDATE eoiw_users SET ${sets.join(', ')} WHERE id = $${idx} RETURNING id, name, email, role, studio_role, app_profiles, tenant, is_active, created_at, updated_at`,
+      values
+    );
+    if (rows.length === 0) return res.status(404).json({ message: 'User not found' });
+    return res.json(rows[0]);
+  } catch (error) {
+    return res.status(500).json({ message: 'Failed to update user', error: error.message });
+  }
+});
+
+// DELETE /api/users/:id — delete user (CASCADE deletes sessions)
+app.delete('/api/users/:id', async (req, res) => {
+  if (!pool) return res.status(503).json({ message: 'Database not configured' });
+  const admin = await requireAdmin(req, res);
+  if (!admin) return;
+  try {
+    const { rowCount } = await pool.query('DELETE FROM eoiw_users WHERE id = $1', [req.params.id]);
+    if (rowCount === 0) return res.status(404).json({ message: 'User not found' });
+    return res.json({ ok: true });
+  } catch (error) {
+    return res.status(500).json({ message: 'Failed to delete user', error: error.message });
+  }
+});
+
 // ─── EOIW Auth Routes ───────────────────────────────────────────────────────
 
 app.post('/auth/login', async (req, res) => {
@@ -4003,7 +5041,7 @@ app.post('/auth/login', async (req, res) => {
     const password = String(req.body.password || '');
     if (!email || !password) return res.status(400).json({ message: 'email and password are required' });
 
-    const { rows } = await pool.query('SELECT * FROM eoiw_users WHERE LOWER(email) = $1 AND is_active = true', [email]);
+    const { rows } = await pool.query('SELECT id, name, email, password_hash, role, studio_role, app_profiles, tenant, is_active FROM eoiw_users WHERE LOWER(email) = $1 AND is_active = true', [email]);
     const user = rows[0];
     if (!user) return res.status(401).json({ message: 'Invalid credentials' });
 
@@ -4028,9 +5066,10 @@ app.post('/auth/login', async (req, res) => {
       [user.id, refreshToken, expiresAt]
     );
 
-    // Create access token (JWT)
+    // Create access token (JWT) — includes both EOIW and Studio role info
     const accessToken = jwt.sign(
-      { sub: user.id, email: user.email, name: user.name, role: user.role },
+      { sub: user.id, email: user.email, name: user.name, role: user.role,
+        studio_role: user.studio_role || null, app_profiles: user.app_profiles || {}, tenant: user.tenant || 'default' },
       JWT_SECRET,
       { expiresIn: ACCESS_TOKEN_EXPIRY }
     );
@@ -4038,7 +5077,8 @@ app.post('/auth/login', async (req, res) => {
     return res.json({
       access_token: accessToken,
       refresh_token: refreshToken,
-      user: { id: user.id, name: user.name, email: user.email, role: user.role }
+      user: { id: user.id, name: user.name, email: user.email, role: user.role,
+              studio_role: user.studio_role || null, app_profiles: user.app_profiles || {}, tenant: user.tenant || 'default' }
     });
   } catch (error) {
     return res.status(500).json({ message: 'Login failed', error: error.message });
@@ -4054,11 +5094,12 @@ app.get('/auth/me', async (req, res) => {
     if (!token) return res.status(401).json({ message: 'No token provided' });
 
     const payload = jwt.verify(token, JWT_SECRET);
-    const { rows } = await pool.query('SELECT id, name, email, role, is_active FROM eoiw_users WHERE id = $1', [payload.sub]);
+    const { rows } = await pool.query('SELECT id, name, email, role, studio_role, app_profiles, tenant, is_active FROM eoiw_users WHERE id = $1', [payload.sub]);
     const user = rows[0];
     if (!user || !user.is_active) return res.status(401).json({ message: 'User not found or inactive' });
 
-    return res.json({ user: { id: user.id, name: user.name, email: user.email, role: user.role } });
+    return res.json({ user: { id: user.id, name: user.name, email: user.email, role: user.role,
+      studio_role: user.studio_role || null, app_profiles: user.app_profiles || {}, tenant: user.tenant || 'default' } });
   } catch (error) {
     if (error.name === 'TokenExpiredError') return res.status(401).json({ message: 'Token expired' });
     if (error.name === 'JsonWebTokenError') return res.status(401).json({ message: 'Invalid token' });
@@ -4074,7 +5115,7 @@ app.post('/auth/refresh', async (req, res) => {
     if (!refreshToken) return res.status(400).json({ message: 'refresh_token is required' });
 
     const { rows } = await pool.query(
-      `SELECT s.*, u.id AS uid, u.name, u.email, u.role, u.is_active
+      `SELECT s.*, u.id AS uid, u.name, u.email, u.role, u.studio_role, u.app_profiles, u.tenant, u.is_active
        FROM eoiw_sessions s JOIN eoiw_users u ON s.user_id = u.id
        WHERE s.refresh_token = $1`,
       [refreshToken]
@@ -4088,14 +5129,16 @@ app.post('/auth/refresh', async (req, res) => {
     }
 
     const accessToken = jwt.sign(
-      { sub: session.uid, email: session.email, name: session.name, role: session.role },
+      { sub: session.uid, email: session.email, name: session.name, role: session.role,
+        studio_role: session.studio_role || null, app_profiles: session.app_profiles || {}, tenant: session.tenant || 'default' },
       JWT_SECRET,
       { expiresIn: ACCESS_TOKEN_EXPIRY }
     );
 
     return res.json({
       access_token: accessToken,
-      user: { id: session.uid, name: session.name, email: session.email, role: session.role }
+      user: { id: session.uid, name: session.name, email: session.email, role: session.role,
+              studio_role: session.studio_role || null, app_profiles: session.app_profiles || {}, tenant: session.tenant || 'default' }
     });
   } catch (error) {
     return res.status(500).json({ message: 'Refresh failed', error: error.message });

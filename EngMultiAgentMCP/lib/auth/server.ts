@@ -1,30 +1,25 @@
-import { cookies } from 'next/headers';
-import { findSession, findUserById, sanitizeUser } from '@/lib/auth/store';
+import { ACCESS_COOKIE, getAccessTokenFromRequest, verifyAccessToken } from '@/lib/auth/jwt';
 
-export const SESSION_COOKIE = 'gi_session';
+export { ACCESS_COOKIE };
+export const SESSION_COOKIE = ACCESS_COOKIE; // backward compat alias
 
 export function getSessionTokenFromRequest(request: Request) {
-  const cookie = request.headers.get('cookie') || '';
-  const token = cookie
-    .split(';')
-    .map((v) => v.trim())
-    .find((v) => v.startsWith(`${SESSION_COOKIE}=`))
-    ?.split('=')[1];
-  return token || null;
+  return getAccessTokenFromRequest(request);
 }
 
-export function getCurrentUserFromRequest(request: Request) {
-  const token = getSessionTokenFromRequest(request);
+export async function getCurrentUserFromRequest(request: Request) {
+  const token = getAccessTokenFromRequest(request);
   if (!token) return null;
-  const session = findSession(token);
-  if (!session) return null;
-  return sanitizeUser(findUserById(session.userId));
-}
-
-export function getCurrentUserFromCookies() {
-  const token = cookies().get(SESSION_COOKIE)?.value;
-  if (!token) return null;
-  const session = findSession(token);
-  if (!session) return null;
-  return sanitizeUser(findUserById(session.userId));
+  const payload = await verifyAccessToken(token);
+  if (!payload) return null;
+  return {
+    id: payload.sub,
+    name: payload.name,
+    email: payload.email,
+    role: payload.studio_role || 'operator',
+    studio_role: payload.studio_role || null,
+    eoiw_role: payload.role || null,
+    tenant: payload.tenant || 'default',
+    appProfiles: payload.app_profiles || {}
+  };
 }
