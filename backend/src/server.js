@@ -3613,6 +3613,70 @@ app.get('/eoiw/sessions/:id/events', async (req, res) => {
   }
 });
 
+// DELETE /eoiw/sessions/cleanup — delete sessions older than N days
+app.delete('/eoiw/sessions/cleanup', async (req, res) => {
+  if (!pool) return res.status(503).json({ message: 'Database not configured' });
+  try {
+    const days = Math.max(1, Math.min(Number(req.query.older_than_days) || 7, 365));
+    const dryRun = req.query.dry_run === 'true';
+
+    // Find sessions to delete
+    const { rows: targets } = await pool.query(
+      `SELECT id, mcp_session_id, customer_name, channel, status, started_at
+       FROM eoiw_service_sessions
+       WHERE started_at < NOW() - INTERVAL '1 day' * $1`,
+      [days]
+    );
+
+    if (targets.length === 0) {
+      return res.json({ deleted: 0, mcp_sessions_deleted: 0, message: `Nenhuma sessao com mais de ${days} dias.` });
+    }
+
+    if (dryRun) {
+      return res.json({
+        dry_run: true,
+        would_delete: targets.length,
+        sessions: targets.map(t => ({
+          id: t.id,
+          customer_name: t.customer_name,
+          channel: t.channel,
+          status: t.status,
+          started_at: t.started_at
+        }))
+      });
+    }
+
+    // Collect linked MCP session IDs for cascade cleanup
+    const mcpSessionIds = targets.map(t => t.mcp_session_id).filter(Boolean);
+    const eoiwIds = targets.map(t => t.id);
+
+    // Delete EOIW sessions (messages + events cascade automatically)
+    const { rowCount: deletedEoiw } = await pool.query(
+      'DELETE FROM eoiw_service_sessions WHERE id = ANY($1)',
+      [eoiwIds]
+    );
+
+    // Delete linked MCP sessions (memory tables cascade automatically)
+    let deletedMcp = 0;
+    if (mcpSessionIds.length > 0) {
+      const { rowCount } = await pool.query(
+        'DELETE FROM mcp_sessions WHERE id = ANY($1)',
+        [mcpSessionIds]
+      );
+      deletedMcp = rowCount;
+    }
+
+    return res.json({
+      deleted: deletedEoiw,
+      mcp_sessions_deleted: deletedMcp,
+      older_than_days: days,
+      message: `${deletedEoiw} sessao(oes) removida(s) com mais de ${days} dias.`
+    });
+  } catch (error) {
+    return res.status(500).json({ message: 'Failed to cleanup sessions', error: error.message });
+  }
+});
+
 // ─── EOIW Memory Layer Endpoints ─────────────────────────────────────────────
 
 // GET /eoiw/sessions/:id/memory-view — formatted memory view for frontend
