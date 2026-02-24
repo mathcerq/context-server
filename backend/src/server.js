@@ -2703,7 +2703,8 @@ async function resolveUIComponent({ domainCode, productKey, journeyCode, stageCo
       signal: AbortSignal.timeout(5000)
     });
     if (!res.ok) return null;
-    return await res.json();
+    const data = await res.json();
+    return data;
   } catch {
     return null;
   }
@@ -2711,7 +2712,7 @@ async function resolveUIComponent({ domainCode, productKey, journeyCode, stageCo
 
 // Helper: build V2 UI response block from UI resolver result + capability data
 function buildUIBlock(uiResult, capabilityOutputs, actions) {
-  if (!uiResult || !uiResult.component) {
+  if (!uiResult || (!uiResult.component && !uiResult.component_code)) {
     return {
       component: 'GenericFallbackPanel',
       version: '1.0.0',
@@ -2722,15 +2723,16 @@ function buildUIBlock(uiResult, capabilityOutputs, actions) {
       resolver_score: 0
     };
   }
-  const comp = uiResult.component;
+  // Support both nested (uiResult.component.x) and flat (uiResult.component_code) formats
+  const comp = uiResult.component || uiResult;
   return {
     component: comp.componentCode || comp.component_code,
     version: comp.componentVersion || comp.component_version || '1.0.0',
     schema: comp.schemaJson || comp.schema_json || {},
-    contract: comp.contractJson || comp.contract_json || { sections: [] },
+    contract: comp.contractJson || comp.ui_contract || comp.contract_json || { sections: [] },
     data: capabilityOutputs || {},
     actions: actions || [],
-    resolver_score: uiResult.score || 0
+    resolver_score: uiResult.binding?.score || uiResult.score || 0
   };
 }
 
@@ -2816,16 +2818,49 @@ app.post('/api/v2/mcp-apps/:appId/sessions/:sessionId/message', async (req, res)
     // 3. Intent classification via LLM
     const domainCode = mcpApp.default_domain_code || mcpApp.domain;
     const confidenceThreshold = mcpApp.intent_confidence_threshold || 0.4;
+
+    // Enrich classification with available journeys and customer products (context-driven resolution)
+    let availableJourneys = [];
+    let customerProducts = [];
+    try {
+      const jResult = await pool.query(
+        `SELECT j.name, j.product_key, j.domain FROM journeys j
+         JOIN journey_versions v ON v.journey_id = j.id
+         WHERE j.domain = $1 AND j.deleted_at IS NULL AND v.is_active = true AND v.status = 'ACTIVE'`,
+        [domainCode]
+      );
+      availableJourneys = jResult.rows;
+    } catch {}
+    if (session.customer_cpf) {
+      try {
+        const pResult = await pool.query(
+          `SELECT pi.product_name, pi.status, pi.product_id FROM product_instances pi
+           JOIN customers c ON c.customer_id = pi.customer_id
+           WHERE c.cpf = $1 AND pi.status = 'ACTIVE'`,
+          [session.customer_cpf]
+        );
+        customerProducts = pResult.rows;
+      } catch {}
+    }
+
+    const journeyList = availableJourneys.length > 0
+      ? `\nJORNADAS DISPONÍVEIS (use o product_key correspondente):\n${availableJourneys.map(j => `- ${j.name}: product_key="${j.product_key}"`).join('\n')}`
+      : '';
+    const productList = customerProducts.length > 0
+      ? `\nPRODUTOS DO CLIENTE:\n${customerProducts.map(p => `- ${p.product_name} (${p.status})`).join('\n')}`
+      : '';
+
     const classificationPrompt = mcpApp.intent_prompt_template || mcpApp.system_prompt || `Você é um classificador de intenções para atendimento ao cliente de telecomunicações.
 Analise a mensagem e retorne APENAS JSON com:
 {
-  "intent": "string (ex: suporte_fibra, consulta_fatura, segunda_via, cancelamento, upgrade_plano)",
-  "product_key": "string (produto mencionado ou null)",
+  "intent": "string (ex: suporte_fibra, consulta_fatura, segunda_via, cancelamento, upgrade_plano, listar_chamados)",
+  "product_key": "string (use um dos product_keys das jornadas disponíveis, ou null se não for possível determinar)",
   "entities": { "cpf": "se mencionado", "protocolo": "se mencionado" },
   "confidence": 0.0-1.0
 }
-Domínio: ${domainCode}. Produto: ${mcpApp.product_key}.
-Se a mensagem for uma saudação ou não tiver intenção clara, use intent "greeting" com confidence 0.3.`;
+Domínio: ${domainCode}.${journeyList}${productList}
+Se a mensagem for uma saudação ou não tiver intenção clara, use intent "greeting" com confidence 0.3.
+IMPORTANTE: Se o cliente tem produtos que se relacionam com uma jornada disponível, infira o product_key mesmo que o cliente não mencione o produto explicitamente.`;
 
     let intentResult;
     const classificationStart = Date.now();
@@ -2836,8 +2871,22 @@ Se a mensagem for uma saudação ou não tiver intenção clara, use intent "gre
         { role: 'user', content: message }
       ];
       intentResult = await callLLM(mcpApp.llm_resource_key, llmMessages);
+
+      // Context-driven product_key inference when LLM doesn't resolve it
+      if (!intentResult.product_key && intentResult.intent && intentResult.intent !== 'greeting' && availableJourneys.length > 0) {
+        if (availableJourneys.length === 1) {
+          // Single journey in domain → no ambiguity, use it
+          intentResult.product_key = availableJourneys[0].product_key;
+          intentResult._product_key_source = 'single_journey_in_domain';
+        }
+        // Multiple journeys: LLM already received the full list + customer products in the prompt.
+        // If it still couldn't resolve, we don't guess — the journey will fail gracefully
+        // and the chat response will indicate the issue.
+      }
+
       await logAppEvent(session.id, 'intent_detected', {
-        intent: intentResult.intent, confidence: intentResult.confidence, entities: intentResult.entities, product_key: intentResult.product_key
+        intent: intentResult.intent, confidence: intentResult.confidence, entities: intentResult.entities,
+        product_key: intentResult.product_key, product_key_source: intentResult._product_key_source || 'llm'
       }, Date.now() - classificationStart);
     } catch (llmErr) {
       const fallbackMsg = `Não consegui processar sua mensagem. Erro: ${llmErr.message}`;
@@ -2892,6 +2941,9 @@ Se a mensagem for uma saudação ou não tiver intenção clara, use intent "gre
     // 5. Journey resolve/step
     let journeyResult = null;
     const productKey = intentResult.product_key || mcpApp.product_key;
+    // Clear stageHint when journey changes (different productKey = different journey)
+    const journeyChanging = session.journey_code && productKey !== mcpApp.product_key && session.context_json?._last_product_key && session.context_json._last_product_key !== productKey;
+    const stageHint = journeyChanging ? null : (session.current_stage_key || null);
     try {
       const journeyUrl = `${INTERNAL_SERVICE_MAP.journey}/api/journey/resolve`;
       const journeyStart = Date.now();
@@ -2904,7 +2956,7 @@ Se a mensagem for uma saudação ou não tiver intenção clara, use intent "gre
           actorRole: 'agent',
           channel: session.channel || 'web',
           intent: intentResult.intent,
-          stageHint: session.current_stage_key || null,
+          stageHint,
           context: { cpf: session.customer_cpf, ...(session.context_json || {}), ...intentResult.entities }
         }),
         signal: AbortSignal.timeout(10000)
@@ -2941,8 +2993,7 @@ Se a mensagem for uma saudação ou não tiver intenção clara, use intent "gre
     // If no journey found and fallback configured, try fallback
     if (!journeyResult && mcpApp.fallback_journey_code) {
       try {
-        const fallbackUrl = `${INTERNAL_SERVICE_MAP.journey}/api/journey/resolve`;
-        const fbRes = await fetch(fallbackUrl, {
+        const fbRes = await fetch(`${INTERNAL_SERVICE_MAP.journey}/api/journey/resolve`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', 'x-role': 'admin', 'x-actor-id': 'mcp-app-v2' },
           body: JSON.stringify({ domain: domainCode, productKey, actorRole: 'agent', channel: session.channel || 'web', intent: mcpApp.fallback_journey_code, context: {} }),
@@ -3001,10 +3052,22 @@ Se a mensagem for uma saudação ou não tiver intenção clara, use intent "gre
     }
 
     // Build merged capability output for UI data binding
-    const capabilityOutputs = {};
+    const capabilityOutputsRaw = {};
     for (const cap of capabilities) {
       if (cap.status === 'SUCCEEDED' && cap.output) {
-        capabilityOutputs[cap.capabilityKey] = cap.output;
+        capabilityOutputsRaw[cap.capabilityKey] = cap.output;
+      }
+    }
+    // Flatten: extract body from first successful capability for UI data binding
+    let capabilityOutputs = capabilityOutputsRaw;
+    const firstSuccessful = capabilities.find(c => c.status === 'SUCCEEDED' && c.output);
+    if (firstSuccessful) {
+      const out = firstSuccessful.output;
+      if (out.body && typeof out.body === 'object') {
+        capabilityOutputs = out.body;
+      } else if (out.httpStatus !== undefined) {
+        const { httpStatus, ...rest } = out;
+        capabilityOutputs = rest;
       }
     }
 
@@ -3090,7 +3153,7 @@ Se a mensagem for uma saudação ou não tiver intenção clara, use intent "gre
       { role: 'user', content: message },
       { role: 'assistant', content: chatMessage, meta: { intent: intentResult, capabilities: capabilities.map(c => ({ key: c.capabilityKey, status: c.status })) } }
     ];
-    const newContext = { ...(session.context_json || {}), ...capabilityOutputs };
+    const newContext = { ...(session.context_json || {}), ...capabilityOutputs, _last_product_key: productKey };
     const newStageKey = journeyResult?.stage?.stageKey || session.current_stage_key;
     const newJourneyId = journeyResult?.journey?.id || session.current_journey_id;
 
@@ -3440,21 +3503,27 @@ app.get('/eoiw/sessions/:id', async (req, res) => {
     let customer = null;
     if (session.customer_id) {
       try {
-        const [custRow, products, tickets, invoices] = await Promise.all([
-          pool.query('SELECT customer_id, full_name, cpf, email, phone, address, segment FROM customers WHERE customer_id = $1', [session.customer_id]),
+        const [custRow, phones, products, tickets, invoices] = await Promise.all([
+          pool.query('SELECT customer_id, full_name, cpf, segment, risk_level, lifetime_value, churn_score, address_city, address_state FROM customers WHERE customer_id = $1', [session.customer_id]),
+          pool.query('SELECT phone_number, label FROM customer_phones WHERE customer_id = $1 ORDER BY label', [session.customer_id]),
           pool.query('SELECT product_id, product_name, status, contract_number, monthly_value, lifecycle_stage FROM product_instances WHERE customer_id = $1 ORDER BY contract_date DESC LIMIT 10', [session.customer_id]),
-          pool.query("SELECT ticket_id, subject, type, status, priority, created_at FROM tickets WHERE customer_id = $1 AND status != 'CLOSED' ORDER BY created_at DESC LIMIT 10", [session.customer_id]),
+          pool.query("SELECT ticket_id, subject, type, status, created_at FROM tickets WHERE customer_id = $1 AND status NOT IN ('FECHADO', 'RESOLVIDO') ORDER BY created_at DESC LIMIT 10", [session.customer_id]),
           pool.query('SELECT invoice_id, reference_month, reference_year, total_amount, status, due_date FROM invoices WHERE customer_id = $1 ORDER BY due_date DESC LIMIT 5', [session.customer_id])
         ]);
         if (custRow.rows[0]) {
+          const c = custRow.rows[0];
+          const mainPhone = phones.rows[0]?.phone_number || null;
           customer = {
-            ...custRow.rows[0],
+            ...c,
+            email: null,
+            phone: mainPhone,
+            address: c.address_city && c.address_state ? `${c.address_city}, ${c.address_state}` : null,
             products: products.rows,
             tickets: tickets.rows,
             invoices: invoices.rows
           };
         }
-      } catch (e) { /* customer enrichment is optional */ }
+      } catch (e) { console.error('Customer enrichment error:', e.message); }
     }
 
     return res.json({
@@ -3541,6 +3610,267 @@ app.get('/eoiw/sessions/:id/events', async (req, res) => {
     return res.json({ items: rows });
   } catch (error) {
     return res.status(500).json({ message: 'Failed to list events', error: error.message });
+  }
+});
+
+// ─── EOIW Memory Layer Endpoints ─────────────────────────────────────────────
+
+// GET /eoiw/sessions/:id/memory-view — formatted memory view for frontend
+app.get('/eoiw/sessions/:id/memory-view', async (req, res) => {
+  if (!pool) return res.status(503).json({ message: 'Database not configured' });
+  if (!memory) return res.status(501).json({ message: 'Memory layer not available' });
+  try {
+    // Get service session + linked MCP session
+    const { rows: sessRows } = await pool.query(
+      'SELECT s.*, s.mcp_session_id FROM eoiw_service_sessions s WHERE s.id = $1', [req.params.id]
+    );
+    if (!sessRows[0]) return res.status(404).json({ message: 'Session not found' });
+    const session = sessRows[0];
+
+    if (!session.mcp_session_id) {
+      return res.json({ flags: [], summary: null, journeyPath: [], lastCapabilities: [] });
+    }
+
+    // Load full memory from MCP session
+    const mcpSession = await pool.query('SELECT * FROM mcp_sessions WHERE id = $1', [session.mcp_session_id]);
+    const cpf = mcpSession.rows[0]?.customer_cpf;
+    const mem = await memory.loadMemory(session.mcp_session_id, cpf);
+
+    // Format flags from customer risk_flags
+    const flags = Object.entries(mem.customer.riskFlags || {}).map(([key, val]) => ({
+      key,
+      label: typeof val === 'object' ? (val.label || key.replace(/_/g, ' ')) : key.replace(/_/g, ' '),
+      severity: typeof val === 'object' ? (val.level || val.severity || 'MEDIUM') : 'MEDIUM',
+      detail: typeof val === 'object' ? val : { value: val },
+      createdAt: typeof val === 'object' ? val.timestamp : null
+    }));
+
+    // Format summary
+    const summary = {
+      turnCount: mem.conversational.turnCount,
+      conversationSummary: mem.conversational.summary,
+      currentStage: mem.journeyState.currentStage,
+      currentStageName: mem.journeyState.currentStageName,
+      stagesVisited: mem.journeyState.stagesVisited.length,
+      lastCapabilities: mem.journeyState.lastCapabilities,
+      learnedFacts: mem.customer.learnedFacts,
+      preferences: mem.customer.preferences
+    };
+
+    // Journey path
+    const journeyPath = mem.journeyState.stagesVisited.map(s => ({
+      stageKey: s.stageKey,
+      stageName: s.stageName,
+      stageType: s.stageType,
+      capabilities: s.capabilities,
+      timestamp: s.timestamp
+    }));
+
+    // Last capabilities (from most recent stage)
+    const lastCapabilities = (mem.journeyState.lastCapabilities || []).map(c => ({
+      capabilityKey: c.capabilityKey || c,
+      status: c.status || 'SUCCEEDED',
+      durationMs: c.duration_ms || null
+    }));
+
+    return res.json({ flags, summary, journeyPath, lastCapabilities });
+  } catch (error) {
+    return res.status(500).json({ message: 'Failed to load memory view', error: error.message });
+  }
+});
+
+// GET /eoiw/sessions/:id/timeline — operational event timeline
+app.get('/eoiw/sessions/:id/timeline', async (req, res) => {
+  if (!pool) return res.status(503).json({ message: 'Database not configured' });
+  try {
+    const { rows: sessRows } = await pool.query(
+      'SELECT mcp_session_id FROM eoiw_service_sessions WHERE id = $1', [req.params.id]
+    );
+    if (!sessRows[0]) return res.status(404).json({ message: 'Session not found' });
+
+    if (!sessRows[0].mcp_session_id) {
+      return res.json({ items: [], total: 0 });
+    }
+
+    const mcpSessionId = sessRows[0].mcp_session_id;
+    const limit = Math.min(Number(req.query.limit) || 50, 200);
+    const offset = Number(req.query.offset) || 0;
+    const typeFilter = req.query.type; // e.g. 'journey', 'capability', 'llm'
+
+    let where = 'WHERE session_id = $1';
+    const params = [mcpSessionId];
+    let idx = 2;
+
+    if (typeFilter) {
+      where += ` AND event_type LIKE $${idx}`;
+      params.push(`${typeFilter}.%`);
+      idx++;
+    }
+
+    const [eventsResult, countResult] = await Promise.all([
+      pool.query(
+        `SELECT id, event_type, event_data, actor, duration_ms, created_at
+         FROM memory_operational_events ${where}
+         ORDER BY created_at DESC LIMIT ${limit} OFFSET ${offset}`,
+        params
+      ),
+      pool.query(
+        `SELECT COUNT(*)::int AS total FROM memory_operational_events ${where}`,
+        params
+      )
+    ]);
+
+    const items = eventsResult.rows.map(e => ({
+      id: e.id,
+      type: e.event_type,
+      actor: e.actor,
+      payload: e.event_data,
+      durationMs: e.duration_ms,
+      ts: e.created_at
+    }));
+
+    return res.json({ items, total: countResult.rows[0]?.total || 0 });
+  } catch (error) {
+    return res.status(500).json({ message: 'Failed to load timeline', error: error.message });
+  }
+});
+
+// POST /eoiw/sessions/:id/notes — agent adds a note to the session
+app.post('/eoiw/sessions/:id/notes', async (req, res) => {
+  if (!pool) return res.status(503).json({ message: 'Database not configured' });
+  try {
+    const { rows: sessRows } = await pool.query(
+      'SELECT mcp_session_id, customer_id FROM eoiw_service_sessions WHERE id = $1', [req.params.id]
+    );
+    if (!sessRows[0]) return res.status(404).json({ message: 'Session not found' });
+
+    const { content, category } = req.body;
+    if (!content || !content.trim()) return res.status(400).json({ message: 'content is required' });
+
+    const noteCategory = category || 'general';
+    const mcpSessionId = sessRows[0].mcp_session_id;
+
+    // Save as operational event
+    if (mcpSessionId) {
+      await pool.query(
+        `INSERT INTO memory_operational_events (session_id, event_type, event_data, actor)
+         VALUES ($1, 'agent.note', $2, 'agent')`,
+        [mcpSessionId, JSON.stringify({ content: content.trim(), category: noteCategory })]
+      );
+    }
+
+    // Also save in eoiw_session_events for the service session
+    await pool.query(
+      `INSERT INTO eoiw_session_events (session_id, event_type, payload)
+       VALUES ($1, 'AGENT_NOTE', $2)`,
+      [req.params.id, JSON.stringify({ content: content.trim(), category: noteCategory })]
+    );
+
+    // If customer linked, also save as customer memory interaction_note
+    if (mcpSessionId && sessRows[0].customer_id) {
+      const cpfResult = await pool.query('SELECT cpf FROM customers WHERE customer_id = $1', [sessRows[0].customer_id]);
+      const cpf = cpfResult.rows[0]?.cpf;
+      if (cpf) {
+        const noteKey = `agent_note_${Date.now()}`;
+        await pool.query(
+          `INSERT INTO memory_customer (customer_cpf, memory_type, key, value, source_session_id)
+           VALUES ($1, 'interaction_note', $2, $3, $4)`,
+          [cpf, noteKey, JSON.stringify({ content: content.trim(), category: noteCategory, timestamp: new Date().toISOString() }), mcpSessionId]
+        );
+      }
+    }
+
+    return res.status(201).json({ message: 'Note saved', category: noteCategory });
+  } catch (error) {
+    return res.status(500).json({ message: 'Failed to save note', error: error.message });
+  }
+});
+
+// GET /eoiw/sessions/:id/notes — list notes for a session
+app.get('/eoiw/sessions/:id/notes', async (req, res) => {
+  if (!pool) return res.status(503).json({ message: 'Database not configured' });
+  try {
+    const { rows: sessRows } = await pool.query(
+      'SELECT mcp_session_id FROM eoiw_service_sessions WHERE id = $1', [req.params.id]
+    );
+    if (!sessRows[0]) return res.status(404).json({ message: 'Session not found' });
+
+    // Get notes from operational events
+    const mcpSessionId = sessRows[0].mcp_session_id;
+    let items = [];
+
+    if (mcpSessionId) {
+      const { rows } = await pool.query(
+        `SELECT id, event_data, created_at FROM memory_operational_events
+         WHERE session_id = $1 AND event_type = 'agent.note'
+         ORDER BY created_at DESC LIMIT 100`,
+        [mcpSessionId]
+      );
+      items = rows.map(r => ({
+        id: r.id,
+        content: r.event_data?.content || '',
+        category: r.event_data?.category || 'general',
+        createdAt: r.created_at
+      }));
+    }
+
+    return res.json({ items });
+  } catch (error) {
+    return res.status(500).json({ message: 'Failed to list notes', error: error.message });
+  }
+});
+
+// GET /eoiw/customers/:cpf/memory-flags — customer risk flags with metadata
+app.get('/eoiw/customers/:cpf/memory-flags', async (req, res) => {
+  if (!pool) return res.status(503).json({ message: 'Database not configured' });
+  try {
+    const cpf = decodeURIComponent(req.params.cpf);
+
+    const { rows } = await pool.query(
+      `SELECT id, key, value, confidence, source_session_id, created_at, updated_at, expires_at
+       FROM memory_customer
+       WHERE customer_cpf = $1 AND memory_type = 'risk_flag'
+       AND (expires_at IS NULL OR expires_at > NOW())
+       ORDER BY updated_at DESC`,
+      [cpf]
+    );
+
+    const flags = rows.map(r => ({
+      id: r.id,
+      key: r.key,
+      label: r.key.replace(/_/g, ' '),
+      severity: typeof r.value === 'object' ? (r.value.level || r.value.severity || 'MEDIUM') : 'MEDIUM',
+      detail: r.value,
+      confidence: r.confidence,
+      sourceSessionId: r.source_session_id,
+      createdAt: r.created_at,
+      updatedAt: r.updated_at,
+      expiresAt: r.expires_at
+    }));
+
+    // Also include learned_facts count and session history
+    const [factsCount, sessionCount] = await Promise.all([
+      pool.query(
+        `SELECT COUNT(*)::int AS cnt FROM memory_customer WHERE customer_cpf = $1 AND memory_type = 'learned_fact'`,
+        [cpf]
+      ),
+      pool.query(
+        `SELECT COUNT(*)::int AS cnt FROM mcp_sessions WHERE customer_cpf = $1`,
+        [cpf]
+      )
+    ]);
+
+    return res.json({
+      cpf,
+      flags,
+      meta: {
+        totalFlags: flags.length,
+        learnedFacts: factsCount.rows[0]?.cnt || 0,
+        totalSessions: sessionCount.rows[0]?.cnt || 0
+      }
+    });
+  } catch (error) {
+    return res.status(500).json({ message: 'Failed to load customer flags', error: error.message });
   }
 });
 
