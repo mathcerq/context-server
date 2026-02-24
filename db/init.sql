@@ -553,26 +553,26 @@ BEGIN
       INSERT INTO product_instances (customer_id, product_name, status, contract_number, contract_date, monthly_value, journey_stage, lifecycle_stage)
       VALUES (
         r.customer_id,
-        products[1 + ((hashtext(r.cpf) + prod_idx) % array_length(products, 1))],
-        prod_statuses[1 + ((hashtext(r.cpf) + prod_idx) % 4)],
+        products[1 + ((abs(hashtext(r.cpf)) + prod_idx) % array_length(products, 1))],
+        prod_statuses[1 + ((abs(hashtext(r.cpf)) + prod_idx) % 4)],
         'CTR-' || EXTRACT(YEAR FROM CURRENT_DATE)::text || '-' || lpad((abs(hashtext(r.cpf)) + prod_idx * 1000)::int::text, 6, '0'),
         (CURRENT_DATE - ((random() * 730 + 30)::int || ' days')::interval)::date,
-        prod_values[1 + ((hashtext(r.cpf) + prod_idx) % array_length(prod_values, 1))],
-        journey_stages[1 + ((hashtext(r.cpf) + prod_idx) % array_length(journey_stages, 1))],
-        lifecycle_stages[1 + ((hashtext(r.cpf) + prod_idx) % array_length(lifecycle_stages, 1))]
+        prod_values[1 + ((abs(hashtext(r.cpf)) + prod_idx) % array_length(prod_values, 1))],
+        journey_stages[1 + ((abs(hashtext(r.cpf)) + prod_idx) % array_length(journey_stages, 1))],
+        lifecycle_stages[1 + ((abs(hashtext(r.cpf)) + prod_idx) % array_length(lifecycle_stages, 1))]
       )
       RETURNING product_id INTO prod_id;
 
       -- 1 ticket linked to this product
       IF prod_idx <= 2 THEN
-        tkt_idx := 1 + ((hashtext(r.cpf) + prod_idx) % array_length(ticket_types, 1));
+        tkt_idx := 1 + ((abs(hashtext(r.cpf)) + prod_idx) % array_length(ticket_types, 1));
         INSERT INTO tickets (customer_id, product_id, phone_number, type, status, subject, description, created_at, updated_at)
         VALUES (
           r.customer_id, prod_id,
           '(' || phone_ddd || ') 9' || lpad((random()*89999999+10000000)::int::text, 8, '0'),
           ticket_types[tkt_idx],
-          ticket_statuses[1 + ((hashtext(r.cpf) + prod_idx) % array_length(ticket_statuses, 1))],
-          ticket_subjects[tkt_idx][1 + ((hashtext(r.cpf) + prod_idx * 3) % 5)],
+          ticket_statuses[1 + ((abs(hashtext(r.cpf)) + prod_idx) % array_length(ticket_statuses, 1))],
+          ticket_subjects[tkt_idx][1 + ((abs(hashtext(r.cpf)) + prod_idx * 3) % 5)],
           'Detalhes do chamado aberto pelo cliente referente ao produto.',
           NOW() - ((random() * 60 + 1)::int || ' days')::interval,
           NOW() - ((random() * 10)::int || ' days')::interval
@@ -585,8 +585,8 @@ BEGIN
           INSERT INTO ticket_comments (ticket_id, author, content, created_at)
           VALUES (
             tkt_id,
-            comment_authors[1 + ((hashtext(r.cpf) + i) % array_length(comment_authors, 1))],
-            comment_texts[1 + ((hashtext(r.cpf) + prod_idx + i) % array_length(comment_texts, 1))],
+            comment_authors[1 + ((abs(hashtext(r.cpf)) + i) % array_length(comment_authors, 1))],
+            comment_texts[1 + ((abs(hashtext(r.cpf)) + prod_idx + i) % array_length(comment_texts, 1))],
             NOW() - ((random() * 30 + 1)::int || ' days')::interval
           );
         END LOOP;
@@ -598,8 +598,8 @@ BEGIN
     VALUES (
       r.customer_id, NULL,
       '(' || phone_ddd || ') 9' || lpad((random()*89999999+10000000)::int::text, 8, '0'),
-      ticket_types[1 + ((hashtext(r.cpf) + 99) % array_length(ticket_types, 1))],
-      ticket_statuses[1 + ((hashtext(r.cpf) + 99) % array_length(ticket_statuses, 1))],
+      ticket_types[1 + ((abs(hashtext(r.cpf)) + 99) % array_length(ticket_types, 1))],
+      ticket_statuses[1 + ((abs(hashtext(r.cpf)) + 99) % array_length(ticket_statuses, 1))],
       'Informações gerais sobre conta',
       'Cliente solicitou informações gerais sobre sua conta e serviços disponíveis.',
       NOW() - ((random() * 90 + 1)::int || ' days')::interval,
@@ -611,15 +611,15 @@ BEGIN
     INSERT INTO ticket_comments (ticket_id, author, content, created_at)
     VALUES (
       tkt_id,
-      comment_authors[1 + ((hashtext(r.cpf)) % array_length(comment_authors, 1))],
-      comment_texts[1 + ((hashtext(r.cpf) + 7) % array_length(comment_texts, 1))],
+      comment_authors[1 + ((abs(hashtext(r.cpf))) % array_length(comment_authors, 1))],
+      comment_texts[1 + ((abs(hashtext(r.cpf)) + 7) % array_length(comment_texts, 1))],
       NOW() - ((random() * 20 + 1)::int || ' days')::interval
     );
     INSERT INTO ticket_comments (ticket_id, author, content, created_at)
     VALUES (
       tkt_id,
-      comment_authors[1 + ((hashtext(r.cpf) + 3) % array_length(comment_authors, 1))],
-      comment_texts[1 + ((hashtext(r.cpf) + 11) % array_length(comment_texts, 1))],
+      comment_authors[1 + ((abs(hashtext(r.cpf)) + 3) % array_length(comment_authors, 1))],
+      comment_texts[1 + ((abs(hashtext(r.cpf)) + 11) % array_length(comment_texts, 1))],
       NOW() - ((random() * 10)::int || ' days')::interval
     );
 
@@ -672,7 +672,7 @@ BEGIN
         c_start TIMESTAMPTZ := NOW() - ((random() * 180 + 1)::int || ' days')::interval
                                      + ((random() * 12 + 8)::int || ' hours')::interval;
         c_duration INT := (random() * 25 + 2)::int; -- 2-27 minutes
-        c_channel TEXT := (ARRAY['CELULAR','FIXO','WHATSAPP'])[1 + (random() * 2.99)::int];
+        c_channel TEXT := (ARRAY['CELULAR','FIXO','WHATSAPP'])[1 + floor(random() * 3)::int];
         c_direction TEXT := CASE WHEN random() > 0.5 THEN 'ATIVO' ELSE 'RECEPTIVO' END;
         c_status TEXT := CASE WHEN random() > 0.25 THEN 'EFETIVO' ELSE 'NAO_EFETIVO' END;
       BEGIN
@@ -691,13 +691,13 @@ BEGIN
               'Cliente confirmou recebimento de fatura.',
               'Oferecido upgrade de plano, cliente demonstrou interesse.',
               'Suporte técnico remoto realizado.'
-            ])[1 + (random() * 4.99)::int]
+            ])[1 + floor(random() * 5)::int]
             ELSE (ARRAY[
               'Cliente não atendeu.',
               'Caixa postal.',
               'Número ocupado, tentar novamente.',
               'Cliente solicitou retorno em outro horário.'
-            ])[1 + (random() * 3.99)::int]
+            ])[1 + floor(random() * 4)::int]
           END
         );
       END;
@@ -726,14 +726,14 @@ BEGIN
           r.customer_id,
           rec_contract,
           (CURRENT_DATE - ((random() * 120 + 30)::int || ' days')::interval)::date,
-          (ARRAY['ATIVO','ATIVO','ATIVO','NEGOCIADO','QUITADO'])[1 + (random() * 4.99)::int],
+          (ARRAY['ATIVO','ATIVO','ATIVO','NEGOCIADO','QUITADO'])[1 + floor(random() * 5)::int],
           (ARRAY[
             'Cliente incluído por inadimplência de 3+ parcelas.',
             'Conta em atraso superior a 60 dias.',
             'Negociação em andamento com cliente.',
             'Cliente demonstrou interesse em regularização.',
             'Encaminhado para cobrança terceirizada.'
-          ])[1 + (random() * 4.99)::int]
+          ])[1 + floor(random() * 5)::int]
         )
         RETURNING recovery_id INTO rec_id;
 
@@ -762,3 +762,41 @@ BEGIN
 
   END LOOP;
 END $$;
+
+-- ─── Knowledge Bases ─────────────────────────────────────────────────────────
+
+CREATE TABLE IF NOT EXISTS knowledge_bases (
+  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  name VARCHAR(200) NOT NULL,
+  description TEXT,
+  domain TEXT,
+  embedding_model TEXT NOT NULL DEFAULT 'text-embedding-3-small',
+  embedding_dimensions INTEGER NOT NULL DEFAULT 1536,
+  llm_resource_key TEXT NOT NULL,
+  chunk_size INTEGER NOT NULL DEFAULT 500,
+  chunk_overlap INTEGER NOT NULL DEFAULT 50,
+  status TEXT NOT NULL CHECK (status IN ('DRAFT','ACTIVE','ARCHIVED')) DEFAULT 'DRAFT',
+  document_count INTEGER NOT NULL DEFAULT 0,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS kb_documents (
+  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  kb_id UUID NOT NULL REFERENCES knowledge_bases(id) ON DELETE CASCADE,
+  title TEXT NOT NULL,
+  original_content TEXT NOT NULL,
+  chunk_content TEXT NOT NULL,
+  chunk_index INTEGER NOT NULL DEFAULT 0,
+  total_chunks INTEGER NOT NULL DEFAULT 1,
+  embedding vector(1536),
+  metadata JSONB DEFAULT '{}',
+  source_type TEXT CHECK (source_type IN ('PDF','TXT','MANUAL','URL')) DEFAULT 'MANUAL',
+  source_name TEXT,
+  token_count INTEGER,
+  status TEXT NOT NULL CHECK (status IN ('PENDING','INDEXED','FAILED')) DEFAULT 'PENDING',
+  error_message TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_kb_docs_kb ON kb_documents(kb_id);
+CREATE INDEX IF NOT EXISTS idx_kb_docs_status ON kb_documents(kb_id, status);

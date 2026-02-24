@@ -831,4 +831,34 @@ router.get('/capabilities/catalog', async (req, res) => {
   }
 });
 
+// GET /api/audit — list journey audit events with filters
+router.get('/audit', async (req, res) => {
+  try {
+    const conditions = [];
+    const params = [];
+    let idx = 1;
+
+    if (req.query.from) { conditions.push(`created_at >= $${idx++}`); params.push(req.query.from); }
+    if (req.query.to) { conditions.push(`created_at <= $${idx++}`); params.push(req.query.to); }
+    if (req.query.journeyId) { conditions.push(`journey_id = $${idx++}`); params.push(req.query.journeyId); }
+    if (req.query.eventType) { conditions.push(`event_type = $${idx++}`); params.push(req.query.eventType); }
+
+    const where = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
+    const limit = Math.min(Number(req.query.limit) || 100, 500);
+    params.push(limit);
+
+    const { rows } = await pool.query(
+      `SELECT id, event_type, actor, actor_role, journey_id, journey_version_id, payload_json, created_at
+       FROM journey_audit_events ${where}
+       ORDER BY created_at DESC
+       LIMIT $${idx++}`,
+      params
+    );
+
+    return res.json({ items: rows, total: rows.length });
+  } catch (error) {
+    return res.status(500).json({ message: 'Failed to list audit events', error: error.message });
+  }
+});
+
 export default router;

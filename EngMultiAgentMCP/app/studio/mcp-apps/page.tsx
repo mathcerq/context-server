@@ -15,7 +15,15 @@ export default function McpAppsListPage() {
   const router = useRouter();
   const query = useQuery({ queryKey: ['mcpApps'], queryFn: fetchMcpApps });
   const [showCreate, setShowCreate] = useState(false);
-  const [form, setForm] = useState({ name: '', description: '', domain: '', product_key: '', llm_resource_key: '', system_prompt: '' });
+  const [form, setForm] = useState({
+    name: '', description: '', domain: '', product_key: '', llm_resource_key: '', system_prompt: '',
+    app_version: 'v2',
+    intent_prompt_template: '',
+    default_domain_code: '',
+    intent_confidence_threshold: 0.4,
+    fallback_journey_code: '',
+    ui_theme: 'default',
+  });
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [llmResources, setLlmResources] = useState<any[]>([]);
@@ -193,12 +201,25 @@ export default function McpAppsListPage() {
 
       {showCreate && (
         <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50" onClick={() => setShowCreate(false)}>
-          <div className="bg-surface-raised border border-border rounded-2xl p-6 w-full max-w-lg space-y-4" onClick={(e) => e.stopPropagation()}>
+          <div className="bg-surface-raised border border-border rounded-2xl p-6 w-full max-w-lg max-h-[90vh] overflow-y-auto space-y-4" onClick={(e) => e.stopPropagation()}>
             <h2 className="text-lg font-semibold text-slate-100">Create MCP App</h2>
 
             {error && <p className="text-rose-400 text-xs">{error}</p>}
 
             <div className="space-y-3">
+              {/* App Version Toggle */}
+              <div>
+                <label className="text-xs text-muted uppercase tracking-wide">App Version</label>
+                <div className="flex gap-2 mt-1">
+                  {['v1', 'v2'].map(v => (
+                    <button key={v} onClick={() => setForm(f => ({ ...f, app_version: v }))}
+                      className={`px-4 py-2 rounded-md text-xs font-semibold transition-colors ${form.app_version === v ? 'bg-accent text-white' : 'bg-surface-hover text-muted hover:text-slate-200 border border-slate-600/40'}`}>
+                      {v.toUpperCase()}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
               <div>
                 <label className="text-xs text-muted uppercase tracking-wide">Name</label>
                 <input value={form.name} onChange={(e) => setForm(f => ({ ...f, name: e.target.value }))}
@@ -214,7 +235,7 @@ export default function McpAppsListPage() {
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="text-xs text-muted uppercase tracking-wide">Domain</label>
-                  <select value={form.domain} onChange={(e) => setForm(f => ({ ...f, domain: e.target.value, product_key: '' }))}
+                  <select value={form.domain} onChange={(e) => setForm(f => ({ ...f, domain: e.target.value, product_key: '', default_domain_code: e.target.value }))}
                     className="w-full mt-1 rounded-md px-3 py-2 bg-surface-hover text-slate-100 border border-slate-600/40 text-sm focus:outline-none focus:ring-2 focus:ring-accent/60">
                     <option value="">Selecione o domínio...</option>
                     {domains.map(d => <option key={d} value={d}>{d}</option>)}
@@ -249,22 +270,52 @@ export default function McpAppsListPage() {
                   ))}
                 </select>
               </div>
-              <div>
-                <label className="text-xs text-muted uppercase tracking-wide">System Prompt (optional)</label>
-                <textarea value={form.system_prompt} onChange={(e) => setForm(f => ({ ...f, system_prompt: e.target.value }))} rows={3}
-                  placeholder="Customize intent classification instructions..."
-                  className="w-full mt-1 rounded-md px-3 py-2 bg-surface-hover text-slate-100 border border-slate-600/40 text-sm focus:outline-none focus:ring-2 focus:ring-accent/60" />
-              </div>
+
+              {/* V1: System Prompt */}
+              {form.app_version === 'v1' && (
+                <div>
+                  <label className="text-xs text-muted uppercase tracking-wide">System Prompt</label>
+                  <textarea value={form.system_prompt} onChange={(e) => setForm(f => ({ ...f, system_prompt: e.target.value }))} rows={3}
+                    placeholder="Customize intent classification instructions..."
+                    className="w-full mt-1 rounded-md px-3 py-2 bg-surface-hover text-slate-100 border border-slate-600/40 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-accent/60" />
+                </div>
+              )}
+
+              {/* V2: Intent Prompt + Settings */}
+              {form.app_version === 'v2' && (
+                <>
+                  <div>
+                    <label className="text-xs text-muted uppercase tracking-wide">Intent Prompt Template</label>
+                    <textarea value={form.intent_prompt_template} onChange={(e) => setForm(f => ({ ...f, intent_prompt_template: e.target.value }))} rows={4}
+                      placeholder="Você é um classificador de intenções. Responda em formato json..."
+                      className="w-full mt-1 rounded-md px-3 py-2 bg-surface-hover text-slate-100 border border-slate-600/40 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-accent/60" />
+                  </div>
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <label className="text-xs text-muted uppercase tracking-wide">Confidence Threshold</label>
+                      <input type="number" step="0.05" min="0" max="1" value={form.intent_confidence_threshold}
+                        onChange={(e) => setForm(f => ({ ...f, intent_confidence_threshold: parseFloat(e.target.value) || 0.4 }))}
+                        className="w-full mt-1 rounded-md px-3 py-2 bg-surface-hover text-slate-100 border border-slate-600/40 text-sm focus:outline-none focus:ring-2 focus:ring-accent/60" />
+                    </div>
+                    <div>
+                      <label className="text-xs text-muted uppercase tracking-wide">Fallback Journey</label>
+                      <input value={form.fallback_journey_code} onChange={(e) => setForm(f => ({ ...f, fallback_journey_code: e.target.value }))}
+                        placeholder="generic_support"
+                        className="w-full mt-1 rounded-md px-3 py-2 bg-surface-hover text-slate-100 border border-slate-600/40 text-sm focus:outline-none focus:ring-2 focus:ring-accent/60" />
+                    </div>
+                  </div>
+                </>
+              )}
             </div>
 
             <div className="flex gap-2 justify-end pt-2">
               <button onClick={() => setShowCreate(false)}
                 className="px-4 py-2 rounded-md bg-surface-hover text-muted text-sm hover:text-slate-100 transition-colors">
-                Cancel
+                Cancelar
               </button>
               <button onClick={handleCreate} disabled={creating || !form.name || !form.domain || !form.product_key || !form.llm_resource_key}
                 className="px-4 py-2 rounded-md bg-accent text-white text-sm font-semibold disabled:opacity-40 hover:opacity-90 transition-opacity">
-                {creating ? 'Creating...' : 'Create'}
+                {creating ? 'Criando...' : 'Criar App'}
               </button>
             </div>
           </div>

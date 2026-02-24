@@ -6,7 +6,7 @@ import { useQuery } from '@/hooks/use-query';
 import {
   fetchMcpApp, fetchMcpSessions, fetchMcpSession, processMcpMessage, executeMcpAction, updateMcpApp, fetchSessionMemory, fetchCustomerMemory,
   createMcpSessionV2, sendMcpMessageV2, executeMcpActionV2, fetchMcpSessionStateV2,
-  fetchLlmResources
+  fetchLlmResources, fetchCapabilityCatalog
 } from '@/lib/api';
 import { PageHeader } from '@/components/page-header';
 import { StatusBadge } from '@/components/status-badge';
@@ -301,7 +301,7 @@ function ConsoleV2({ app, sessions, appId }: { app: any; sessions: any[]; appId:
             </select>
           )}
           <button onClick={handleNewSession}
-            className="text-xs px-2 py-1 rounded bg-surface-hover text-muted hover:text-slate-100 transition-colors">
+            className="text-xs px-3 py-1.5 rounded-md bg-accent text-white font-semibold hover:opacity-90 transition-opacity">
             Nova Sessão
           </button>
         </div>
@@ -595,8 +595,9 @@ function GenericComponentRenderer({ contract, data, schema }: { contract: { sect
   return (
     <div className="space-y-4">
       {sections.map((section: any, si: number) => {
-        const type = (section.type || 'DETAIL').toUpperCase();
-        const fields = section.fields || [];
+        const type = (section.type || section.layout || 'DETAIL').toUpperCase();
+        const rawFields = section.fields || [];
+        const fields = rawFields.map((f: any) => typeof f === 'string' ? { key: f, label: f.split('.').pop() } : f);
         const title = section.title || section.label;
 
         if (type === 'HEADER') {
@@ -930,7 +931,7 @@ function ConsoleV1({ app, sessions, appId }: { app: any; sessions: any[]; appId:
                 ))}
               </select>
             )}
-            <button onClick={handleNewSession} className="text-xs px-2 py-1 rounded bg-surface-hover text-muted hover:text-slate-100 transition-colors">Nova Sessão</button>
+            <button onClick={handleNewSession} className="text-xs px-3 py-1.5 rounded-md bg-accent text-white font-semibold hover:opacity-90 transition-opacity">Nova Sessão</button>
           </div>
         </div>
 
@@ -1203,8 +1204,9 @@ function MemoryPanel({ memory, meta }: { memory: MemoryData | null; meta: McpRes
 
 /* ─── Config Tab ───────────────────────────────────────────────────────────── */
 
+const API_CONFIG_PROXY = '/api/proxy';
+
 function ConfigTab({ app, onUpdate }: { app: any; onUpdate: () => void }) {
-  const isV2 = app.app_version === 'v2';
   const [form, setForm] = useState({
     name: app.name || '',
     description: app.description || '',
@@ -1213,7 +1215,6 @@ function ConfigTab({ app, onUpdate }: { app: any; onUpdate: () => void }) {
     llm_resource_key: app.llm_resource_key || '',
     system_prompt: app.system_prompt || '',
     status: app.status || 'DRAFT',
-    // V2 fields
     app_version: app.app_version || 'v1',
     intent_prompt_template: app.intent_prompt_template || '',
     default_domain_code: app.default_domain_code || '',
@@ -1224,13 +1225,30 @@ function ConfigTab({ app, onUpdate }: { app: any; onUpdate: () => void }) {
   const [saving, setSaving] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
 
+  // Load dropdowns
+  const [llmResources, setLlmResources] = useState<any[]>([]);
+  const [domains, setDomains] = useState<string[]>([]);
+  const [products, setProducts] = useState<any[]>([]);
+  const [capabilities, setCapabilities] = useState<any[]>([]);
+
+  useEffect(() => {
+    fetch(`${API_CONFIG_PROXY}/resource/api/resources?type=LLM_PROVIDER&page=1&pageSize=50`)
+      .then(r => r.json()).then(d => setLlmResources(d.items || [])).catch(() => {});
+    fetch('/api/domains')
+      .then(r => r.json()).then(d => setDomains((d.items || []).filter((dom: any) => dom.isActive).map((dom: any) => dom.name))).catch(() => {});
+    fetch(`${API_CONFIG_PROXY}/journey/api/products`)
+      .then(r => r.json()).then(d => setProducts(d.items || d || [])).catch(() => {});
+    fetchCapabilityCatalog()
+      .then(d => setCapabilities(d.items || [])).catch(() => {});
+  }, []);
+
   const handleSave = async () => {
     setSaving(true);
     setMsg(null);
     try {
       await updateMcpApp(app.id, form);
       onUpdate();
-      setMsg({ ok: true, text: 'Saved!' });
+      setMsg({ ok: true, text: 'Configuração salva!' });
     } catch (err) {
       setMsg({ ok: false, text: (err as Error).message });
     } finally {
@@ -1238,123 +1256,191 @@ function ConfigTab({ app, onUpdate }: { app: any; onUpdate: () => void }) {
     }
   };
 
+  const filteredCaps = capabilities.filter((c: any) =>
+    !form.domain || c.domain?.toLowerCase() === form.domain.toLowerCase()
+  );
+
   return (
-    <div className="card p-6 max-w-2xl space-y-4">
-      <h3 className="text-sm font-semibold uppercase tracking-wide">App Configuration</h3>
+    <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
+      {/* Main Config */}
+      <div className="lg:col-span-2 card p-6 space-y-4">
+        <h3 className="text-sm font-semibold uppercase tracking-wide">Configuração do App</h3>
 
-      {msg && (
-        <div className={`rounded-lg px-4 py-2 text-sm ${msg.ok ? 'bg-emerald-500/10 border border-emerald-500/30 text-emerald-300' : 'bg-rose-500/10 border border-rose-500/30 text-rose-300'}`}>
-          {msg.text}
-        </div>
-      )}
-
-      <div className="space-y-3">
-        {/* App Version Toggle */}
-        <div>
-          <label className="text-xs text-muted uppercase tracking-wide">App Version</label>
-          <div className="flex gap-2 mt-1">
-            {['v1', 'v2'].map(v => (
-              <button key={v} onClick={() => setForm(f => ({ ...f, app_version: v }))}
-                className={`px-4 py-2 rounded-md text-xs font-semibold transition-colors ${form.app_version === v ? 'bg-accent text-white' : 'bg-surface-hover text-muted hover:text-slate-200 border border-slate-600/40'}`}>
-                {v.toUpperCase()}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        <div>
-          <label className="text-xs text-muted uppercase tracking-wide">Name</label>
-          <input value={form.name} onChange={(e) => setForm(f => ({ ...f, name: e.target.value }))}
-            className="w-full mt-1 rounded-md px-3 py-2 bg-surface-hover text-slate-100 border border-slate-600/40 text-sm focus:outline-none focus:ring-2 focus:ring-accent/60" />
-        </div>
-        <div>
-          <label className="text-xs text-muted uppercase tracking-wide">Description</label>
-          <input value={form.description} onChange={(e) => setForm(f => ({ ...f, description: e.target.value }))}
-            className="w-full mt-1 rounded-md px-3 py-2 bg-surface-hover text-slate-100 border border-slate-600/40 text-sm focus:outline-none focus:ring-2 focus:ring-accent/60" />
-        </div>
-        <div className="grid grid-cols-2 gap-3">
-          <div>
-            <label className="text-xs text-muted uppercase tracking-wide">Domain</label>
-            <input value={form.domain} onChange={(e) => setForm(f => ({ ...f, domain: e.target.value }))}
-              className="w-full mt-1 rounded-md px-3 py-2 bg-surface-hover text-slate-100 border border-slate-600/40 text-sm focus:outline-none focus:ring-2 focus:ring-accent/60" />
-          </div>
-          <div>
-            <label className="text-xs text-muted uppercase tracking-wide">Product Key</label>
-            <input value={form.product_key} onChange={(e) => setForm(f => ({ ...f, product_key: e.target.value }))}
-              className="w-full mt-1 rounded-md px-3 py-2 bg-surface-hover text-slate-100 border border-slate-600/40 text-sm focus:outline-none focus:ring-2 focus:ring-accent/60" />
-          </div>
-        </div>
-        <div>
-          <label className="text-xs text-muted uppercase tracking-wide">LLM Resource Key</label>
-          <input value={form.llm_resource_key} onChange={(e) => setForm(f => ({ ...f, llm_resource_key: e.target.value }))}
-            className="w-full mt-1 rounded-md px-3 py-2 bg-surface-hover text-slate-100 border border-slate-600/40 text-sm focus:outline-none focus:ring-2 focus:ring-accent/60" />
-        </div>
-        <div>
-          <label className="text-xs text-muted uppercase tracking-wide">Status</label>
-          <select value={form.status} onChange={(e) => setForm(f => ({ ...f, status: e.target.value }))}
-            className="w-full mt-1 rounded-md px-3 py-2 bg-surface-hover text-slate-100 border border-slate-600/40 text-sm focus:outline-none focus:ring-2 focus:ring-accent/60">
-            <option value="DRAFT">DRAFT</option>
-            <option value="ACTIVE">ACTIVE</option>
-            <option value="INACTIVE">INACTIVE</option>
-          </select>
-        </div>
-
-        {/* V1 fields: System Prompt */}
-        {form.app_version === 'v1' && (
-          <div>
-            <label className="text-xs text-muted uppercase tracking-wide">System Prompt</label>
-            <textarea value={form.system_prompt} onChange={(e) => setForm(f => ({ ...f, system_prompt: e.target.value }))} rows={8}
-              placeholder="Custom intent classification prompt..."
-              className="w-full mt-1 rounded-md px-3 py-2 bg-surface-hover text-slate-100 border border-slate-600/40 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-accent/60" />
+        {msg && (
+          <div className={`rounded-lg px-4 py-2 text-sm ${msg.ok ? 'bg-emerald-500/10 border border-emerald-500/30 text-emerald-300' : 'bg-rose-500/10 border border-rose-500/30 text-rose-300'}`}>
+            {msg.text}
           </div>
         )}
 
-        {/* V2 fields */}
-        {form.app_version === 'v2' && (
-          <>
+        <div className="space-y-3">
+          {/* App Version Toggle */}
+          <div>
+            <label className="text-xs text-muted uppercase tracking-wide">App Version</label>
+            <div className="flex gap-2 mt-1">
+              {['v1', 'v2'].map(v => (
+                <button key={v} onClick={() => setForm(f => ({ ...f, app_version: v }))}
+                  className={`px-4 py-2 rounded-md text-xs font-semibold transition-colors ${form.app_version === v ? 'bg-accent text-white' : 'bg-surface-hover text-muted hover:text-slate-200 border border-slate-600/40'}`}>
+                  {v.toUpperCase()}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div>
+            <label className="text-xs text-muted uppercase tracking-wide">Name</label>
+            <input value={form.name} onChange={(e) => setForm(f => ({ ...f, name: e.target.value }))}
+              className="w-full mt-1 rounded-md px-3 py-2 bg-surface-hover text-slate-100 border border-slate-600/40 text-sm focus:outline-none focus:ring-2 focus:ring-accent/60" />
+          </div>
+          <div>
+            <label className="text-xs text-muted uppercase tracking-wide">Description</label>
+            <input value={form.description} onChange={(e) => setForm(f => ({ ...f, description: e.target.value }))}
+              className="w-full mt-1 rounded-md px-3 py-2 bg-surface-hover text-slate-100 border border-slate-600/40 text-sm focus:outline-none focus:ring-2 focus:ring-accent/60" />
+          </div>
+          <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="text-xs text-muted uppercase tracking-wide">Intent Prompt Template</label>
-              <textarea value={form.intent_prompt_template} onChange={(e) => setForm(f => ({ ...f, intent_prompt_template: e.target.value }))} rows={8}
-                placeholder="Você é um classificador de intenções..."
+              <label className="text-xs text-muted uppercase tracking-wide">Domain</label>
+              <select value={form.domain} onChange={(e) => setForm(f => ({ ...f, domain: e.target.value, default_domain_code: e.target.value }))}
+                className="w-full mt-1 rounded-md px-3 py-2 bg-surface-hover text-slate-100 border border-slate-600/40 text-sm focus:outline-none focus:ring-2 focus:ring-accent/60">
+                <option value="">Selecione...</option>
+                {domains.map(d => <option key={d} value={d}>{d}</option>)}
+                {form.domain && !domains.includes(form.domain) && <option value={form.domain}>{form.domain}</option>}
+              </select>
+            </div>
+            <div>
+              <label className="text-xs text-muted uppercase tracking-wide">Product Key</label>
+              <select value={form.product_key} onChange={(e) => setForm(f => ({ ...f, product_key: e.target.value }))}
+                className="w-full mt-1 rounded-md px-3 py-2 bg-surface-hover text-slate-100 border border-slate-600/40 text-sm focus:outline-none focus:ring-2 focus:ring-accent/60">
+                <option value="">Selecione...</option>
+                {(form.domain ? products.filter((p: any) => p.domain === form.domain || p.domain_code === form.domain) : products).map((p: any) => (
+                  <option key={p.product_key || p.code} value={p.product_key || p.code}>{p.name || p.product_key || p.code}</option>
+                ))}
+                {form.product_key && !(form.domain ? products.filter((p: any) => p.domain === form.domain || p.domain_code === form.domain) : products).some((p: any) => (p.product_key || p.code) === form.product_key) && (
+                  <option value={form.product_key}>{form.product_key}</option>
+                )}
+              </select>
+            </div>
+          </div>
+          <div>
+            <label className="text-xs text-muted uppercase tracking-wide">LLM Resource</label>
+            <select value={form.llm_resource_key} onChange={(e) => setForm(f => ({ ...f, llm_resource_key: e.target.value }))}
+              className="w-full mt-1 rounded-md px-3 py-2 bg-surface-hover text-slate-100 border border-slate-600/40 text-sm focus:outline-none focus:ring-2 focus:ring-accent/60">
+              <option value="">Selecione...</option>
+              {llmResources.map((r: any) => (
+                <option key={r.resourceKey || r.resource_key} value={r.resourceKey || r.resource_key}>{r.name || r.display_name || r.resourceKey || r.resource_key}</option>
+              ))}
+              {form.llm_resource_key && !llmResources.some((r: any) => (r.resourceKey || r.resource_key) === form.llm_resource_key) && (
+                <option value={form.llm_resource_key}>{form.llm_resource_key}</option>
+              )}
+            </select>
+          </div>
+          <div>
+            <label className="text-xs text-muted uppercase tracking-wide">Status</label>
+            <select value={form.status} onChange={(e) => setForm(f => ({ ...f, status: e.target.value }))}
+              className="w-full mt-1 rounded-md px-3 py-2 bg-surface-hover text-slate-100 border border-slate-600/40 text-sm focus:outline-none focus:ring-2 focus:ring-accent/60">
+              <option value="DRAFT">DRAFT</option>
+              <option value="ACTIVE">ACTIVE</option>
+              <option value="INACTIVE">INACTIVE</option>
+            </select>
+          </div>
+
+          {/* V1 fields: System Prompt */}
+          {form.app_version === 'v1' && (
+            <div>
+              <label className="text-xs text-muted uppercase tracking-wide">System Prompt</label>
+              <textarea value={form.system_prompt} onChange={(e) => setForm(f => ({ ...f, system_prompt: e.target.value }))} rows={8}
+                placeholder="Custom intent classification prompt..."
                 className="w-full mt-1 rounded-md px-3 py-2 bg-surface-hover text-slate-100 border border-slate-600/40 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-accent/60" />
             </div>
-            <div className="grid grid-cols-2 gap-3">
+          )}
+
+          {/* V2 fields */}
+          {form.app_version === 'v2' && (
+            <>
               <div>
-                <label className="text-xs text-muted uppercase tracking-wide">Default Domain Code</label>
-                <input value={form.default_domain_code} onChange={(e) => setForm(f => ({ ...f, default_domain_code: e.target.value }))}
-                  placeholder="telecom"
-                  className="w-full mt-1 rounded-md px-3 py-2 bg-surface-hover text-slate-100 border border-slate-600/40 text-sm focus:outline-none focus:ring-2 focus:ring-accent/60" />
+                <label className="text-xs text-muted uppercase tracking-wide">Intent Prompt Template</label>
+                <textarea value={form.intent_prompt_template} onChange={(e) => setForm(f => ({ ...f, intent_prompt_template: e.target.value }))} rows={8}
+                  placeholder="Você é um classificador de intenções. Responda em formato json com os campos: intent, confidence, entities..."
+                  className="w-full mt-1 rounded-md px-3 py-2 bg-surface-hover text-slate-100 border border-slate-600/40 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-accent/60" />
+                <p className="text-[10px] text-amber-400/70 mt-1">O prompt deve conter a palavra &quot;json&quot; para funcionar com OpenAI response_format.</p>
               </div>
-              <div>
-                <label className="text-xs text-muted uppercase tracking-wide">Intent Confidence Threshold</label>
-                <input type="number" step="0.05" min="0" max="1" value={form.intent_confidence_threshold}
-                  onChange={(e) => setForm(f => ({ ...f, intent_confidence_threshold: parseFloat(e.target.value) || 0.4 }))}
-                  className="w-full mt-1 rounded-md px-3 py-2 bg-surface-hover text-slate-100 border border-slate-600/40 text-sm focus:outline-none focus:ring-2 focus:ring-accent/60" />
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="text-xs text-muted uppercase tracking-wide">Default Domain Code</label>
+                  <input value={form.default_domain_code} onChange={(e) => setForm(f => ({ ...f, default_domain_code: e.target.value }))}
+                    placeholder="telecom"
+                    className="w-full mt-1 rounded-md px-3 py-2 bg-surface-hover text-slate-100 border border-slate-600/40 text-sm focus:outline-none focus:ring-2 focus:ring-accent/60" />
+                </div>
+                <div>
+                  <label className="text-xs text-muted uppercase tracking-wide">Intent Confidence Threshold</label>
+                  <input type="number" step="0.05" min="0" max="1" value={form.intent_confidence_threshold}
+                    onChange={(e) => setForm(f => ({ ...f, intent_confidence_threshold: parseFloat(e.target.value) || 0.4 }))}
+                    className="w-full mt-1 rounded-md px-3 py-2 bg-surface-hover text-slate-100 border border-slate-600/40 text-sm focus:outline-none focus:ring-2 focus:ring-accent/60" />
+                </div>
               </div>
-            </div>
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="text-xs text-muted uppercase tracking-wide">Fallback Journey Code</label>
-                <input value={form.fallback_journey_code} onChange={(e) => setForm(f => ({ ...f, fallback_journey_code: e.target.value }))}
-                  placeholder="generic_support"
-                  className="w-full mt-1 rounded-md px-3 py-2 bg-surface-hover text-slate-100 border border-slate-600/40 text-sm focus:outline-none focus:ring-2 focus:ring-accent/60" />
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="text-xs text-muted uppercase tracking-wide">Fallback Journey Code</label>
+                  <input value={form.fallback_journey_code} onChange={(e) => setForm(f => ({ ...f, fallback_journey_code: e.target.value }))}
+                    placeholder="generic_support"
+                    className="w-full mt-1 rounded-md px-3 py-2 bg-surface-hover text-slate-100 border border-slate-600/40 text-sm focus:outline-none focus:ring-2 focus:ring-accent/60" />
+                </div>
+                <div>
+                  <label className="text-xs text-muted uppercase tracking-wide">UI Theme</label>
+                  <input value={form.ui_theme} onChange={(e) => setForm(f => ({ ...f, ui_theme: e.target.value }))}
+                    placeholder="default"
+                    className="w-full mt-1 rounded-md px-3 py-2 bg-surface-hover text-slate-100 border border-slate-600/40 text-sm focus:outline-none focus:ring-2 focus:ring-accent/60" />
+                </div>
               </div>
-              <div>
-                <label className="text-xs text-muted uppercase tracking-wide">UI Theme</label>
-                <input value={form.ui_theme} onChange={(e) => setForm(f => ({ ...f, ui_theme: e.target.value }))}
-                  placeholder="default"
-                  className="w-full mt-1 rounded-md px-3 py-2 bg-surface-hover text-slate-100 border border-slate-600/40 text-sm focus:outline-none focus:ring-2 focus:ring-accent/60" />
-              </div>
-            </div>
-          </>
-        )}
+            </>
+          )}
+        </div>
+
+        <div className="flex justify-end pt-2">
+          <button onClick={handleSave} disabled={saving}
+            className="px-4 py-2 rounded-md bg-accent text-white text-sm font-semibold disabled:opacity-40 hover:opacity-90 transition-opacity">
+            {saving ? 'Salvando...' : 'Salvar Configuração'}
+          </button>
+        </div>
       </div>
 
-      <div className="flex justify-end pt-2">
-        <button onClick={handleSave} disabled={saving}
-          className="px-4 py-2 rounded-md bg-accent text-white text-sm font-semibold disabled:opacity-40 hover:opacity-90 transition-opacity">
-          {saving ? 'Saving...' : 'Save Configuration'}
-        </button>
+      {/* Capabilities Sidebar */}
+      <div className="space-y-4">
+        <div className="card p-5 space-y-3">
+          <h4 className="text-xs font-semibold uppercase tracking-wide text-muted">Capabilities Disponíveis</h4>
+          <p className="text-[10px] text-slate-500">
+            Capabilities do domínio <strong className="text-slate-300">{form.domain || '—'}</strong>. Para vincular a um App, adicione em uma Journey no Editor.
+          </p>
+          <div className="space-y-1.5 max-h-80 overflow-y-auto">
+            {filteredCaps.length === 0 ? (
+              <p className="text-xs text-slate-500 py-3 text-center">Nenhuma capability{form.domain ? ` no domínio ${form.domain}` : ''}.</p>
+            ) : (
+              filteredCaps.map((cap: any) => (
+                <div key={cap.capability_key} className="px-3 py-2 rounded-lg bg-surface-hover border border-slate-700/30 text-xs">
+                  <div className="flex items-center justify-between">
+                    <span className="font-medium text-slate-200 truncate">{cap.display_name || cap.capability_key}</span>
+                    <span className={`text-[9px] px-1.5 py-0.5 rounded ${cap.status === 'active' ? 'bg-emerald-500/10 text-emerald-400' : 'bg-slate-700 text-slate-400'}`}>
+                      {cap.status}
+                    </span>
+                  </div>
+                  <p className="text-slate-500 font-mono text-[10px] mt-0.5 truncate">{cap.capability_key}</p>
+                </div>
+              ))
+            )}
+          </div>
+          <Link href="/tech/capabilities" className="block text-center text-xs text-accent-light hover:text-white transition-colors pt-1">
+            Ver todas as capabilities →
+          </Link>
+        </div>
+
+        <div className="card p-5 space-y-3">
+          <h4 className="text-xs font-semibold uppercase tracking-wide text-muted">Journeys Vinculadas</h4>
+          <p className="text-[10px] text-slate-500">
+            Journeys do produto <strong className="text-slate-300">{form.product_key || '—'}</strong> serão executadas neste App.
+          </p>
+          <Link href="/studio/journeys" className="block text-center text-xs text-accent-light hover:text-white transition-colors">
+            Ir para Journey Designer →
+          </Link>
+        </div>
       </div>
     </div>
   );

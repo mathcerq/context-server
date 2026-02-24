@@ -411,31 +411,29 @@ export default function ProductsPage() {
                           >
                             {active ? 'Deactivate' : 'Activate'}
                           </button>
-                          {!active && (
-                            confirmDeleteKey === key ? (
-                              <span className="inline-flex gap-1">
-                                <button
-                                  onClick={() => deleteProduct(product)}
-                                  disabled={deleting}
-                                  className="px-3 py-1 rounded-md bg-rose-600 text-white text-xs font-semibold disabled:opacity-50 hover:opacity-90 transition-opacity"
-                                >
-                                  Confirm
-                                </button>
-                                <button
-                                  onClick={() => setConfirmDeleteKey(null)}
-                                  className="px-3 py-1 rounded-md bg-surface-raised text-slate-300 text-xs border border-border hover:text-slate-100 transition-colors"
-                                >
-                                  No
-                                </button>
-                              </span>
-                            ) : (
+                          {confirmDeleteKey === key ? (
+                            <span className="inline-flex gap-1">
                               <button
-                                onClick={() => setConfirmDeleteKey(key)}
-                                className="px-3 py-1 rounded-md bg-rose-500/10 text-rose-300 text-xs border border-rose-500/30 hover:bg-rose-500/20 transition-colors"
+                                onClick={() => deleteProduct(product)}
+                                disabled={deleting}
+                                className="px-3 py-1 rounded-md bg-rose-600 text-white text-xs font-semibold disabled:opacity-50 hover:opacity-90 transition-opacity"
                               >
-                                Delete
+                                Confirm
                               </button>
-                            )
+                              <button
+                                onClick={() => setConfirmDeleteKey(null)}
+                                className="px-3 py-1 rounded-md bg-surface-raised text-slate-300 text-xs border border-border hover:text-slate-100 transition-colors"
+                              >
+                                No
+                              </button>
+                            </span>
+                          ) : (
+                            <button
+                              onClick={() => setConfirmDeleteKey(key)}
+                              className="px-3 py-1 rounded-md bg-rose-500/10 text-rose-300 text-xs border border-rose-500/30 hover:bg-rose-500/20 transition-colors"
+                            >
+                              Delete
+                            </button>
                           )}
                         </div>
                       </td>

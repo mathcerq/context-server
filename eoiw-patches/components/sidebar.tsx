@@ -9,13 +9,10 @@ import {
   Headphones,
   LayoutDashboard,
   MessageSquare,
-  Wrench,
-  BookOpen,
-  FileText,
-  Zap,
   ShieldCheck,
   Users,
   ClipboardCheck,
+  BookOpen,
   PanelLeftClose,
   PanelLeftOpen,
   ChevronDown,
@@ -36,15 +33,7 @@ const sections: SectionDef[] = [
     items: [
       { label: 'Workspace', route: '/workspace', icon: LayoutDashboard },
       { label: 'Sessao Ativa', route: '/workspace/session', icon: MessageSquare },
-    ]
-  },
-  {
-    title: 'Ferramentas',
-    icon: Wrench,
-    items: [
-      { label: 'Knowledge Base', route: '/tools/knowledge', icon: BookOpen },
-      { label: 'Scripts', route: '/tools/scripts', icon: FileText },
-      { label: 'Quick Actions', route: '/tools/actions', icon: Zap },
+      { label: 'Manual do Atendente', route: '/manual', icon: BookOpen },
     ]
   },
   {

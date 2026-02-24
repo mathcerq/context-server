@@ -4,7 +4,7 @@ import { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useQuery } from '@/hooks/use-query';
-import { fetchUIComponent, fetchUIComponentVersion, createUIComponentVersion, publishUIComponentVersion, deprecateUIComponentVersion, deleteUIComponent, updateUIComponent, simulateUIComponent } from '@/lib/api';
+import { fetchUIComponent, fetchUIComponentVersion, createUIComponentVersion, publishUIComponentVersion, deprecateUIComponentVersion, deleteUIComponent, updateUIComponent, simulateUIComponent, fetchMcpApps, fetchComponentAppLinks, linkComponentApp, unlinkComponentApp } from '@/lib/api';
 import { PageHeader } from '@/components/page-header';
 import { StatusBadge } from '@/components/status-badge';
 import { UIPreviewRenderer } from '@/components/ui-preview-renderer';
@@ -22,6 +22,11 @@ export default function UIComponentDetailPage({ params }: { params: { componentI
   const [editing, setEditing] = useState(false);
   const [editForm, setEditForm] = useState({ name: '', category: '', domain: '', owner_team: '', description: '', capability_key: '' });
   const [capabilities, setCapabilities] = useState<any[]>([]);
+  const [linkedApps, setLinkedApps] = useState<any[]>([]);
+  const [allApps, setAllApps] = useState<any[]>([]);
+  const [appsLoading, setAppsLoading] = useState(false);
+  const [showLinkModal, setShowLinkModal] = useState(false);
+  const [linkingAppId, setLinkingAppId] = useState('');
 
   useEffect(() => {
     fetch(`${API_PROXY}/registry/capabilities?page=1&pageSize=100`)
@@ -29,6 +34,48 @@ export default function UIComponentDetailPage({ params }: { params: { componentI
       .then(d => setCapabilities(d.items || []))
       .catch(() => {});
   }, []);
+
+  const loadLinkedApps = async () => {
+    setAppsLoading(true);
+    try {
+      const data = await fetchComponentAppLinks(params.componentId);
+      setLinkedApps(data.items || []);
+    } catch { /* ignore */ }
+    finally { setAppsLoading(false); }
+  };
+
+  useEffect(() => {
+    if (!query.data?.component) return;
+    loadLinkedApps();
+    fetchMcpApps()
+      .then((data: any) => setAllApps(data.items || data || []))
+      .catch(() => {});
+  }, [query.data?.component]);
+
+  const handleLinkApp = async () => {
+    if (!linkingAppId) return;
+    setActionLoading('link');
+    try {
+      await linkComponentApp(params.componentId, linkingAppId);
+      await loadLinkedApps();
+      setShowLinkModal(false);
+      setLinkingAppId('');
+      setActionMsg({ ok: true, text: 'App vinculado com sucesso.' });
+    } catch (err) {
+      setActionMsg({ ok: false, text: (err as Error).message });
+    } finally { setActionLoading(null); }
+  };
+
+  const handleUnlinkApp = async (appId: string) => {
+    setActionLoading(`unlink-${appId}`);
+    try {
+      await unlinkComponentApp(params.componentId, appId);
+      await loadLinkedApps();
+      setActionMsg({ ok: true, text: 'App desvinculado.' });
+    } catch (err) {
+      setActionMsg({ ok: false, text: (err as Error).message });
+    } finally { setActionLoading(null); }
+  };
 
   const startEdit = () => {
     const c = query.data?.component;
@@ -297,6 +344,73 @@ export default function UIComponentDetailPage({ params }: { params: { componentI
           </div>
         )}
       </div>
+
+      {/* Related Apps */}
+      <div className="card p-5">
+        <div className="flex items-center justify-between mb-4">
+          <h3 className="text-sm font-semibold uppercase tracking-wide">Apps Relacionados</h3>
+          <button onClick={() => { setShowLinkModal(true); setLinkingAppId(''); }}
+            className="px-3 py-1.5 rounded-md bg-accent text-white text-xs font-semibold hover:opacity-90 transition-opacity">
+            + Vincular App
+          </button>
+        </div>
+        {appsLoading ? (
+          <p className="text-muted text-sm">Carregando apps...</p>
+        ) : linkedApps.length === 0 ? (
+          <p className="text-muted text-sm">Nenhum app vinculado a este componente.</p>
+        ) : (
+          <div className="space-y-2">
+            {linkedApps.map((app: any) => (
+              <div key={app.app_id} className="flex items-center justify-between rounded-xl border border-border px-4 py-3">
+                <div className="flex items-center gap-3">
+                  <span className="text-sm font-semibold text-slate-200">{app.name}</span>
+                  <StatusBadge value={app.status} />
+                  <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-surface-hover text-muted">{app.domain}</span>
+                  <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-surface-hover text-muted">{app.product_key}</span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <Link href={`/studio/mcp-apps/${app.app_id}`}
+                    className="px-3 py-1.5 rounded-md bg-surface-hover text-slate-300 text-xs border border-border hover:text-slate-100 hover:border-accent/50 transition-colors">
+                    Abrir App &rarr;
+                  </Link>
+                  <button onClick={() => handleUnlinkApp(app.app_id)}
+                    disabled={actionLoading === `unlink-${app.app_id}`}
+                    className="px-3 py-1.5 rounded-md bg-rose-500/10 border border-rose-500/30 text-rose-400 text-xs font-medium hover:bg-rose-500/20 disabled:opacity-40 transition-colors">
+                    {actionLoading === `unlink-${app.app_id}` ? '...' : 'Remover'}
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* Link App Modal */}
+      {showLinkModal && (
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50" onClick={() => setShowLinkModal(false)}>
+          <div className="bg-surface-raised border border-border rounded-2xl p-6 w-full max-w-md space-y-4" onClick={e => e.stopPropagation()}>
+            <h2 className="text-lg font-semibold text-slate-100">Vincular App</h2>
+            <p className="text-sm text-muted">Selecione um MCP App para vincular a este componente.</p>
+            <select value={linkingAppId} onChange={e => setLinkingAppId(e.target.value)}
+              className="w-full rounded-md px-3 py-2 bg-surface text-slate-200 border border-border text-sm focus:outline-none focus:ring-1 focus:ring-accent">
+              <option value="">Selecione um app...</option>
+              {allApps
+                .filter(a => !linkedApps.some(la => la.app_id === a.id))
+                .map((a: any) => (
+                  <option key={a.id} value={a.id}>{a.name} ({a.domain || a.product_key || '—'})</option>
+                ))}
+            </select>
+            <div className="flex gap-2 justify-end pt-2">
+              <button onClick={() => setShowLinkModal(false)}
+                className="px-4 py-2 rounded-md bg-surface-hover text-muted text-sm hover:text-slate-100 transition-colors">Cancelar</button>
+              <button onClick={handleLinkApp} disabled={!linkingAppId || actionLoading === 'link'}
+                className="px-4 py-2 rounded-md bg-accent text-white text-sm font-semibold disabled:opacity-40 hover:opacity-90 transition-opacity">
+                {actionLoading === 'link' ? 'Vinculando...' : 'Vincular'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Feedback */}
       {actionMsg && (

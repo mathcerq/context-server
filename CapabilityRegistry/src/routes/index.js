@@ -629,14 +629,28 @@ router.get('/audit', async (req, res) => {
   if (!(await requirePermission(req, res, 'capability:read'))) return;
 
   const { page, pageSize, offset } = parsePagination(req.query);
+  const conditions = [];
+  const params = [];
+  let idx = 1;
+
+  if (req.query.from) { conditions.push(`created_at >= $${idx++}`); params.push(req.query.from); }
+  if (req.query.to) { conditions.push(`created_at <= $${idx++}`); params.push(req.query.to); }
+  if (req.query.action) { conditions.push(`action = $${idx++}`); params.push(req.query.action); }
+  if (req.query.entityType) { conditions.push(`entity_type = $${idx++}`); params.push(req.query.entityType); }
+
+  const where = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
+  params.push(pageSize, offset);
+
   const result = await pool.query(
     `
-      SELECT audit_id, actor_type, actor_id, action, entity_type, entity_id, metadata_json, created_at
+      SELECT audit_id, actor_type, actor_id, action, entity_type, entity_id,
+             metadata_json, before_json, after_json, created_at
       FROM audit_events
+      ${where}
       ORDER BY created_at DESC
-      LIMIT $1 OFFSET $2
+      LIMIT $${idx++} OFFSET $${idx++}
     `,
-    [pageSize, offset]
+    params
   );
 
   return res.json({ page, pageSize, items: result.rows });

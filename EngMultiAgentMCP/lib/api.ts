@@ -210,7 +210,7 @@ export async function fetchMcpApp(appId: string) {
   return request(`${API_PROXY}/context/api/mcp/apps/${appId}`);
 }
 
-export async function createMcpApp(payload: { name: string; domain: string; product_key: string; llm_resource_key: string; description?: string; system_prompt?: string }) {
+export async function createMcpApp(payload: Record<string, unknown>) {
   const res = await fetch(`${API_PROXY}/context/api/mcp/apps`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'x-role': 'admin', 'x-actor-id': 'governance-console' },
@@ -536,6 +536,317 @@ export async function previewUIComponent(componentId: string, versionId: string,
   });
   const body = await parseJson(res);
   if (!res.ok) throw new Error(body.message || 'Preview failed');
+  return body;
+}
+
+/* ─── Component ↔ App Links ───────────────────────────────────────────────── */
+
+export async function fetchComponentAppLinks(componentId: string) {
+  return request(`${API_PROXY}/context/api/component-app-links/${componentId}`);
+}
+
+export async function linkComponentApp(componentId: string, appId: string) {
+  const res = await fetch(`${API_PROXY}/context/api/component-app-links/${componentId}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ app_id: appId }),
+  });
+  const body = await parseJson(res);
+  if (!res.ok) throw new Error(body.message || 'Failed to link app');
+  return body;
+}
+
+export async function unlinkComponentApp(componentId: string, appId: string) {
+  const res = await fetch(`${API_PROXY}/context/api/component-app-links/${componentId}/${appId}`, {
+    method: 'DELETE',
+  });
+  const body = await parseJson(res);
+  if (!res.ok) throw new Error(body.message || 'Failed to unlink app');
+  return body;
+}
+
+/* ─── Knowledge Bases ──────────────────────────────────────────────────────── */
+
+export async function fetchKnowledgeBases(params?: { domain?: string; status?: string; q?: string }) {
+  const qs = new URLSearchParams();
+  if (params?.domain) qs.set('domain', params.domain);
+  if (params?.status) qs.set('status', params.status);
+  if (params?.q) qs.set('q', params.q);
+  const search = qs.toString() ? `?${qs.toString()}` : '';
+  return request(`${API_PROXY}/context/api/knowledge-bases${search}`);
+}
+
+export async function fetchKnowledgeBase(kbId: string) {
+  return request(`${API_PROXY}/context/api/knowledge-bases/${kbId}`);
+}
+
+export async function fetchKBDocument(kbId: string, docId: string) {
+  return request(`${API_PROXY}/context/api/knowledge-bases/${kbId}/documents/${docId}`);
+}
+
+export async function createKnowledgeBase(payload: {
+  name: string; description?: string; domain?: string;
+  llm_resource_key: string; embedding_model?: string;
+  chunk_size?: number; chunk_overlap?: number;
+}) {
+  const res = await fetch(`${API_PROXY}/context/api/knowledge-bases`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  const body = await parseJson(res);
+  if (!res.ok) throw new Error(body.message || 'Failed to create knowledge base');
+  return body;
+}
+
+export async function updateKnowledgeBase(kbId: string, payload: Record<string, unknown>) {
+  const res = await fetch(`${API_PROXY}/context/api/knowledge-bases/${kbId}`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  const body = await parseJson(res);
+  if (!res.ok) throw new Error(body.message || 'Failed to update knowledge base');
+  return body;
+}
+
+export async function deleteKnowledgeBase(kbId: string) {
+  const res = await fetch(`${API_PROXY}/context/api/knowledge-bases/${kbId}`, {
+    method: 'DELETE',
+  });
+  const body = await parseJson(res);
+  if (!res.ok) throw new Error(body.message || 'Failed to delete knowledge base');
+  return body;
+}
+
+export async function uploadKBDocument(kbId: string, payload: { title: string; content: string; source_type?: string }) {
+  const res = await fetch(`${API_PROXY}/context/api/knowledge-bases/${kbId}/documents`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  const body = await parseJson(res);
+  if (!res.ok) throw new Error(body.message || 'Failed to upload document');
+  return body;
+}
+
+export async function indexKBDocument(kbId: string, docId: string) {
+  const res = await fetch(`${API_PROXY}/context/api/knowledge-bases/${kbId}/documents/${docId}/index`, {
+    method: 'POST',
+  });
+  const body = await parseJson(res);
+  if (!res.ok) throw new Error(body.message || 'Failed to index document');
+  return body;
+}
+
+export async function indexAllKBDocuments(kbId: string) {
+  const res = await fetch(`${API_PROXY}/context/api/knowledge-bases/${kbId}/index-all`, {
+    method: 'POST',
+  });
+  const body = await parseJson(res);
+  if (!res.ok) throw new Error(body.message || 'Failed to index documents');
+  return body;
+}
+
+export async function deleteKBDocument(kbId: string, docId: string) {
+  const res = await fetch(`${API_PROXY}/context/api/knowledge-bases/${kbId}/documents/${docId}`, {
+    method: 'DELETE',
+  });
+  const body = await parseJson(res);
+  if (!res.ok) throw new Error(body.message || 'Failed to delete document');
+  return body;
+}
+
+export async function searchKnowledgeBase(kbId: string, query: string, topK?: number) {
+  const res = await fetch(`${API_PROXY}/context/api/knowledge-bases/${kbId}/search`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ query, top_k: topK || 5 }),
+  });
+  const body = await parseJson(res);
+  if (!res.ok) throw new Error(body.message || 'Search failed');
+  return body;
+}
+
+/* ─── Unified Audit ────────────────────────────────────────────────────────── */
+
+export type AuditSource = 'capability' | 'resource' | 'journey' | 'ui-component' | 'knowledge-base';
+
+export interface UnifiedAuditEvent {
+  id: string;
+  source: AuditSource;
+  action: string;
+  actorId: string;
+  actorRole: string;
+  entityType: string;
+  entityId: string;
+  entityLabel: string;
+  beforeJson: Record<string, unknown> | null;
+  afterJson: Record<string, unknown> | null;
+  metadata: Record<string, unknown> | null;
+  timestamp: string;
+  isMutation: boolean;
+}
+
+const MUTATION_ACTIONS = new Set([
+  'CREATE', 'UPDATE', 'DELETE', 'PATCH', 'PUBLISH', 'UNPUBLISH', 'ARCHIVE',
+  'REGISTER', 'UPSERT', 'DEPRECATE', 'ACTIVATE', 'DEACTIVATE',
+  'ADD_DOCUMENT', 'DELETE_DOCUMENT', 'CREATED', 'UPDATED', 'DELETED',
+  'journey.created', 'journey.updated', 'journey.deleted', 'version.created', 'version.published',
+  'component.created', 'component.updated', 'component.deleted', 'version.created',
+]);
+
+function isMutationAction(action: string): boolean {
+  if (MUTATION_ACTIONS.has(action)) return true;
+  const lower = action.toLowerCase();
+  return lower.includes('create') || lower.includes('update') || lower.includes('delete') ||
+    lower.includes('register') || lower.includes('publish') || lower.includes('upsert');
+}
+
+function normalizeCapability(e: any): UnifiedAuditEvent {
+  return {
+    id: e.audit_id, source: 'capability', action: e.action,
+    actorId: e.actor_id || '', actorRole: e.actor_type || '',
+    entityType: e.entity_type || '', entityId: e.entity_id || '', entityLabel: e.entity_id || '',
+    beforeJson: e.before_json || null, afterJson: e.after_json || null,
+    metadata: e.metadata_json || null, timestamp: e.created_at,
+    isMutation: isMutationAction(e.action),
+  };
+}
+
+function normalizeResource(e: any): UnifiedAuditEvent {
+  return {
+    id: e.id, source: 'resource', action: e.event_type,
+    actorId: e.actor || '', actorRole: e.actor_role || '',
+    entityType: 'resource', entityId: e.resource_key || '', entityLabel: e.resource_key || '',
+    beforeJson: null, afterJson: null,
+    metadata: e.payload_json || null, timestamp: e.created_at,
+    isMutation: isMutationAction(e.event_type),
+  };
+}
+
+function normalizeJourney(e: any): UnifiedAuditEvent {
+  return {
+    id: e.id, source: 'journey', action: e.event_type,
+    actorId: e.actor || '', actorRole: e.actor_role || '',
+    entityType: 'journey', entityId: e.journey_id || '', entityLabel: e.journey_id || '',
+    beforeJson: null, afterJson: null,
+    metadata: e.payload_json || null, timestamp: e.created_at,
+    isMutation: isMutationAction(e.event_type),
+  };
+}
+
+function normalizeUIComponent(e: any): UnifiedAuditEvent {
+  return {
+    id: e.id, source: 'ui-component', action: e.event_type,
+    actorId: e.actor || '', actorRole: e.actor_role || '',
+    entityType: 'ui-component', entityId: e.component_id || '', entityLabel: e.component_id || '',
+    beforeJson: null, afterJson: null,
+    metadata: e.payload_json || null, timestamp: e.created_at,
+    isMutation: isMutationAction(e.event_type),
+  };
+}
+
+function normalizeKB(e: any): UnifiedAuditEvent {
+  return {
+    id: e.id, source: 'knowledge-base', action: e.action,
+    actorId: e.actor || '', actorRole: e.actor_role || '',
+    entityType: e.entity_type || '', entityId: e.entity_id || '', entityLabel: e.entity_label || '',
+    beforeJson: e.before_json || null, afterJson: e.after_json || null,
+    metadata: null, timestamp: e.created_at,
+    isMutation: isMutationAction(e.action),
+  };
+}
+
+export async function fetchAllAuditEvents(params?: { from?: string; to?: string }): Promise<UnifiedAuditEvent[]> {
+  const qs = new URLSearchParams();
+  if (params?.from) qs.set('from', params.from);
+  if (params?.to) qs.set('to', params.to);
+  const q = qs.toString() ? `?${qs.toString()}` : '';
+
+  const [cap, res, jrn, ui, kb] = await Promise.all([
+    request(`${API_PROXY}/registry/audit${q}`).then((d: any) => (d.items || []).map(normalizeCapability)).catch(() => []),
+    request(`${API_PROXY}/resource/audit${q}`).then((d: any) => (d.items || []).map(normalizeResource)).catch(() => []),
+    request(`${API_PROXY}/journey/api/audit${q}`).then((d: any) => (d.items || []).map(normalizeJourney)).catch(() => []),
+    request(`${API_PROXY}/uicomponents/audit${q}`).then((d: any) => (d.items || []).map(normalizeUIComponent)).catch(() => []),
+    request(`${API_PROXY}/context/api/kb-audit${q}`).then((d: any) => (d.items || []).map(normalizeKB)).catch(() => []),
+  ]);
+
+  const all = [...cap, ...res, ...jrn, ...ui, ...kb];
+  all.sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
+  return all;
+}
+
+/* ─── API Catalog (Dynamic) ─────────────────────────────────────────────────── */
+
+export async function fetchApiCatalogServices(params?: { status?: string; q?: string }) {
+  const qs = new URLSearchParams();
+  if (params?.status) qs.set('status', params.status);
+  if (params?.q) qs.set('q', params.q);
+  const search = qs.toString() ? `?${qs.toString()}` : '';
+  return request(`${API_PROXY}/context/api/api-catalog/services${search}`);
+}
+
+export async function fetchApiCatalogService(id: string) {
+  return request(`${API_PROXY}/context/api/api-catalog/services/${id}`);
+}
+
+export async function createApiCatalogService(payload: Record<string, unknown>) {
+  const res = await fetch(`${API_PROXY}/context/api/api-catalog/services`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
+  });
+  const body = await parseJson(res);
+  if (!res.ok) throw new Error(body.message || 'Failed to create service');
+  return body;
+}
+
+export async function updateApiCatalogService(id: string, payload: Record<string, unknown>) {
+  const res = await fetch(`${API_PROXY}/context/api/api-catalog/services/${id}`, {
+    method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
+  });
+  const body = await parseJson(res);
+  if (!res.ok) throw new Error(body.message || 'Failed to update service');
+  return body;
+}
+
+export async function deleteApiCatalogService(id: string) {
+  const res = await fetch(`${API_PROXY}/context/api/api-catalog/services/${id}`, { method: 'DELETE' });
+  const body = await parseJson(res);
+  if (!res.ok) throw new Error(body.message || 'Failed to delete service');
+  return body;
+}
+
+export async function addApiCatalogEndpoint(serviceId: string, payload: Record<string, unknown>) {
+  const res = await fetch(`${API_PROXY}/context/api/api-catalog/services/${serviceId}/endpoints`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
+  });
+  const body = await parseJson(res);
+  if (!res.ok) throw new Error(body.message || 'Failed to add endpoint');
+  return body;
+}
+
+export async function updateApiCatalogEndpoint(endpointId: string, payload: Record<string, unknown>) {
+  const res = await fetch(`${API_PROXY}/context/api/api-catalog/endpoints/${endpointId}`, {
+    method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
+  });
+  const body = await parseJson(res);
+  if (!res.ok) throw new Error(body.message || 'Failed to update endpoint');
+  return body;
+}
+
+export async function deleteApiCatalogEndpoint(endpointId: string) {
+  const res = await fetch(`${API_PROXY}/context/api/api-catalog/endpoints/${endpointId}`, { method: 'DELETE' });
+  const body = await parseJson(res);
+  if (!res.ok) throw new Error(body.message || 'Failed to delete endpoint');
+  return body;
+}
+
+export async function discoverApi(url: string) {
+  const res = await fetch(`${API_PROXY}/context/api/api-catalog/discover`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url }),
+  });
+  const body = await parseJson(res);
+  if (!res.ok) throw new Error(body.message || 'Discovery failed');
   return body;
 }
 
