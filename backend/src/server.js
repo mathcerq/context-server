@@ -3628,10 +3628,6 @@ app.delete('/eoiw/sessions/cleanup', async (req, res) => {
       [days]
     );
 
-    if (targets.length === 0) {
-      return res.json({ deleted: 0, mcp_sessions_deleted: 0, message: `Nenhuma sessao com mais de ${days} dias.` });
-    }
-
     if (dryRun) {
       return res.json({
         dry_run: true,
