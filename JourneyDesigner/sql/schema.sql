@@ -8,6 +8,10 @@ DO $$ BEGIN
   CREATE TYPE journey_stage_type AS ENUM ('START', 'NORMAL', 'END');
 EXCEPTION WHEN duplicate_object THEN NULL; END $$;
 
+DO $$ BEGIN
+  ALTER TYPE journey_stage_type ADD VALUE IF NOT EXISTS 'DECISION';
+EXCEPTION WHEN others THEN NULL; END $$;
+
 CREATE OR REPLACE FUNCTION set_updated_at()
 RETURNS trigger AS $$
 BEGIN

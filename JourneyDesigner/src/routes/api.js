@@ -236,6 +236,7 @@ router.get('/journeys', async (req, res) => {
           p.name AS product_name,
           j.description,
           j.owner_team,
+          j.assistant_id,
           j.created_at,
           j.updated_at
         FROM journeys j
@@ -503,7 +504,7 @@ router.put('/journeys/:journeyId/versions/:versionId', async (req, res) => {
       [req.params.versionId, req.params.journeyId]
     );
     if (!current.rowCount) return res.status(404).json({ message: 'Version not found' });
-    if (current.rows[0].status !== 'DRAFT') return res.status(400).json({ message: 'Only DRAFT version can be updated' });
+    if (!['DRAFT', 'DEPRECATED'].includes(current.rows[0].status)) return res.status(400).json({ message: 'Only DRAFT or DEPRECATED versions can be updated' });
 
     const client = await pool.connect();
     try {
@@ -774,7 +775,9 @@ async function resolveJourneyInternal(payload, req, simulation = false) {
     stage: {
       stageKey: stage.stageKey,
       stageName: stage.stageName,
-      stageType: stage.stageType
+      stageType: stage.stageType,
+      llmAssist: stage.llmAssist || false,
+      promptTemplate: stage.promptTemplate || null
     },
     executionBlueprint: {
       steps,

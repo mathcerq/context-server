@@ -1863,6 +1863,122 @@ Return ONLY the JSON object matching the schema. No markdown, no explanation.`;
   }
 });
 
+// ─── UI Component: AI Generate (full component from capability) ──────────────
+
+const UI_CATEGORY_GUIDANCE = {
+  FORM: 'Gere um formulário com campos de entrada. Layout: seções FORM + ACTION_BAR. Ações: submit e cancel.',
+  TABLE: 'Gere uma tabela de dados. Schema: propriedades representando colunas. Layout: seção TABLE. Ações: visualizar detalhes.',
+  KPI_DASHBOARD: 'Gere um dashboard de KPIs. Schema: campos numéricos para indicadores e períodos. Layout: seções KPI agrupando métricas + HEADER para contexto.',
+  DETAIL_VIEW: 'Gere uma tela de detalhe (somente leitura). Schema: campos de exibição. Layout: seções DETAIL.',
+  WIZARD: 'Gere um wizard multi-etapa. Schema: campos para cada etapa. Layout: múltiplas seções ordenadas + ACTION_BAR.',
+  CONFIRMATION: 'Gere uma tela de confirmação. Schema: campos de resumo. Layout: DETAIL + ACTION_BAR com confirmar/cancelar.',
+  SUMMARY: 'Gere uma tela de resumo com dados agregados. Layout: HEADER + KPI + DETAIL.',
+  CHAT_CARD: 'Gere um card compacto para chat. Schema minimalista com campos de mensagem/status.',
+  CUSTOM: 'Gere um componente genérico baseado nos dados de saída da capability.',
+};
+
+app.post('/api/ui-components/generate', async (req, res) => {
+  try {
+    const { componentId, llmResourceKey } = req.body;
+    if (!componentId || !llmResourceKey) {
+      return res.status(400).json({ message: 'componentId and llmResourceKey are required' });
+    }
+
+    // 1. Fetch component metadata from UIComponentRegistry
+    const compRes = await fetch(
+      `${INTERNAL_SERVICE_MAP.uicomponents}/api/components/${encodeURIComponent(componentId)}`,
+      { headers: { 'x-role': 'admin' } }
+    );
+    if (!compRes.ok) return res.status(404).json({ message: 'Component not found in UIComponentRegistry' });
+    const component = await compRes.json();
+
+    if (!component.capability_key) {
+      return res.status(400).json({ message: 'Component has no linked capability_key. Set one before generating.' });
+    }
+
+    // 2. Fetch capability output_schema from CapabilityRegistry
+    let outputSchema = {};
+    let inputSchema = {};
+    try {
+      const capRes = await fetch(
+        `${INTERNAL_SERVICE_MAP.registry}/capabilities/${encodeURIComponent(component.capability_key)}/versions`,
+        { headers: { 'x-role': 'admin' } }
+      );
+      if (capRes.ok) {
+        const capData = await capRes.json();
+        const versions = capData.items || capData || [];
+        const activeVersion = versions.find(v => v.status === 'ACTIVE') || versions[0];
+        if (activeVersion) {
+          outputSchema = activeVersion.output_schema_json || {};
+          inputSchema = activeVersion.input_schema_json || {};
+        }
+      }
+    } catch (capErr) {
+      console.error('Failed to fetch capability versions:', capErr.message);
+    }
+
+    // 3. Build LLM prompt
+    const categoryGuide = UI_CATEGORY_GUIDANCE[component.category] || UI_CATEGORY_GUIDANCE.CUSTOM;
+
+    const systemPrompt = `Você é um designer de UI Components para uma plataforma de atendimento ao cliente.
+Dada a metadata de um componente e o output schema da capability vinculada, gere a configuração completa.
+
+CATEGORIA: ${component.category}
+${categoryGuide}
+
+REGRAS:
+- schema_json deve ser JSON Schema válido: { "type": "object", "properties": {...}, "required": [...] }
+- Mapeie os campos do output_schema da capability para campos de UI apropriados
+- Use labels em português do Brasil
+- ui_contract_json: { "sections": [...] } onde cada section tem "type", "title", "fields"
+- Tipos de section: HEADER, TABLE, KPI, FORM, DETAIL, ACTION_BAR, CUSTOM
+- Cada field em sections deve ter "key" (referência a schema_json.properties) e "label"
+- actions: array de ações com actionKey (kebab-case), label (pt-BR), capabilityKey, style (primary/secondary/danger), confirmationRequired, displayOrder
+- bindings: array com domainCode, capabilityCode, priority
+
+Retorne APENAS JSON:
+{
+  "schema_json": { "type": "object", "properties": {...}, "required": [...] },
+  "ui_contract_json": { "sections": [{ "type": "...", "title": "...", "fields": [{ "key": "...", "label": "..." }] }] },
+  "actions": [{ "actionKey": "...", "label": "...", "capabilityKey": "...", "style": "primary", "confirmationRequired": false, "displayOrder": 10 }],
+  "bindings": [{ "domainCode": "...", "capabilityCode": "...", "priority": 10 }]
+}`;
+
+    const userPrompt = `Gere a configuração completa:
+
+Componente: ${component.name}
+Código: ${component.component_code}
+Categoria: ${component.category}
+Domínio: ${component.domain}
+Descrição: ${component.description || 'N/A'}
+Capability: ${component.capability_key}
+
+Output Schema da Capability:
+${JSON.stringify(outputSchema, null, 2)}
+${Object.keys(inputSchema).length > 0 ? `\nInput Schema da Capability:\n${JSON.stringify(inputSchema, null, 2)}` : ''}`;
+
+    // 4. Call LLM
+    const result = await callLLM(llmResourceKey, [
+      { role: 'system', content: systemPrompt },
+      { role: 'user', content: userPrompt }
+    ]);
+
+    // 5. Normalize and return
+    const generated = {
+      schema_json: result.schema_json || { type: 'object', properties: {}, required: [] },
+      ui_contract_json: result.ui_contract_json || { sections: [] },
+      actions: Array.isArray(result.actions) ? result.actions : [],
+      bindings: Array.isArray(result.bindings) ? result.bindings : [],
+    };
+    if (!generated.schema_json.type) generated.schema_json.type = 'object';
+    if (!generated.schema_json.properties) generated.schema_json.properties = {};
+
+    return res.json(generated);
+  } catch (error) {
+    return res.status(500).json({ message: 'UI Component generation failed', error: error.message });
+  }
+});
+
 // ─── Tools: CRUD ──────────────────────────────────────────────────────────────
 
 app.get('/api/tools', async (req, res) => {
@@ -2098,23 +2214,26 @@ app.post('/api/tools/chat', async (req, res) => {
     const messages = [
       {
         role: 'system',
-        content: `Você é um assistente de atendimento ao cliente com acesso a tools MCP. Analise a mensagem do usuário e decida qual tool executar.
+        content: `Você é um roteador de tools MCP. Sua ÚNICA função é selecionar qual tool executar e extrair parâmetros. Você NÃO deve gerar respostas próprias.
 
 TOOLS DISPONÍVEIS:
 ${toolCatalog}
 
 INSTRUÇÕES:
 - Analise a mensagem e selecione a tool mais adequada
-- Extraia os parâmetros necessários da mensagem (CPF, IDs, filtros, etc.)
+- SEMPRE tente encontrar uma tool que se aplique antes de desistir
+- Para perguntas, dúvidas, FAQ ou consultas de conhecimento: use tools de busca/search (como searchKnowledgeBase)
+- Extraia os parâmetros necessários da mensagem (CPF, IDs, filtros, termos de busca, etc.)
 - Se a mensagem contém um CPF (formato XXX.XXX.XXX-XX ou só números), extraia-o
 - Se a tool precisa de parâmetros que não foram fornecidos, retorne action "ask" pedindo os dados
 - Para tools com path params como :cpf ou :customerId, coloque no campo "pathParams"
 - Para tools POST, coloque dados no campo "body"
 - Para tools GET com query params, coloque no campo "queryParams"
+- Para tools de busca/search, use o texto da pergunta do usuário como query no body
 
 RESPONDA em JSON com:
 {
-  "action": "execute" | "ask" | "chat",
+  "action": "execute" | "ask" | "no_tool",
   "tool": "toolName",
   "pathParams": { "cpf": "123.456.789-01" },
   "queryParams": { "status": "ACTIVE" },
@@ -2123,7 +2242,7 @@ RESPONDA em JSON com:
   "question": "Pergunta se action=ask"
 }
 
-Se nenhuma tool se aplica, use action "chat" e responda normalmente em "summary".`
+IMPORTANTE: Se nenhuma tool se aplica, use action "no_tool". NÃO invente respostas. NÃO responda perguntas do usuário com seu próprio conhecimento.`
       },
       ...history.map(h => ({ role: h.role, content: h.content })),
       { role: 'user', content: message }
@@ -2131,11 +2250,22 @@ Se nenhuma tool se aplica, use action "chat" e responda normalmente em "summary"
 
     const llmResponse = await callLLM(llmResourceKey, messages);
 
-    // 4. If action is not "execute", return LLM response directly
+    // 4. If action is "ask", return the question to the user
+    if (llmResponse.action === 'ask') {
+      return res.json({
+        action: 'ask',
+        summary: llmResponse.question || llmResponse.summary || 'Preciso de mais informações. Pode detalhar?',
+        toolName: null,
+        parameters: null,
+        result: null,
+      });
+    }
+
+    // 4b. GUARDRAIL: If no tool selected, block LLM from answering on its own
     if (llmResponse.action !== 'execute' || !llmResponse.tool) {
       return res.json({
-        action: llmResponse.action || 'chat',
-        summary: llmResponse.summary || llmResponse.question || 'Não entendi. Pode reformular?',
+        action: 'no_tool',
+        summary: 'Nenhuma tool disponível para responder essa solicitação. Verifique as tools cadastradas ou reformule a pergunta.',
         toolName: null,
         parameters: null,
         result: null,
@@ -2827,11 +2957,27 @@ async function resolveUIComponent({ domainCode, productKey, journeyCode, stageCo
 // Helper: build V2 UI response block from UI resolver result + capability data
 function buildUIBlock(uiResult, capabilityOutputs, actions) {
   if (!uiResult || (!uiResult.component && !uiResult.component_code)) {
+    // Auto-generate smart contract from data shape
+    const sections = [];
+    const headerFields = [];
+    const labelOf = (k) => k.replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
+    for (const [key, val] of Object.entries(capabilityOutputs || {})) {
+      if (Array.isArray(val) && val.length > 0 && typeof val[0] === 'object') {
+        const cols = Object.keys(val[0]).filter(k => typeof val[0][k] !== 'object');
+        sections.push({ type: 'TABLE', title: labelOf(key), fields: cols.map(k => ({ key: k, label: labelOf(k) })), data_key: key });
+      } else if (typeof val === 'object' && val !== null && !Array.isArray(val)) {
+        sections.push({ type: 'DETAIL', title: labelOf(key), fields: Object.keys(val).filter(k => typeof val[k] !== 'object').map(k => ({ key: `${key}.${k}`, label: labelOf(k) })) });
+      } else {
+        headerFields.push({ key, label: labelOf(key) });
+      }
+    }
+    if (headerFields.length > 0) sections.unshift({ type: 'HEADER', fields: headerFields });
+    if (sections.length === 0) sections.push({ type: 'DETAIL', fields: Object.keys(capabilityOutputs || {}).map(k => ({ key: k, label: k })) });
     return {
-      component: 'GenericFallbackPanel',
+      component: 'AutoPanel',
       version: '1.0.0',
       schema: {},
-      contract: { sections: [{ type: 'DETAIL', fields: Object.keys(capabilityOutputs || {}).map(k => ({ key: k, label: k })) }] },
+      contract: { sections },
       data: capabilityOutputs || {},
       actions: actions || [],
       resolver_score: 0
@@ -2964,7 +3110,8 @@ app.post('/api/v2/mcp-apps/:appId/sessions/:sessionId/message', async (req, res)
       ? `\nPRODUTOS DO CLIENTE:\n${customerProducts.map(p => `- ${p.product_name} (${p.status})`).join('\n')}`
       : '';
 
-    const classificationPrompt = mcpApp.intent_prompt_template || mcpApp.system_prompt || `Você é um classificador de intenções para atendimento ao cliente de telecomunicações.
+    const appContext = mcpApp.intent_prompt_template || mcpApp.system_prompt || '';
+    const classificationPrompt = `Você é um classificador de intenções para atendimento ao cliente.
 Analise a mensagem e retorne APENAS JSON com:
 {
   "intent": "string (ex: suporte_fibra, consulta_fatura, segunda_via, cancelamento, upgrade_plano, listar_chamados)",
@@ -2973,8 +3120,10 @@ Analise a mensagem e retorne APENAS JSON com:
   "confidence": 0.0-1.0
 }
 Domínio: ${domainCode}.${journeyList}${productList}
+${appContext ? `\nCONTEXTO DO APLICATIVO: ${appContext}` : ''}
 Se a mensagem for uma saudação ou não tiver intenção clara, use intent "greeting" com confidence 0.3.
-IMPORTANTE: Se o cliente tem produtos que se relacionam com uma jornada disponível, infira o product_key mesmo que o cliente não mencione o produto explicitamente.`;
+IMPORTANTE: Se o cliente tem produtos que se relacionam com uma jornada disponível, infira o product_key mesmo que o cliente não mencione o produto explicitamente.
+Se não houver jornadas disponíveis mas a intenção for clara, retorne o intent com confidence alta e product_key null.`;
 
     let intentResult;
     const classificationStart = Date.now();
@@ -3002,11 +3151,15 @@ IMPORTANTE: Se o cliente tem produtos que se relacionam com uma jornada disponí
         intent: intentResult.intent, confidence: intentResult.confidence, entities: intentResult.entities,
         product_key: intentResult.product_key, product_key_source: intentResult._product_key_source || 'llm'
       }, Date.now() - classificationStart);
+      if (memory) memory.logOperationalEvent(session.id, 'llm.intent_classification', {
+        intent: intentResult.intent, confidence: intentResult.confidence, entities: intentResult.entities
+      }, Date.now() - classificationStart).catch(() => {});
     } catch (llmErr) {
       const fallbackMsg = `Não consegui processar sua mensagem. Erro: ${llmErr.message}`;
       const newHistory = [...history, { role: 'user', content: message }, { role: 'assistant', content: fallbackMsg }];
       await pool.query('UPDATE mcp_sessions SET history_json = $2::jsonb, updated_at = NOW() WHERE id = $1', [session.id, JSON.stringify(newHistory)]);
       await logAppEvent(session.id, 'intent_detected', { error: llmErr.message }, Date.now() - classificationStart);
+      if (memory) memory.logOperationalEvent(session.id, 'llm.intent_classification', { error: llmErr.message }, Date.now() - classificationStart).catch(() => {});
       return res.json({ session_id: session.id, chat_message: fallbackMsg, ui: null, journey_state: null, debug: { intent: null, capabilities_executed: [], tools_called: [], ui_resolver_score: 0 } });
     }
 
@@ -3083,25 +3236,111 @@ IMPORTANTE: Se o cliente tem produtos que se relacionam com uma jornada disponí
           stage_name: journeyResult.stage?.stageName,
           steps_count: journeyResult.executionBlueprint?.steps?.length || 0
         }, Date.now() - journeyStart);
+        if (memory) memory.logOperationalEvent(session.id, 'journey.resolved', {
+          journeyId: journeyResult.journey?.id, journeyName: journeyResult.journey?.journeyName,
+          stageKey: journeyResult.stage?.stageKey, stageName: journeyResult.stage?.stageName,
+          stepsCount: journeyResult.executionBlueprint?.steps?.length || 0
+        }, Date.now() - journeyStart).catch(() => {});
       }
     } catch (journeyErr) {
       console.error('V2 journey resolve error:', journeyErr.message);
+      if (memory) memory.logOperationalEvent(session.id, 'journey.resolve_failed', { error: journeyErr.message }).catch(() => {});
     }
 
-    // Auto-advance through START/empty stages (no capabilities to execute)
-    if (journeyResult?.stage?.stageType === 'START' || (journeyResult?.executionBlueprint?.steps?.length === 0 && journeyResult?.executionBlueprint?.transitionCandidates?.length)) {
-      const nextStage = journeyResult.executionBlueprint.transitionCandidates.find(t => t.conditionPass);
-      if (nextStage) {
-        try {
-          const advanceRes = await fetch(`${INTERNAL_SERVICE_MAP.journey}/api/journey/resolve`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', 'x-role': 'admin', 'x-actor-id': 'mcp-app-v2' },
-            body: JSON.stringify({ domain: domainCode, productKey, actorRole: 'agent', channel: session.channel || 'web', intent: intentResult.intent, stageHint: nextStage.to, context: { cpf: session.customer_cpf, ...(session.context_json || {}), ...intentResult.entities } }),
-            signal: AbortSignal.timeout(10000)
-          });
-          if (advanceRes.ok) journeyResult = await advanceRes.json();
-        } catch {}
+    // ── Stage-level LLM classification (Human in the Loop) ──────────────────
+    let stageClassification = null;
+    const isReturningToStage = session.current_stage_key &&
+      session.current_stage_key === journeyResult?.stage?.stageKey;
+
+    if (isReturningToStage &&
+        journeyResult?.stage?.llmAssist &&
+        journeyResult?.stage?.promptTemplate) {
+      try {
+        const stageClassStart = Date.now();
+        const stageMessages = [
+          {
+            role: 'system',
+            content: `${journeyResult.stage.promptTemplate}\n\nRESPONDA APENAS em JSON.`
+          },
+          ...history.slice(-6).map(h => ({ role: h.role, content: h.content })),
+          { role: 'user', content: message }
+        ];
+
+        stageClassification = await callLLM(mcpApp.llm_resource_key, stageMessages);
+
+        if (memory) memory.logOperationalEvent(session.id, 'stage.classification', {
+          stageKey: journeyResult.stage.stageKey,
+          classification: stageClassification
+        }, Date.now() - stageClassStart).catch(() => {});
+
+        // Enrich context with classification result
+        const enrichedContext = {
+          cpf: session.customer_cpf,
+          ...(session.context_json || {}),
+          ...intentResult.entities,
+          ...stageClassification
+        };
+
+        // Re-resolve journey with enriched context to re-evaluate transitions
+        const reResolveRes = await fetch(`${INTERNAL_SERVICE_MAP.journey}/api/journey/resolve`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'x-role': 'admin', 'x-actor-id': 'mcp-app-v2' },
+          body: JSON.stringify({
+            domain: domainCode, productKey,
+            actorRole: 'agent', channel: session.channel || 'web',
+            intent: intentResult.intent,
+            stageHint: journeyResult.stage.stageKey,
+            context: enrichedContext
+          }),
+          signal: AbortSignal.timeout(10000)
+        });
+
+        if (reResolveRes.ok) {
+          const reResolved = await reResolveRes.json();
+          const passedTransition = reResolved.executionBlueprint?.transitionCandidates?.find(t => t.conditionPass);
+          if (passedTransition) {
+            // Transition condition passed — advance to next stage
+            const advRes = await fetch(`${INTERNAL_SERVICE_MAP.journey}/api/journey/resolve`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json', 'x-role': 'admin', 'x-actor-id': 'mcp-app-v2' },
+              body: JSON.stringify({
+                domain: domainCode, productKey,
+                actorRole: 'agent', channel: session.channel || 'web',
+                intent: intentResult.intent,
+                stageHint: passedTransition.to,
+                context: enrichedContext
+              }),
+              signal: AbortSignal.timeout(10000)
+            });
+            if (advRes.ok) journeyResult = await advRes.json();
+          }
+        }
+      } catch (err) {
+        console.error('Stage classification error:', err.message);
+        // Fallback: continue with original resolve (non-blocking)
       }
+    }
+
+    // Auto-advance through START/DECISION/empty stages (no capabilities to execute)
+    let advanceCount = 0;
+    while (advanceCount < 5 && journeyResult?.executionBlueprint?.transitionCandidates?.length && (
+      journeyResult?.stage?.stageType === 'START' ||
+      journeyResult?.stage?.stageType === 'DECISION' ||
+      journeyResult?.executionBlueprint?.steps?.length === 0
+    )) {
+      const nextStage = journeyResult.executionBlueprint.transitionCandidates.find(t => t.conditionPass);
+      if (!nextStage) break;
+      try {
+        const advanceRes = await fetch(`${INTERNAL_SERVICE_MAP.journey}/api/journey/resolve`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'x-role': 'admin', 'x-actor-id': 'mcp-app-v2' },
+          body: JSON.stringify({ domain: domainCode, productKey, actorRole: 'agent', channel: session.channel || 'web', intent: intentResult.intent, stageHint: nextStage.to, context: { cpf: session.customer_cpf, ...(session.context_json || {}), ...intentResult.entities } }),
+          signal: AbortSignal.timeout(10000)
+        });
+        if (advanceRes.ok) journeyResult = await advanceRes.json();
+        else break;
+      } catch { break; }
+      advanceCount++;
     }
 
     // If no journey found and fallback configured, try fallback
@@ -3158,9 +3397,13 @@ IMPORTANTE: Se o cliente tem produtos que se relacionam com uma jornada disponí
           await logAppEvent(session.id, 'capability_completed', {
             capability_key: step.capabilityKey, status: capEntry.status, duration_ms: capDuration
           }, capDuration);
+          if (memory) memory.logOperationalEvent(session.id, capEntry.status === 'SUCCEEDED' ? 'capability.executed' : 'capability.failed', {
+            capabilityKey: step.capabilityKey, duration_ms: capDuration
+          }, capDuration).catch(() => {});
         } catch (execErr) {
           capabilities.push({ capabilityKey: step.capabilityKey, status: 'FAILED', error: execErr.message });
           await logAppEvent(session.id, 'capability_completed', { capability_key: step.capabilityKey, status: 'FAILED', error: execErr.message }, Date.now() - capStart);
+          if (memory) memory.logOperationalEvent(session.id, 'capability.failed', { capabilityKey: step.capabilityKey, error: execErr.message }).catch(() => {});
         }
       }
     }
@@ -3267,7 +3510,7 @@ IMPORTANTE: Se o cliente tem produtos que se relacionam com uma jornada disponí
       { role: 'user', content: message },
       { role: 'assistant', content: chatMessage, meta: { intent: intentResult, capabilities: capabilities.map(c => ({ key: c.capabilityKey, status: c.status })) } }
     ];
-    const newContext = { ...(session.context_json || {}), ...capabilityOutputs, _last_product_key: productKey };
+    const newContext = { ...(session.context_json || {}), ...capabilityOutputs, ...(stageClassification || {}), _last_product_key: productKey };
     const newStageKey = journeyResult?.stage?.stageKey || session.current_stage_key;
     const newJourneyId = journeyResult?.journey?.id || session.current_journey_id;
 
@@ -4346,6 +4589,8 @@ app.get('/eoiw/sessions', async (req, res) => {
     if (req.query.status) { conditions.push(`status = $${idx++}`); params.push(req.query.status); }
     if (req.query.channel) { conditions.push(`channel = $${idx++}`); params.push(req.query.channel); }
     if (req.query.product_key) { conditions.push(`product_key = $${idx++}`); params.push(req.query.product_key); }
+    if (req.query.date_from) { conditions.push(`started_at >= $${idx++}`); params.push(req.query.date_from); }
+    if (req.query.date_to) { conditions.push(`started_at <= $${idx++}`); params.push(req.query.date_to); }
 
     const where = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
     const limit = Math.min(Number(req.query.limit) || 50, 200);
