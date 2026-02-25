@@ -39,7 +39,7 @@ interface StageCapability {
 interface GraphStage {
   stageKey: string;
   stageName: string;
-  stageType: 'START' | 'NORMAL' | 'END';
+  stageType: 'START' | 'NORMAL' | 'END' | 'DECISION';
   description: string;
   entryRules: Record<string, unknown>;
   exitRules: Record<string, unknown>;
@@ -72,7 +72,7 @@ interface CatalogCapability {
   status: string;
 }
 
-type StageType = 'START' | 'NORMAL' | 'END';
+type StageType = 'START' | 'NORMAL' | 'END' | 'DECISION';
 
 /* ─── Conversion ───────────────────────────────────────────────────────────── */
 
@@ -135,12 +135,14 @@ const TYPE_STYLES: Record<string, { border: string; bg: string; icon: string; co
   START: { border: 'border-emerald-500/60', bg: 'bg-emerald-500/10', icon: '▶', color: 'text-emerald-400', glow: 'shadow-emerald-500/20' },
   NORMAL: { border: 'border-indigo-500/60', bg: 'bg-[#141627]', icon: '◆', color: 'text-indigo-400', glow: 'shadow-indigo-500/20' },
   END: { border: 'border-rose-500/60', bg: 'bg-rose-500/10', icon: '■', color: 'text-rose-400', glow: 'shadow-rose-500/20' },
+  DECISION: { border: 'border-amber-500/60', bg: 'bg-amber-500/10', icon: '◇', color: 'text-amber-400', glow: 'shadow-amber-500/20' },
 };
 
 const STAGE_DEFAULTS: Record<StageType, { name: string; description: string }> = {
   START: { name: 'Start', description: '' },
   NORMAL: { name: 'New Stage', description: '' },
   END: { name: 'End', description: '' },
+  DECISION: { name: 'Decision', description: '' },
 };
 
 function StageNode({ data, selected }: NodeProps) {
@@ -163,6 +165,11 @@ function StageNode({ data, selected }: NodeProps) {
             {data.executionType && <span className="text-[10px] text-slate-500">{data.executionType}</span>}
           </div>
         )}
+        {data.stageType === 'DECISION' && (
+          <div className="mt-1.5">
+            <span className="text-[10px] text-amber-300 font-medium">if / else</span>
+          </div>
+        )}
       </div>
 
       {data.stageType !== 'END' && <Handle type="source" position={Position.Bottom} className="!bg-indigo-500 !border-[#0b0d1a]" />}
@@ -176,6 +183,7 @@ function StagePalette({ readOnly }: { readOnly: boolean }) {
   const stageTypes: { type: StageType; label: string }[] = [
     { type: 'START', label: 'Start' },
     { type: 'NORMAL', label: 'Stage' },
+    { type: 'DECISION', label: 'Decision' },
     { type: 'END', label: 'End' },
   ];
 
@@ -330,7 +338,7 @@ function StageConfigPanel({ node, catalog, onUpdate, onClose, onDelete, readOnly
               <div className="mb-3 p-2 rounded-lg bg-slate-800/60 border border-slate-700/50 space-y-2">
                 <input value={capSearch} onChange={(e) => setCapSearch(e.target.value)} placeholder="Search capabilities..."
                   className="w-full rounded px-2 py-1.5 bg-slate-900 text-slate-200 border border-slate-700 text-xs focus:outline-none" />
-                <div className="max-h-32 overflow-y-auto space-y-1">
+                <div className="max-h-60 overflow-y-auto space-y-1">
                   {filteredCatalog.map((c) => (
                     <button key={c.capability_key} onClick={() => { addCap(c.capability_key); setShowAddCap(false); setCapSearch(''); }}
                       className="w-full text-left px-2 py-1.5 rounded hover:bg-slate-700/60 text-xs text-slate-200 transition-colors truncate">
@@ -396,6 +404,19 @@ function StageConfigPanel({ node, catalog, onUpdate, onClose, onDelete, readOnly
                 className="w-full mt-2 rounded px-3 py-2 bg-slate-900 text-slate-100 border border-slate-700 text-xs focus:outline-none focus:ring-1 focus:ring-cyan-500/50 disabled:opacity-50"
               />
             )}
+          </div>
+        )}
+
+        {/* Decision info */}
+        {d.stageType === 'DECISION' && (
+          <div className="rounded-lg border border-amber-500/20 bg-amber-500/5 p-3">
+            <h4 className="text-xs font-semibold text-amber-300 mb-1.5">Conditional Branching</h4>
+            <p className="text-[10px] text-slate-400 leading-relaxed">
+              This node routes the flow based on context data. Connect multiple outgoing edges and set conditions on each (click an edge to edit).
+            </p>
+            <p className="text-[10px] text-slate-500 mt-1.5">
+              Priority 0 = primary path. Higher priority = fallback. Empty condition = always pass (default branch).
+            </p>
           </div>
         )}
 
@@ -494,6 +515,7 @@ function AddStageDropdown({ onAdd }: { onAdd: (type: StageType) => void }) {
   const items: { type: StageType; label: string }[] = [
     { type: 'START', label: 'Start' },
     { type: 'NORMAL', label: 'Stage' },
+    { type: 'DECISION', label: 'Decision' },
     { type: 'END', label: 'End' },
   ];
 
@@ -557,7 +579,7 @@ function EditorInner({ journeyId }: { journeyId: string }) {
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [deleting, setDeleting] = useState(false);
 
-  const readOnly = version?.status !== 'DRAFT';
+  const readOnly = version?.status !== 'DRAFT' && version?.status !== 'DEPRECATED';
 
   // Load data
   useEffect(() => {
@@ -667,7 +689,7 @@ function EditorInner({ journeyId }: { journeyId: string }) {
     if (readOnly) return;
 
     const stageType = e.dataTransfer.getData('application/reactflow-stage-type') as StageType;
-    if (!stageType || !['START', 'NORMAL', 'END'].includes(stageType)) return;
+    if (!stageType || !['START', 'NORMAL', 'END', 'DECISION'].includes(stageType)) return;
 
     const bounds = reactFlowWrapper.current?.getBoundingClientRect();
     if (!bounds) return;

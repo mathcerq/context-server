@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Pencil } from 'lucide-react';
 import { useQuery } from '@/hooks/use-query';
-import { fetchJourney, createJourneyVersion, validateJourneyVersion, publishJourneyVersion, updateJourney, deleteJourney, deprecateJourneyVersion } from '@/lib/api';
+import { fetchJourney, fetchJourneyVersion, createJourneyVersion, validateJourneyVersion, publishJourneyVersion, updateJourney, deleteJourney, deprecateJourneyVersion, fetchCapabilityCatalog } from '@/lib/api';
 import { PageHeader } from '@/components/page-header';
 import { StatusBadge } from '@/components/status-badge';
 
@@ -31,13 +31,41 @@ export default function JourneyDetailPage({ params }: { params: { journeyId: str
   const [showEditModal, setShowEditModal] = useState(false);
   const [editForm, setEditForm] = useState({ name: '', domain: '', productKey: '', ownerTeam: '', description: '' });
   const [deprecateVersionId, setDeprecateVersionId] = useState<string | null>(null);
+  const [reactivateVersionId, setReactivateVersionId] = useState<string | null>(null);
+  const [capabilityCatalog, setCapabilityCatalog] = useState<any[]>([]);
+  const [versionCapabilities, setVersionCapabilities] = useState<any[]>([]);
 
   useEffect(() => {
     fetch(`${API_PROXY}/context/api/assistants`)
       .then(r => r.json())
       .then(d => setAssistants(Array.isArray(d) ? d : d.items || []))
       .catch(() => {});
+    fetchCapabilityCatalog()
+      .then(d => setCapabilityCatalog(d.items || []))
+      .catch(() => {});
   }, []);
+
+  // Load capabilities from the latest version graph
+  useEffect(() => {
+    if (!query.data) return;
+    const versions = query.data.versions || [];
+    const target = versions.find((v: any) => v.status === 'ACTIVE') || versions[0];
+    if (!target) return;
+    fetchJourneyVersion(params.journeyId, target.id)
+      .then((v: any) => {
+        const graph = v.graph_json || {};
+        const caps: any[] = [];
+        (graph.stages || []).forEach((stage: any) => {
+          (stage.capabilities || []).forEach((cap: any) => {
+            if (!caps.find(c => c.capability_key === cap.capabilityKey)) {
+              caps.push({ capability_key: cap.capabilityKey, stage_key: stage.stageKey, stage_name: stage.stageName });
+            }
+          });
+        });
+        setVersionCapabilities(caps);
+      })
+      .catch(() => {});
+  }, [query.data, params.journeyId]);
 
   const openEditModal = () => {
     if (!query.data) return;
@@ -124,6 +152,22 @@ export default function JourneyDetailPage({ params }: { params: { journeyId: str
       query.refetch();
       setDeprecateVersionId(null);
       setActionMsg({ ok: true, text: 'Versão desativada.' });
+    } catch (err) {
+      setActionMsg({ ok: false, text: (err as Error).message });
+    } finally {
+      setActionLoading(null);
+    }
+  };
+
+  const handleReactivate = async () => {
+    if (!reactivateVersionId) return;
+    setActionLoading(`reactivate-${reactivateVersionId}`);
+    setActionMsg(null);
+    try {
+      await publishJourneyVersion(params.journeyId, reactivateVersionId);
+      query.refetch();
+      setReactivateVersionId(null);
+      setActionMsg({ ok: true, text: 'Versão reativada com sucesso!' });
     } catch (err) {
       setActionMsg({ ok: false, text: (err as Error).message });
     } finally {
@@ -262,12 +306,20 @@ export default function JourneyDetailPage({ params }: { params: { journeyId: str
                       </button>
                     </>
                   )}
-                  {v.status !== 'DRAFT' && (
+                  {v.status === 'ACTIVE' && (
                     <Link
                       href={`/studio/journeys/${params.journeyId}/editor?versionId=${v.id}`}
                       className="px-3 py-1.5 rounded-md bg-slate-600 text-white text-xs font-semibold hover:bg-slate-500 transition-colors"
                     >
                       View
+                    </Link>
+                  )}
+                  {v.status === 'DEPRECATED' && (
+                    <Link
+                      href={`/studio/journeys/${params.journeyId}/editor?versionId=${v.id}`}
+                      className="px-3 py-1.5 rounded-md bg-cyan-600 text-white text-xs font-semibold hover:bg-cyan-500 transition-colors"
+                    >
+                      Open Editor
                     </Link>
                   )}
                   {v.status === 'ACTIVE' && (
@@ -279,12 +331,59 @@ export default function JourneyDetailPage({ params }: { params: { journeyId: str
                       Desativar
                     </button>
                   )}
+                  {v.status === 'DEPRECATED' && (
+                    <button
+                      onClick={() => setReactivateVersionId(v.id)}
+                      disabled={!!actionLoading}
+                      className="px-3 py-1.5 rounded-md bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 text-xs font-medium disabled:opacity-40 hover:bg-emerald-500/20 transition-colors"
+                    >
+                      Reativar
+                    </button>
+                  )}
                 </div>
               </div>
             ))}
           </div>
         )}
       </div>
+
+      {/* Capabilities used in this journey */}
+      {versionCapabilities.length > 0 && (
+        <div className="card p-5">
+          <h3 className="text-sm font-semibold uppercase tracking-wide mb-4">Capabilities</h3>
+          <div className="space-y-2">
+            {versionCapabilities.map((vc: any) => {
+              const catalogEntry = capabilityCatalog.find((c: any) => c.capability_key === vc.capability_key);
+              const status = catalogEntry?.status || 'UNKNOWN';
+              const isActive = status === 'ACTIVE' || status === 'active';
+              return (
+                <div key={vc.capability_key} className="flex items-center justify-between rounded-xl border border-border px-4 py-3">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2">
+                        <span className="text-sm font-medium text-slate-200">{catalogEntry?.display_name || vc.capability_key}</span>
+                        <span className={`text-[9px] px-1.5 py-0.5 rounded-full font-semibold ${isActive ? 'bg-emerald-500/20 text-emerald-300' : status === 'UNKNOWN' ? 'bg-slate-500/20 text-slate-400' : 'bg-amber-500/20 text-amber-300'}`}>
+                          {status}
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-2 mt-0.5">
+                        <span className="text-[10px] font-mono text-muted">{vc.capability_key}</span>
+                        <span className="text-[10px] text-muted">em <span className="text-slate-400">{vc.stage_name}</span></span>
+                      </div>
+                    </div>
+                  </div>
+                  <Link
+                    href={`/tech/capabilities/${vc.capability_key}`}
+                    className="px-2.5 py-1 rounded-md bg-surface-hover border border-border text-muted text-[10px] hover:text-slate-200 transition-colors shrink-0"
+                  >
+                    Ver
+                  </Link>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       {/* Delete Journey */}
       <div className="flex justify-end">
@@ -376,6 +475,28 @@ export default function JourneyDetailPage({ params }: { params: { journeyId: str
               <button onClick={handleDeprecate} disabled={!!actionLoading}
                 className="px-4 py-2 rounded-md bg-rose-600 text-white text-sm font-semibold disabled:opacity-40 hover:bg-rose-500 transition-colors">
                 {actionLoading ? 'Desativando...' : 'Desativar'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Reactivate Confirmation Modal */}
+      {reactivateVersionId && (
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50" onClick={() => setReactivateVersionId(null)}>
+          <div className="bg-surface-raised border border-border rounded-2xl p-6 w-full max-w-sm space-y-4" onClick={(e) => e.stopPropagation()}>
+            <h2 className="text-lg font-semibold text-slate-100">Reativar Versão?</h2>
+            <p className="text-sm text-muted">
+              A versão será republicada como <strong className="text-emerald-400">ACTIVE</strong>. Qualquer outra versão ativa será automaticamente desativada.
+            </p>
+            <div className="flex gap-2 justify-end pt-2">
+              <button onClick={() => setReactivateVersionId(null)}
+                className="px-4 py-2 rounded-md bg-surface-hover text-muted text-sm hover:text-slate-100 transition-colors">
+                Cancelar
+              </button>
+              <button onClick={handleReactivate} disabled={!!actionLoading}
+                className="px-4 py-2 rounded-md bg-emerald-600 text-white text-sm font-semibold disabled:opacity-40 hover:bg-emerald-500 transition-colors">
+                {actionLoading ? 'Reativando...' : 'Reativar'}
               </button>
             </div>
           </div>

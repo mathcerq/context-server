@@ -16,32 +16,93 @@ export function HowItWorksDashboard() {
         <p>O Dashboard e a visao central da plataforma Buddy. Ele consolida metricas de todos os componentes do ecossistema em KPIs visuais, permitindo acompanhar a saude e evolucao da plataforma em tempo real.</p>
       </Section>
 
-      <Section title="Componentes da Plataforma">
+      <Section title="Arquitetura Interna do Context-Server">
         <Diagram>{`
-┌─────────────────────────────────────────────────────────────┐
-│                    BUDDY PLATFORM                           │
-│                                                             │
-│  ┌───────────┐  ┌───────────┐  ┌──────────────┐           │
-│  │ API       │─→│ MCP Tools │─→│ Capabilities │           │
-│  │ Catalog   │  │           │  │              │           │
-│  └───────────┘  └───────────┘  └──────┬───────┘           │
-│                                        │                    │
-│  ┌────────────┐ ┌───────────┐ ┌───────┴──────┐ ┌────────┐│
-│  │    UI      │→│ Journeys  │→│  MCP Apps    │→│Assistants│
-│  │ Components │ │           │ │              │ │        ││
-│  └────────────┘ └───────────┘ └──────────────┘ └────────┘│
-└─────────────────────────────────────────────────────────────┘
+                    CONTEXT-SERVER  (Node.js / NestJS)
+┌─────────────────────────────────────────────────────────────────┐
+│                                                                 │
+│  ┌──────────────┐  ┌──────────────────────────┐  ┌───────────┐ │
+│  │ Auth Module  │  │  MCP Runtime Orchestrator │  │UI Resolver│ │
+│  │              │  │                           │  │           │ │
+│  │ JWT Valid.   │  │  1. Load Memory Context   │  │ Registry  │ │
+│  │ Role Enforc. │  │  2. Detect Intent (LLM)   │  │ Lookup    │ │
+│  │              │  │  3. Call Journey Engine    │  │ Schema    │ │
+│  └──────────────┘  │  4. Run Capability        │  │ Valid.    │ │
+│                     │  5. Resolve UI Component  │  └───────────┘ │
+│  ┌──────────────┐  │  6. Persist Memory        │                 │
+│  │Session Serv. │  └──────────────────────────┘  ┌───────────┐ │
+│  │              │                                 │Audit &    │ │
+│  │ Sessions     │                                 │Telemetry  │ │
+│  │ Track SLA    │                                 │Logs+Metrics│ │
+│  └──────────────┘                                 └───────────┘ │
+│                                                                 │
+│  ┌──────────────┐    Fetch & Store    ┌───────────────────────┐ │
+│  │Memory Service│ ←────────────────→  │  UI Component         │ │
+│  │              │  UI Comp. Request   │  Registry             │ │
+│  │ Events       │                     │  Components + Version │ │
+│  │ Summary      │                     └───────────────────────┘ │
+│  │ Retention    │                                               │
+│  └──────────────┘                                               │
+└─────────────────────────────────────────────────────────────────┘
+        │                     │                       │
+        ▼                     ▼                       ▼
+┌──────────────┐  ┌───────────────────┐  ┌───────────────────────┐
+│  MEMORY DB   │  │      TOOLS        │  │  CAPABILITY ENGINE    │
+│              │  │                   │  │                       │
+│ Session Data │  │ CRM API           │  │ Execute Tools         │
+│ Event Logs   │  │ Billing API       │  │ Business Logic        │
+│ Persistent   │  │ Network API       │  │                       │
+│ Memory       │  │ External Systems  │  │                       │
+└──────────────┘  └───────────────────┘  └───────────────────────┘
         `}</Diagram>
+        <div className="flex items-center gap-2 mt-2 text-[10px] text-muted">
+          <span className="px-1.5 py-0.5 rounded bg-cyan-500/10 text-cyan-300">EOIW Frontend</span>
+          <span>→ API Calls →</span>
+          <span className="px-1.5 py-0.5 rounded bg-indigo-500/10 text-indigo-300">Context-Server</span>
+          <span>→</span>
+          <span className="px-1.5 py-0.5 rounded bg-amber-500/10 text-amber-300">External Services</span>
+        </div>
       </Section>
 
-      <Section title="Fluxo de Conectividade">
-        <Concept label="API Catalog" description="Cataloga todas as APIs externas e internas disponiveis (CRM, Billing, Context, etc.)" />
-        <Concept label="MCP Tools" description="Encapsulam endpoints das APIs como ferramentas invocaveis por agentes de IA." />
-        <Concept label="Capabilities" description="Compoe Tools em regras de negocio completas (ex: ConsultarDivida = buscar cliente + buscar faturas + calcular risco)." />
-        <Concept label="Journeys" description="Definem fluxos de atendimento passo-a-passo, sequenciando Capabilities." />
-        <Concept label="MCP Apps" description="Instancias de agente que executam Journeys com contexto de sessao e memoria." />
-        <Concept label="Assistants" description="Configuram persona, tom e guardrails do agente de IA." />
-        <Concept label="UI Components" description="Renderizam resultados das Capabilities em interfaces dinamicas." />
+      <Section title="Componentes Internos">
+        <Concept label="Auth Module" description="Valida JWT tokens e aplica controle de acesso por role (admin, tech_lead, agent)." />
+        <Concept label="MCP Runtime Orchestrator" description="Coracao do sistema. Executa o pipeline completo: memoria → intent → journey → capability → UI → persistencia." />
+        <Concept label="Session Service" description="Gerencia sessoes de atendimento, vinculando cliente + atendente + canal. Rastreia SLA." />
+        <Concept label="UI Resolver" description="Consulta o UI Component Registry para encontrar o componente correto para renderizar o resultado." />
+        <Concept label="Audit & Telemetry" description="Registra logs de execucao, metricas de performance e eventos para observabilidade." />
+        <Concept label="Memory Service" description="Persiste eventos de sessao, gera sumarios com LLM e aplica politicas de retencao." />
+      </Section>
+
+      <Section title="Servicos Externos">
+        <Concept label="Memory DB" description="Banco de dados para sessoes, event logs e memoria persistente entre atendimentos." />
+        <Concept label="UI Component Registry" description="Catalogo de componentes de interface versionados para renderizar dados na tela." />
+        <Concept label="Capability Engine" description="Motor que executa Tools (APIs) encapsuladas em logica de negocio." />
+        <Concept label="Tools" description="APIs externas consumidas: CRM, Billing, Network, e outros sistemas legados." />
+      </Section>
+
+      <Section title="Pipeline de Execucao">
+        <Diagram>{`
+EOIW (Atendente envia mensagem)
+  │
+  ▼
+Auth Module ──→ Valida JWT + role
+  │
+  ▼
+Session Service ──→ Carrega sessao ativa (cliente, canal, contexto)
+  │
+  ▼
+MCP Runtime Orchestrator
+  │
+  ├─ 1. Memory Service   → Carrega historico e sumario da sessao
+  ├─ 2. LLM              → Detecta intent da mensagem
+  ├─ 3. Journey Engine    → Resolve stage atual + transicoes
+  ├─ 4. Capability Engine → Executa tools via APIs externas
+  ├─ 5. UI Resolver       → Seleciona componente de interface
+  └─ 6. Memory Service    → Persiste evento e atualiza sumario
+        │
+        ▼
+  Resposta → UI Component → Tela do Atendente
+        `}</Diagram>
       </Section>
 
       <IntegrationNote>
@@ -131,13 +192,71 @@ export function HowItWorksJourneys() {
 
       <Section title="Conceitos-Chave">
         <Concept label="Stage" description="Cada no do grafo — executa uma Capability e tem condicoes de transicao." />
-        <Concept label="Transicao" description="Regra que decide o proximo Stage (ex: se score_risco > 80, ir para Retencao)." />
-        <Concept label="Versao" description="Journeys sao versionadas. Versoes DRAFT podem ser editadas; PUBLISHED sao imutaveis." />
+        <Concept label="Decision" description="No condicional que avalia dados do contexto e direciona o fluxo (if/else). Sem capabilities — puro roteamento." />
+        <Concept label="Transicao" description="Regra que decide o proximo Stage (ex: se score_risco > 80, ir para Retencao). Suporta AND/OR compostos." />
+        <Concept label="Versao" description="Journeys sao versionadas. Versoes DRAFT podem ser editadas; ACTIVE sao executadas em producao." />
         <Concept label="Simulacao" description="Permite testar o fluxo com dados mockados antes de publicar." />
       </Section>
 
+      <Section title="Integracao com o MCP">
+        <p>Quando o atendente envia uma mensagem, a Journey orquestra todo o fluxo de dados entre os microsservicos da plataforma:</p>
+        <Diagram>{`
+  ┌──────────────────────────────────────────────────────────────┐
+  │                    EOIW (Tela do Atendente)                  │
+  │  Operador envia mensagem ──────────────────────────────────► │
+  └──────────────────────────┬───────────────────────────────────┘
+                             │  POST /v2/message
+                             ▼
+  ┌──────────────────────────────────────────────────────────────┐
+  │                   MCP App (Backend)                           │
+  │                                                              │
+  │  1. Identifica sessao, produto e intent                      │
+  │  2. Chama Journey Designer para resolver o stage atual       │
+  │  3. Auto-avanca por START e DECISION nodes                   │
+  └──────────────────────────┬───────────────────────────────────┘
+                             │  POST /api/journey/resolve
+                             ▼
+  ┌──────────────────────────────────────────────────────────────┐
+  │                  Journey Designer                            │
+  │                                                              │
+  │  1. Encontra versao ACTIVE da journey                        │
+  │  2. Localiza stage atual (via stageHint)                     │
+  │  3. Avalia gates de cada Capability                          │
+  │  4. Avalia conditions das transitions de saida               │
+  │  5. Retorna: executionBlueprint { steps, transitions }       │
+  └────────┬───────────────────────────────────┬─────────────────┘
+           │                                   │
+           ▼                                   ▼
+  ┌─────────────────┐              ┌─────────────────────┐
+  │  Capability     │              │  Context Server     │
+  │  Registry       │              │                     │
+  │                 │              │  Carrega dados do   │
+  │  Resolve tool + │              │  cliente (CPF) e    │
+  │  executa via    │              │  enriquece contexto │
+  │  resource       │              │  da sessao          │
+  └────────┬────────┘              └─────────────────────┘
+           │
+           ▼
+  ┌──────────────────────────────────────────────────────────────┐
+  │                   UI Component                               │
+  │                                                              │
+  │  Renderiza o resultado da Capability na tela do atendente    │
+  │  (cards, formularios, alertas, tabelas)                      │
+  └──────────────────────────────────────────────────────────────┘
+        `}</Diagram>
+      </Section>
+
+      <Section title="Fluxo de Execucao Detalhado">
+        <Concept label="1. Mensagem" description="Atendente envia mensagem → Backend identifica intent e produto → resolve Journey." />
+        <Concept label="2. Resolve" description="Journey Designer encontra o stage atual, avalia capabilities e transitions." />
+        <Concept label="3. Decision" description="Se o stage e DECISION, o backend auto-avanca seguindo a primeira transition que passa." />
+        <Concept label="4. Execucao" description="Capabilities do stage sao executadas (tools do Registry + dados do Context Server)." />
+        <Concept label="5. Resultado" description="Saida formatada via UI Component e enviada para a tela do atendente." />
+        <Concept label="6. Avanco" description="Backend salva o stage atual na sessao. Proxima mensagem continua de onde parou." />
+      </Section>
+
       <IntegrationNote>
-        <p><strong>Na aplicacao do Atendente (EOIW):</strong> Quando o atendente inicia uma sessao de atendimento, o MCP App carrega a Journey ativa do produto. O agente segue o fluxo definido, executando Capabilities em cada Stage e apresentando resultados via UI Components. O atendente ve o fluxo progredindo no painel lateral.</p>
+        <p><strong>Na aplicacao do Atendente (EOIW):</strong> O atendente nao precisa conhecer o fluxo — a Journey guia automaticamente. O MCP App carrega a Journey ativa, executa Capabilities em cada Stage, resolve nodes Decision sem intervencao, e apresenta resultados via UI Components. O atendente ve o fluxo progredindo no painel lateral.</p>
       </IntegrationNote>
     </HowItWorksButton>
   );

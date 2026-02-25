@@ -64,6 +64,7 @@ export default function UsersAdminPage() {
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editForm, setEditForm] = useState<{ name: string; studio_role: string; eoiw_role: string; tenant: string }>({ name: '', studio_role: '', eoiw_role: '', tenant: '' });
+  const [editProfiles, setEditProfiles] = useState<Record<string, ProfileLevel>>({});
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
   const form = useForm<FormData>({
@@ -139,13 +140,36 @@ export default function UsersAdminPage() {
     await createUser.mutateAsync(values);
   });
 
+  function profileLevelFromPerms(perms: string[]): ProfileLevel {
+    if (!perms || perms.length === 0) return 'NONE';
+    if (perms.includes('ADMIN')) return 'ADMIN';
+    if (perms.includes('WRITE')) return 'WRITE';
+    if (perms.includes('READ')) return 'READ';
+    return 'NONE';
+  }
+
   function startEdit(u: any) {
     setEditingId(u.id);
     setEditForm({ name: u.name, studio_role: u.studio_role || '', eoiw_role: u.role || '', tenant: u.tenant || 'default' });
+    const existing = u.app_profiles || u.appProfiles || {};
+    const resolved: Record<string, ProfileLevel> = {};
+    for (const key of APP_KEYS) {
+      resolved[key] = profileLevelFromPerms(existing[key] || []);
+    }
+    setEditProfiles(resolved);
   }
 
   function saveEdit(userId: string) {
-    updateMutation.mutate({ userId, patch: { name: editForm.name, studio_role: editForm.studio_role, eoiw_role: editForm.eoiw_role, tenant: editForm.tenant } });
+    const appProfiles = Object.fromEntries(
+      APP_KEYS.map((key) => {
+        const level = editProfiles[key] || 'NONE';
+        if (level === 'NONE') return [key, []];
+        if (level === 'READ') return [key, ['READ']];
+        if (level === 'WRITE') return [key, ['READ', 'WRITE']];
+        return [key, ['READ', 'WRITE', 'ADMIN']];
+      })
+    );
+    updateMutation.mutate({ userId, patch: { name: editForm.name, studio_role: editForm.studio_role, eoiw_role: editForm.eoiw_role, tenant: editForm.tenant, appProfiles } });
   }
 
   return (
@@ -229,64 +253,87 @@ export default function UsersAdminPage() {
               </tr>
             </thead>
             <tbody>
-              {(users.data || []).map((u: any) => (
+              {(users.data || []).map((u: any) => editingId === u.id ? (
+                <tr key={u.id} className="border-t border-border">
+                  <td colSpan={7} className="py-3 px-2">
+                    <div className="space-y-3">
+                      <div className="grid grid-cols-5 gap-2 items-end">
+                        <div>
+                          <label className="text-[10px] text-muted uppercase tracking-wider block mb-1">Nome</label>
+                          <input
+                            value={editForm.name}
+                            onChange={(e) => setEditForm((s) => ({ ...s, name: e.target.value }))}
+                            className="rounded border border-border bg-surface px-2 py-1.5 text-sm text-slate-200 w-full"
+                          />
+                        </div>
+                        <div>
+                          <label className="text-[10px] text-muted uppercase tracking-wider block mb-1">EOIW</label>
+                          <select
+                            value={editForm.eoiw_role}
+                            onChange={(e) => setEditForm((s) => ({ ...s, eoiw_role: e.target.value }))}
+                            className="rounded border border-border bg-surface px-2 py-1.5 text-xs text-slate-200 w-full"
+                          >
+                            {eoiwRoles.map((r) => <option key={r} value={r}>{r}</option>)}
+                          </select>
+                        </div>
+                        <div>
+                          <label className="text-[10px] text-muted uppercase tracking-wider block mb-1">Studio</label>
+                          <select
+                            value={editForm.studio_role}
+                            onChange={(e) => setEditForm((s) => ({ ...s, studio_role: e.target.value }))}
+                            className="rounded border border-border bg-surface px-2 py-1.5 text-xs text-slate-200 w-full"
+                          >
+                            {studioRoles.map((r) => <option key={r} value={r}>{r}</option>)}
+                          </select>
+                        </div>
+                        <div>
+                          <label className="text-[10px] text-muted uppercase tracking-wider block mb-1">Tenant</label>
+                          <input
+                            value={editForm.tenant}
+                            onChange={(e) => setEditForm((s) => ({ ...s, tenant: e.target.value }))}
+                            className="rounded border border-border bg-surface px-2 py-1.5 text-sm text-slate-200 w-full"
+                          />
+                        </div>
+                        <div className="flex gap-1 justify-end">
+                          <button
+                            onClick={() => saveEdit(u.id)}
+                            disabled={updateMutation.isPending}
+                            className="rounded bg-emerald-600 px-3 py-1.5 text-xs text-white hover:opacity-90 disabled:opacity-50"
+                          >
+                            Salvar
+                          </button>
+                          <button
+                            onClick={() => setEditingId(null)}
+                            className="rounded bg-surface px-3 py-1.5 text-xs text-muted border border-border hover:text-slate-200"
+                          >
+                            Cancelar
+                          </button>
+                        </div>
+                      </div>
+                      <div>
+                        <label className="text-[10px] text-muted uppercase tracking-wider block mb-1.5">Perfis por Aplicacao</label>
+                        <div className="grid grid-cols-2 lg:grid-cols-4 gap-1.5">
+                          {APP_KEYS.map((app) => (
+                            <div key={app} className="flex items-center justify-between rounded border border-border bg-surface px-2 py-1.5">
+                              <span className="text-slate-300 font-mono text-[10px] truncate mr-2">{app}</span>
+                              <select
+                                value={editProfiles[app] || 'NONE'}
+                                onChange={(e) => setEditProfiles((prev) => ({ ...prev, [app]: e.target.value as ProfileLevel }))}
+                                className="rounded border border-border bg-surface-raised px-1.5 py-0.5 text-[10px] text-slate-200 focus:outline-none"
+                              >
+                                {levels.map((level) => (
+                                  <option key={level} value={level}>{level}</option>
+                                ))}
+                              </select>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    </div>
+                  </td>
+                </tr>
+              ) : (
                 <tr key={u.id} className="border-t border-border hover:bg-surface-raised/50 transition-colors">
-                  {editingId === u.id ? (
-                    <>
-                      <td className="py-2 px-2">
-                        <input
-                          value={editForm.name}
-                          onChange={(e) => setEditForm((s) => ({ ...s, name: e.target.value }))}
-                          className="rounded border border-border bg-surface px-2 py-1 text-sm text-slate-200 w-full"
-                        />
-                      </td>
-                      <td className="py-2 px-2 text-slate-400 text-xs">{u.email}</td>
-                      <td className="py-2 px-2">
-                        <select
-                          value={editForm.eoiw_role}
-                          onChange={(e) => setEditForm((s) => ({ ...s, eoiw_role: e.target.value }))}
-                          className="rounded border border-border bg-surface px-2 py-1 text-xs text-slate-200"
-                        >
-                          {eoiwRoles.map((r) => <option key={r} value={r}>{r}</option>)}
-                        </select>
-                      </td>
-                      <td className="py-2 px-2">
-                        <select
-                          value={editForm.studio_role}
-                          onChange={(e) => setEditForm((s) => ({ ...s, studio_role: e.target.value }))}
-                          className="rounded border border-border bg-surface px-2 py-1 text-xs text-slate-200"
-                        >
-                          {studioRoles.map((r) => <option key={r} value={r}>{r}</option>)}
-                        </select>
-                      </td>
-                      <td className="py-2 px-2">
-                        <input
-                          value={editForm.tenant}
-                          onChange={(e) => setEditForm((s) => ({ ...s, tenant: e.target.value }))}
-                          className="rounded border border-border bg-surface px-2 py-1 text-sm text-slate-200 w-24"
-                        />
-                      </td>
-                      <td className="py-2 px-2">
-                        <StatusBadge value={u.is_active === false ? 'inactive' : 'active'} />
-                      </td>
-                      <td className="py-2 px-2 text-right space-x-1">
-                        <button
-                          onClick={() => saveEdit(u.id)}
-                          disabled={updateMutation.isPending}
-                          className="rounded bg-emerald-600 px-2 py-1 text-xs text-white hover:opacity-90 disabled:opacity-50"
-                        >
-                          Salvar
-                        </button>
-                        <button
-                          onClick={() => setEditingId(null)}
-                          className="rounded bg-surface px-2 py-1 text-xs text-muted border border-border hover:text-slate-200"
-                        >
-                          Cancelar
-                        </button>
-                      </td>
-                    </>
-                  ) : (
-                    <>
                       <td className="py-3 px-2 font-medium text-slate-100">{u.name}</td>
                       <td className="py-3 px-2 text-slate-300 text-xs">{u.email}</td>
                       <td className="py-3 px-2"><StatusBadge value={u.role || '—'} /></td>
@@ -338,8 +385,6 @@ export default function UsersAdminPage() {
                           </button>
                         )}
                       </td>
-                    </>
-                  )}
                 </tr>
               ))}
             </tbody>

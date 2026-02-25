@@ -342,6 +342,7 @@ function GenerateToolsTab({ llmResources, onRefresh }: { llmResources: LLMResour
 interface ChatMessage {
   role: 'user' | 'assistant';
   content: string;
+  action?: 'execute' | 'ask' | 'chat' | 'no_tool';
   toolCall?: {
     toolName: string;
     displayName?: string;
@@ -396,6 +397,7 @@ function ChatTab({ llmResources }: { llmResources: LLMResource[] }) {
       const assistantMsg: ChatMessage = {
         role: 'assistant',
         content: data.summary || 'Sem resposta.',
+        action: data.action || 'chat',
       };
 
       if (data.action === 'execute' && data.toolName) {
@@ -497,10 +499,10 @@ function ChatTab({ llmResources }: { llmResources: LLMResource[] }) {
                 ? 'bg-cyan-600/20 border border-cyan-500/30 text-white'
                 : 'bg-slate-800/80 border border-slate-700/60 text-slate-100'
             }`}>
-              {/* Tool badge */}
-              {msg.toolCall && (
-                <div className="flex items-center gap-2 mb-2.5 pb-2.5 border-b border-slate-600/30 flex-wrap">
-                  <span className="text-[10px] text-slate-500 uppercase tracking-wide font-semibold">Tool:</span>
+              {/* Source indicator */}
+              {msg.role === 'assistant' && msg.toolCall && (
+                <div className="flex items-center gap-2 mb-2.5 pb-2.5 border-b border-emerald-500/20 flex-wrap">
+                  <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-emerald-500/20 text-emerald-300">TOOL EXECUTED</span>
                   <span className={`px-1.5 py-0.5 rounded text-[10px] font-bold font-mono ${METHOD_COLORS[msg.toolCall.method || 'GET'] ?? 'bg-slate-500/20 text-slate-300'}`}>
                     {msg.toolCall.method}
                   </span>
@@ -511,6 +513,24 @@ function ChatTab({ llmResources }: { llmResources: LLMResource[] }) {
                       {msg.toolCall.status}
                     </span>
                   )}
+                </div>
+              )}
+              {msg.role === 'assistant' && !msg.toolCall && msg.action === 'no_tool' && (
+                <div className="flex items-center gap-2 mb-2.5 pb-2.5 border-b border-rose-500/20">
+                  <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-rose-500/20 text-rose-300">SEM TOOL</span>
+                  <span className="text-[10px] text-rose-400/60">Nenhuma tool disponível para esta solicitação</span>
+                </div>
+              )}
+              {msg.role === 'assistant' && !msg.toolCall && msg.action === 'ask' && (
+                <div className="flex items-center gap-2 mb-2.5 pb-2.5 border-b border-blue-500/20">
+                  <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-blue-500/20 text-blue-300">DADOS NECESSÁRIOS</span>
+                  <span className="text-[10px] text-blue-400/60">A tool precisa de mais informações</span>
+                </div>
+              )}
+              {msg.role === 'assistant' && !msg.toolCall && msg.action !== 'no_tool' && msg.action !== 'ask' && (
+                <div className="flex items-center gap-2 mb-2.5 pb-2.5 border-b border-amber-500/20">
+                  <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-amber-500/20 text-amber-300">LLM ONLY</span>
+                  <span className="text-[10px] text-amber-400/60">Nenhuma tool foi executada — resposta gerada pela LLM</span>
                 </div>
               )}
 

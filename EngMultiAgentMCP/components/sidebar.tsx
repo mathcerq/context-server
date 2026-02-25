@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useEffect } from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
@@ -110,6 +110,11 @@ export default function Sidebar() {
   }, [pathname, visibleSections]);
 
   const [openSections, setOpenSections] = useState<Set<string>>(new Set([activeSection]));
+
+  // Keep active section open when route or role changes
+  useEffect(() => {
+    setOpenSections(new Set([activeSection]));
+  }, [activeSection]);
 
   const toggleSection = (title: string) => {
     setOpenSections(prev => {

@@ -528,6 +528,19 @@ export async function simulateUIComponent(params: {
   return body;
 }
 
+export async function generateUIComponent(params: {
+  componentId: string; llmResourceKey: string;
+}) {
+  const res = await fetch(`${API_PROXY}/context/api/ui-components/generate`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(params),
+  });
+  const body = await parseJson(res);
+  if (!res.ok) throw new Error(body.message || 'UI Component generation failed');
+  return body;
+}
+
 export async function previewUIComponent(componentId: string, versionId: string, mockPayload: object) {
   const res = await fetch(`${API_PROXY}/uicomponents/api/components/${componentId}/versions/${versionId}/preview`, {
     method: 'POST',

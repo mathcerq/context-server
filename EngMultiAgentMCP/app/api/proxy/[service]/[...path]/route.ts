@@ -68,7 +68,7 @@ async function proxy(request: NextRequest, params: { service: string; path: stri
   }
 
   try {
-    const upstream = await fetch(targetUrl, init);
+    const upstream = await fetch(targetUrl, { ...init, signal: AbortSignal.timeout(60000) });
     const text = await upstream.text();
     const responseHeaders = new Headers();
     const upstreamType = upstream.headers.get('content-type') || 'application/json';
