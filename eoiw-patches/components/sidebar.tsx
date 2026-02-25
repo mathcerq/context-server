@@ -50,7 +50,7 @@ const sections: SectionDef[] = [
 export default function Sidebar() {
   const pathname = usePathname();
   const { role, branding } = useAppContext();
-  const [collapsed, setCollapsed] = useState(false);
+  const [collapsed, setCollapsed] = useState(true);
 
   const visibleSections = useMemo(() =>
     sections.filter(s => !s.roles || s.roles.includes(role)),

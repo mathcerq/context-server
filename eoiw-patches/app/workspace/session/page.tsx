@@ -2,7 +2,7 @@
 
 import { Suspense, useEffect, useState, useCallback } from 'react';
 import { useSearchParams, useRouter } from 'next/navigation';
-import { ArrowLeft, Loader2, MessageSquare, LayoutDashboard, Brain, History, Shield, StickyNote, Clock } from 'lucide-react';
+import { ArrowLeft, Loader2, MessageSquare, LayoutDashboard, Brain, History, Shield, StickyNote, Clock, PanelLeftOpen, PanelLeftClose, PanelRightOpen, PanelRightClose } from 'lucide-react';
 import { useQuery, useQueryClient } from '@/hooks/use-query';
 import { useAppContext } from '@/components/app-context';
 import { useMcpSession } from '@/hooks/use-mcp-session';
@@ -63,6 +63,8 @@ function SessionContent() {
   const [mcpReady, setMcpReady] = useState(false);
   const [rightTab, setRightTab] = useState<RightTab>('insights');
   const [memoryView, setMemoryView] = useState<MemoryView | null>(null);
+  const [leftPanelOpen, setLeftPanelOpen] = useState(false);
+  const [rightPanelOpen, setRightPanelOpen] = useState(false);
 
   const mcp = useMcpSession();
 
@@ -205,24 +207,39 @@ function SessionContent() {
 
       {/* Main content area */}
       <div className="flex flex-1 min-h-0 gap-3 px-1">
-        {/* Left Panel: Customer + Memory Summary */}
-        <div className="w-64 shrink-0 flex flex-col gap-3">
-          {/* Customer Panel */}
-          <div className="flex-1 min-h-0 rounded-2xl overflow-hidden flex flex-col shadow-soft" style={{ background: '#1a2744', border: '1px solid rgba(56,189,248,0.25)' }}>
-            <CustomerPanel
-              customer={session.customer}
-              customerName={session.customer_name}
-              customerId={session.customer_id}
-            />
-          </div>
+        {/* Left Panel: Collapsible — Products/Financeiro/Tickets + Memory */}
+        <div className="relative shrink-0 flex">
+          {/* Toggle button */}
+          <button
+            onClick={() => setLeftPanelOpen(!leftPanelOpen)}
+            className="absolute -right-3 top-3 z-20 rounded-full p-1 bg-surface-raised border border-border shadow-soft hover:bg-surface-hover transition"
+            title={leftPanelOpen ? 'Recolher painel' : 'Expandir painel'}
+          >
+            {leftPanelOpen ? <PanelLeftClose size={14} className="text-muted" /> : <PanelLeftOpen size={14} className="text-muted" />}
+          </button>
 
-          {/* Session Summary + Journey Map — below customer */}
-          <div className="space-y-2 shrink-0">
-            <SessionSummaryCard summary={memoryView?.summary || null} />
-            <JourneyMiniMap
-              journeyPath={memoryView?.journeyPath || []}
-              currentStage={memoryView?.summary?.currentStage || null}
-            />
+          <div
+            className={`flex flex-col gap-3 overflow-hidden transition-all duration-300 ease-in-out ${
+              leftPanelOpen ? 'w-56 opacity-100' : 'w-0 opacity-0'
+            }`}
+          >
+            {/* Customer Panel — products only */}
+            <div className="flex-1 min-h-0 rounded-2xl overflow-hidden flex flex-col shadow-soft" style={{ background: '#1a2744', border: '1px solid rgba(56,189,248,0.25)' }}>
+              <CustomerPanel
+                customer={session.customer}
+                customerName={session.customer_name}
+                customerId={session.customer_id}
+              />
+            </div>
+
+            {/* Session Summary + Journey Map */}
+            <div className="space-y-2 shrink-0">
+              <SessionSummaryCard summary={memoryView?.summary || null} />
+              <JourneyMiniMap
+                journeyPath={memoryView?.journeyPath || []}
+                currentStage={memoryView?.summary?.currentStage || null}
+              />
+            </div>
           </div>
         </div>
 
@@ -260,8 +277,23 @@ function SessionContent() {
           </div>
         </div>
 
-        {/* Right Panel: Insights / Timeline / Notes */}
-        <div className="w-72 shrink-0 rounded-2xl overflow-hidden shadow-soft flex flex-col" style={{ background: '#1a2744', border: '1px solid rgba(56,189,248,0.25)' }}>
+        {/* Right Panel: Collapsible Insights / Timeline / Notes */}
+        <div className="relative shrink-0 flex">
+          {/* Toggle button */}
+          <button
+            onClick={() => setRightPanelOpen(!rightPanelOpen)}
+            className="absolute -left-3 top-3 z-20 rounded-full p-1 bg-surface-raised border border-border shadow-soft hover:bg-surface-hover transition"
+            title={rightPanelOpen ? 'Recolher painel' : 'Expandir painel'}
+          >
+            {rightPanelOpen ? <PanelRightClose size={14} className="text-muted" /> : <PanelRightOpen size={14} className="text-muted" />}
+          </button>
+
+          <div
+            className={`rounded-2xl overflow-hidden shadow-soft flex flex-col transition-all duration-300 ease-in-out ${
+              rightPanelOpen ? 'w-72 opacity-100' : 'w-0 opacity-0'
+            }`}
+            style={{ background: '#1a2744', border: rightPanelOpen ? '1px solid rgba(56,189,248,0.25)' : 'none' }}
+          >
           {/* Tab header */}
           <div className="flex items-center gap-1 px-3 py-2" style={{ background: branding?.headerColor || '#10b981', borderBottom: `1px solid ${branding?.headerBorderColor || '#059669'}` }}>
             {rightTabs.map((t) => (
@@ -289,6 +321,7 @@ function SessionContent() {
             {rightTab === 'notes' && sessionId && (
               <NotesComposer sessionId={sessionId} />
             )}
+          </div>
           </div>
         </div>
       </div>

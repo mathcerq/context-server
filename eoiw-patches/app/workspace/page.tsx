@@ -1,9 +1,8 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
-import { Plus, RefreshCw, Trash2, Loader2 } from 'lucide-react';
-import { useQuery } from '@/hooks/use-query';
+import { Plus, RefreshCw, Trash2, Loader2, Search } from 'lucide-react';
 import { useAppContext } from '@/components/app-context';
 import { API_PROXY } from '@/lib/api';
 import type { ServiceSession } from '@/lib/types';
@@ -31,6 +30,11 @@ function FilterSelect({ label, value, onChange, options }: {
   );
 }
 
+function todayStr() {
+  const d = new Date();
+  return d.toISOString().slice(0, 10);
+}
+
 export default function WorkspacePage() {
   const router = useRouter();
   const { user } = useAppContext();
@@ -39,25 +43,39 @@ export default function WorkspacePage() {
   const [channelFilter, setChannelFilter] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
   const [productFilter, setProductFilter] = useState('');
+  const [dateFilter, setDateFilter] = useState(todayStr());
+  const [timeFrom, setTimeFrom] = useState('00:00');
+  const [timeTo, setTimeTo] = useState('23:59');
 
-  const params = new URLSearchParams();
-  if (channelFilter) params.set('channel', channelFilter);
-  if (statusFilter) params.set('status', statusFilter);
-  if (productFilter) params.set('product_key', productFilter);
+  const [sessions, setSessions] = useState<ServiceSession[]>([]);
+  const [total, setTotal] = useState(0);
+  const [isLoading, setIsLoading] = useState(false);
+  const [hasLoaded, setHasLoaded] = useState(false);
 
-  const { data, isLoading, refetch } = useQuery({
-    queryKey: ['sessions', channelFilter, statusFilter, productFilter],
-    queryFn: async () => {
+  const loadSessions = useCallback(async () => {
+    setIsLoading(true);
+    try {
+      const params = new URLSearchParams();
+      if (channelFilter) params.set('channel', channelFilter);
+      if (statusFilter) params.set('status', statusFilter);
+      if (productFilter) params.set('product_key', productFilter);
+      if (dateFilter) {
+        params.set('date_from', `${dateFilter}T${timeFrom}:00`);
+        params.set('date_to', `${dateFilter}T${timeTo}:59`);
+      }
       const qs = params.toString();
       const res = await fetch(`${API_PROXY}/context/eoiw/sessions${qs ? `?${qs}` : ''}`, { cache: 'no-store' });
       if (!res.ok) throw new Error('Failed to load sessions');
-      return res.json() as Promise<{ items: ServiceSession[]; total: number }>;
-    },
-    refetchInterval: 10_000
-  });
-
-  const sessions = data?.items || [];
-  const total = data?.total || 0;
+      const data = await res.json() as { items: ServiceSession[]; total: number };
+      setSessions(data.items || []);
+      setTotal(data.total || 0);
+      setHasLoaded(true);
+    } catch {
+      setSessions([]);
+      setTotal(0);
+    }
+    setIsLoading(false);
+  }, [channelFilter, statusFilter, productFilter, dateFilter, timeFrom, timeTo]);
 
   const products = [...new Set(sessions.map((s) => s.product_key).filter(Boolean))];
 
@@ -66,7 +84,9 @@ export default function WorkspacePage() {
       <div className="flex items-center justify-between rounded-2xl border border-border bg-surface-raised p-5 shadow-soft">
         <div>
           <h2 className="text-2xl font-semibold text-white">Atendimentos</h2>
-          <p className="text-sm text-muted">{total} sessoes{isLoading ? ' — atualizando...' : ''}</p>
+          <p className="text-sm text-muted">
+            {hasLoaded ? `${total} sessoes` : 'Selecione os filtros e clique em Carregar'}
+          </p>
         </div>
         <div className="flex items-center gap-3">
           <button
@@ -78,13 +98,6 @@ export default function WorkspacePage() {
             Limpar
           </button>
           <button
-            onClick={() => refetch()}
-            className="rounded-lg border border-border p-2 text-muted hover:text-white transition"
-            title="Atualizar"
-          >
-            <RefreshCw size={16} />
-          </button>
-          <button
             onClick={() => setShowCreate(true)}
             className="flex items-center gap-2 rounded-xl bg-accent px-4 py-2 text-sm font-semibold text-white hover:bg-accent-light transition"
           >
@@ -94,7 +107,33 @@ export default function WorkspacePage() {
         </div>
       </div>
 
+      {/* Filters row */}
       <div className="flex flex-wrap items-center gap-3">
+        {/* Date */}
+        <input
+          type="date"
+          value={dateFilter}
+          onChange={(e) => setDateFilter(e.target.value)}
+          className="rounded-lg border border-border bg-surface px-3 py-1.5 text-sm text-slate-200"
+        />
+
+        {/* Time range */}
+        <div className="flex items-center gap-1">
+          <input
+            type="time"
+            value={timeFrom}
+            onChange={(e) => setTimeFrom(e.target.value)}
+            className="rounded-lg border border-border bg-surface px-2 py-1.5 text-sm text-slate-200 w-[100px]"
+          />
+          <span className="text-xs text-muted">a</span>
+          <input
+            type="time"
+            value={timeTo}
+            onChange={(e) => setTimeTo(e.target.value)}
+            className="rounded-lg border border-border bg-surface px-2 py-1.5 text-sm text-slate-200 w-[100px]"
+          />
+        </div>
+
         <FilterSelect
           label="Canal"
           value={channelFilter}
@@ -123,6 +162,17 @@ export default function WorkspacePage() {
             options={products.map((p) => ({ value: p!, label: p! }))}
           />
         )}
+
+        {/* Load button */}
+        <button
+          onClick={loadSessions}
+          disabled={isLoading}
+          className="flex items-center gap-1.5 rounded-xl bg-accent px-4 py-1.5 text-sm font-semibold text-white hover:bg-accent-light transition disabled:opacity-40"
+        >
+          {isLoading ? <Loader2 size={14} className="animate-spin" /> : <Search size={14} />}
+          Carregar
+        </button>
+
         {(channelFilter || statusFilter || productFilter) && (
           <button
             onClick={() => { setChannelFilter(''); setStatusFilter(''); setProductFilter(''); }}
@@ -133,7 +183,14 @@ export default function WorkspacePage() {
         )}
       </div>
 
-      <SessionListTable sessions={sessions} />
+      {/* Results */}
+      {!hasLoaded ? (
+        <div className="flex items-center justify-center py-20 rounded-2xl border border-border bg-surface-raised">
+          <p className="text-sm text-muted">Clique em <strong>Carregar</strong> para buscar os atendimentos.</p>
+        </div>
+      ) : (
+        <SessionListTable sessions={sessions} />
+      )}
 
       {showCreate && user && (
         <CreateSessionDialog
@@ -143,7 +200,7 @@ export default function WorkspacePage() {
             if (sessionId) {
               router.push(`/workspace/session?id=${sessionId}`);
             } else {
-              refetch();
+              loadSessions();
             }
           }}
           onClose={() => setShowCreate(false)}
@@ -152,7 +209,7 @@ export default function WorkspacePage() {
 
       {showCleanup && (
         <CleanupDialog
-          onDone={() => { setShowCleanup(false); refetch(); }}
+          onDone={() => { setShowCleanup(false); loadSessions(); }}
           onClose={() => setShowCleanup(false)}
         />
       )}
