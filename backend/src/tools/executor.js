@@ -30,19 +30,6 @@ import { getSessionContext } from './handlers/get_session_context.js';
  * Normalization to { success, data, error } is done by agenticLoop.
  */
 const handlers = {
-  /**
-   * echo — Test tool for verifying the tool execution pipeline end-to-end.
-   * Returns the input message with a server-side timestamp.
-   * Will be removed after Phase 1 verification.
-   *
-   * @param {Object} args
-   * @param {string} args.message - The message to echo back
-   * @param {Object} _context - Unused for echo
-   */
-  echo: async ({ message }, _context) => {
-    return { echoed: message, timestamp: new Date().toISOString() };
-  },
-
   get_app_context: getAppContext,
   list_journeys: listJourneys,
   get_journey: getJourney,
@@ -61,7 +48,7 @@ const handlers = {
  * Does NOT catch errors from the handler — they propagate to agenticLoop's
  * catch block which normalizes them to { success: false, data: null, error: <msg> }.
  *
- * @param {string} toolName       - The tool function name (e.g. 'echo')
+ * @param {string} toolName       - The tool function name (e.g. 'get_app_context')
  * @param {Object} args           - Parsed arguments object from the LLM tool call
  * @param {Object} [context={}]   - Runtime context (pool, appId, domainCode, services, sessionId)
  * @returns {Promise<any>}        Raw handler result (not yet normalized)

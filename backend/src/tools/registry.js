@@ -6,31 +6,11 @@
  * All schemas use strict: true — requires additionalProperties: false
  * and all properties listed in required.
  *
- * Phase 2 tools: get_app_context, list_journeys, get_journey,
+ * Phase 3 tools: get_app_context, list_journeys, get_journey,
  * execute_capability, advance_stage, get_session_context
  */
 
 export const toolSchemas = [
-  {
-    type: 'function',
-    function: {
-      name: 'echo',
-      description:
-        'Test tool that echoes back the input message. Used to verify the agentic loop and tool execution pipeline work end-to-end. Will be removed after Phase 1 verification.',
-      strict: true,
-      parameters: {
-        type: 'object',
-        properties: {
-          message: {
-            type: 'string',
-            description: 'The message to echo back'
-          }
-        },
-        required: ['message'],
-        additionalProperties: false
-      }
-    }
-  },
   {
     type: 'function',
     function: {
@@ -148,7 +128,7 @@ export const toolSchemas = [
 /**
  * Look up a tool schema by its function name.
  *
- * @param {string} name - The tool function name (e.g. 'echo')
+ * @param {string} name - The tool function name (e.g. 'get_app_context')
  * @returns {Object|null} The full tool schema object, or null if not found
  */
 export function getToolByName(name) {
