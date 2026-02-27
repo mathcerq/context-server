@@ -3160,11 +3160,10 @@ app.post('/api/v2/mcp-apps/:appId/sessions/:sessionId/message', async (req, res)
     const history = session.history_json || [];
 
     // ─── Tool-driven path (behind feature flag) ────
-    // DESIGN NOTE: The tool-driven path intentionally skips the memory/contextPack
-    // loading below. In tool-driven architecture, the LLM has access to the
-    // `get_session_context` tool and can query session state on demand rather than
-    // having everything pre-loaded upfront. This is the correct approach for
-    // tool-driven design — the LLM discovers what it needs, when it needs it.
+    // Uses buildToolDrivenSystemPrompt for dynamic, per-app system prompts.
+    // LLM discovers context via tools (get_session_context, get_app_context).
+    // No hardcoded greetings, entity knowledge, or domain-specific text.
+    // Response schema matches old handler for frontend compatibility.
     if (process.env.USE_TOOL_LOOP === 'true') {
       const toolContext = {
         appId: mcpApp.id,
@@ -3176,9 +3175,7 @@ app.post('/api/v2/mcp-apps/:appId/sessions/:sessionId/message', async (req, res)
         productKey: session.context_json?._last_product_key || mcpApp.product_key || 'ALL',
       };
 
-      // Build messages array for LLM — system prompt explicitly instructs the LLM
-      // to use get_session_context for retrieving session state and memory.
-      const systemPrompt = mcpApp.system_prompt || `You are an AI assistant for the ${mcpApp.name} application. Use the available tools to discover context, journeys, and capabilities. Help the user by executing the appropriate actions. IMPORTANT: Use the get_session_context tool to retrieve current session state, customer information, and journey context when you need it.`;
+      const systemPrompt = buildToolDrivenSystemPrompt(mcpApp, toolSchemas);
       const toolMessages = [
         { role: 'system', content: systemPrompt },
         ...history.map(h => ({ role: h.role, content: h.content })),
@@ -3205,9 +3202,20 @@ app.post('/api/v2/mcp-apps/:appId/sessions/:sessionId/message', async (req, res)
         );
 
         return res.json({
-          response: llmResponse,
-          sessionId: session.id,
-          mode: 'tool-driven'
+          session_id: session.id,
+          chat_message: llmResponse,
+          ui: null,
+          journey_state: session.current_journey_id ? {
+            journey_code: session.journey_code || null,
+            stage_code: session.current_stage_key || null,
+          } : null,
+          debug: {
+            intent: null,
+            capabilities_executed: [],
+            tools_called: [],
+            ui_resolver_score: 0,
+            mode: 'tool-driven'
+          }
         });
       } catch (toolErr) {
         console.error('[V2 tool-driven] Error:', toolErr.message);
