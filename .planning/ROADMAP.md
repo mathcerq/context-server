@@ -7,7 +7,7 @@ Transform the EOIW V2 message pipeline from prompt-driven to tool-driven by buil
 ## Phases
 
 - [x] **Phase 1: Foundation** - Build callLLMWithTools, agentic loop, tool registry, and tool executor
-- [ ] **Phase 2: Core Tools** - Implement all six LLM-callable tools backed by existing microservice APIs
+- [x] **Phase 2: Core Tools** - Implement all six LLM-callable tools backed by existing microservice APIs
 - [ ] **Phase 3: Handler Refactor** - Replace prompt-driven V2 handler with tool-driven pipeline using feature flag
 - [ ] **Phase 4: Quality & Safety** - Add input validation, prompt injection sanitization, audit trail, and regression fixtures
 
@@ -43,8 +43,8 @@ Plans:
 **Plans**: 2 plans in 2 waves
 
 Plans:
-- [ ] 02-01-PLAN.md — Register all 6 tool schemas, add context injection to executor, implement 3 read-only discovery handlers (Wave 1)
-- [ ] 02-02-PLAN.md — Implement 3 stateful action handlers, wire callLLMWithTools into V2 handler behind USE_TOOL_LOOP flag (Wave 2)
+- [x] 02-01-PLAN.md — Register all 6 tool schemas, add context injection to executor, implement 3 read-only discovery handlers (Wave 1)
+- [x] 02-02-PLAN.md — Implement 3 stateful action handlers, wire callLLMWithTools into V2 handler behind USE_TOOL_LOOP flag (Wave 2)
 
 ### Phase 3: Handler Refactor
 **Goal**: The V2 message handler runs entirely on tool-calling — no hardcoded text, no static prompt injection, guarded by a feature flag
@@ -85,6 +85,6 @@ Phases execute in numeric order: 1 → 2 → 3 → 4
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
 | 1. Foundation | 2/2 | Complete | 2026-02-27 |
-| 2. Core Tools | 0/2 | Planned | - |
+| 2. Core Tools | 2/2 | Complete | 2026-02-27 |
 | 3. Handler Refactor | 0/2 | Not started | - |
 | 4. Quality & Safety | 0/2 | Not started | - |

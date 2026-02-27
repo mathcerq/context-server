@@ -5,34 +5,34 @@
 See: .planning/PROJECT.md (updated 2026-02-27)
 
 **Core value:** LLM operates with full context awareness and action capability via tool-calling — no hardcoded data in prompts
-**Current focus:** Phase 2 — Core Tools
+**Current focus:** Phase 2 complete. Ready for Phase 3 — Handler Refactor
 
 ## Current Position
 
 Phase: 2 of 4 (Core Tools)
-Plan: 1 of 2 in current phase
-Status: In progress
-Last activity: 2026-02-27 — Completed 02-01-PLAN.md (tool schemas + discovery handlers)
+Plan: 2 of 2 in current phase
+Status: Phase complete
+Last activity: 2026-02-27 — Completed 02-02-PLAN.md (stateful handlers + V2 tool-driven wiring)
 
-Progress: [███░░░░░░░] 37%
+Progress: [█████░░░░░] 50%
 
 ## Performance Metrics
 
 **Velocity:**
-- Total plans completed: 3
-- Average duration: 2.3 min
-- Total execution time: ~7 min
+- Total plans completed: 4
+- Average duration: 2.8 min
+- Total execution time: ~12 min
 
 **By Phase:**
 
 | Phase | Plans | Total | Avg/Plan |
 |-------|-------|-------|----------|
 | 01-foundation | 2/2 | 4 min | 2 min |
-| 02-core-tools | 1/2 | 3 min | 3 min |
+| 02-core-tools | 2/2 | 8 min | 4 min |
 
 **Recent Trend:**
-- Last 3 plans: 01-01 (2 min), 01-02 (2 min), 02-01 (3 min)
-- Trend: Consistent 2-3 min/plan
+- Last 4 plans: 01-01 (2 min), 01-02 (2 min), 02-01 (3 min), 02-02 (5 min)
+- Trend: Slightly increasing as complexity grows, still under 5 min/plan
 
 *Updated after each plan completion*
 
@@ -57,6 +57,11 @@ Recent decisions affecting current work:
 - [02-01]: All handlers use (args, context) signature — consistent pattern, context destructured at top of each handler
 - [02-01]: get_journey uses versions.find(ACTIVE) || versions[0] — handles draft-only journeys gracefully
 - [02-01]: graph_json parsed with string/object guard — journey-designer may return either depending on version
+- [02-02]: USE_TOOL_LOOP strict string equality check — explicit opt-in, not truthy
+- [02-02]: Tool-driven path skips memory/contextPack loading — LLM discovers state via get_session_context on demand
+- [02-02]: advance_stage persists stage_key + journey_id + journey_code to DB — prevents stale reads
+- [02-02]: execute_capability uses 15s timeout — capabilities may invoke external HTTP
+- [02-02]: systemPrompt instructs LLM to use get_session_context — bootstraps tool-driven discovery
 
 ### Phase 1 Artifacts
 
@@ -65,15 +70,19 @@ Recent decisions affecting current work:
 - `backend/src/tools/executor.js` — executeTool dispatch + echo test handler
 - `backend/src/server.js` — callLLMWithTools() + imports for all tool modules
 
-### Phase 2 Artifacts (02-01 complete)
+### Phase 2 Artifacts (complete)
 
 - `backend/src/tools/registry.js` — 7 schemas: echo + get_app_context, list_journeys, get_journey, execute_capability, advance_stage, get_session_context
-- `backend/src/tools/executor.js` — executeTool(toolName, args, context={}) with handler imports
+- `backend/src/tools/executor.js` — executeTool(toolName, args, context={}) with all 7 handler entries
 - `backend/src/tools/handlers/get_app_context.js` — queries mcp_apps WHERE id=$1, returns config fields
 - `backend/src/tools/handlers/list_journeys.js` — GET /api/journeys?domain=X from journey-designer
 - `backend/src/tools/handlers/get_journey.js` — 3-call HTTP sequence: metadata + versions + graph_json
+- `backend/src/tools/handlers/execute_capability.js` — POST to capability-registry /execute with admin headers
+- `backend/src/tools/handlers/advance_stage.js` — POST to journey-designer /api/journey/resolve + DB persist
+- `backend/src/tools/handlers/get_session_context.js` — SELECT from mcp_sessions, returns session state
+- `backend/src/server.js` — V2 handler with USE_TOOL_LOOP feature flag gating tool-driven path
 
-### Handler Pattern (established in 02-01)
+### Handler Pattern (established in 02-01, completed in 02-02)
 
 ```js
 // All handlers follow this signature:
@@ -83,17 +92,30 @@ export async function handlerName(args, context) {
 }
 ```
 
+### V2 Tool-Driven Path (established in 02-02)
+
+```js
+// Feature flag gates the tool-driven path in V2 message handler:
+if (process.env.USE_TOOL_LOOP === 'true') {
+  const toolContext = { appId, sessionId, pool, services, domainCode, channel, productKey };
+  const llmResponse = await callLLMWithTools(resourceKey, messages, toolSchemas,
+    (toolName, toolArgs) => executeTool(toolName, toolArgs, toolContext));
+  // ... persist history, return { response, sessionId, mode: 'tool-driven' }
+}
+// Existing prompt-driven handler runs when flag is off
+```
+
 ### Pending Todos
 
 None.
 
 ### Blockers/Concerns
 
-- [Pre-Phase 1]: server.js is ~5463 lines — locate V2 handler entry point before refactor work begins in Phase 3
-- [02-01]: execute_capability and advance_stage schemas registered but handlers NOT YET implemented — to be done in 02-02
+- [Pre-Phase 1]: server.js is ~5463 lines — Phase 3 refactor should consider extracting V2 handler to separate module
+- [02-02]: Integration testing requires running microservices (capability-registry, journey-designer) to be reachable
 
 ## Session Continuity
 
 Last session: 2026-02-27
-Stopped at: Completed 02-01-PLAN.md
+Stopped at: Completed 02-02-PLAN.md — Phase 2 complete
 Resume file: None
