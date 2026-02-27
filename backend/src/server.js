@@ -8,6 +8,7 @@ import { createMemoryModule } from './memory.js';
 import { agenticLoop } from './tools/loop.js';
 import { toolSchemas } from './tools/registry.js';
 import { executeTool } from './tools/executor.js';
+import { buildToolDrivenSystemPrompt } from './tools/prompt-builder.js';
 
 dotenv.config();
 
@@ -70,7 +71,20 @@ if (pool) {
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
       updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
-  `).catch(e => console.error('MCP tables auto-create:', e.message));
+  `).then(() => {
+    // Migrate: add mcp_apps columns used by INSERT/UPDATE but missing from CREATE TABLE
+    return pool.query(`
+      DO $$ BEGIN
+        ALTER TABLE mcp_apps ADD COLUMN IF NOT EXISTS intent_prompt_template TEXT;
+        ALTER TABLE mcp_apps ADD COLUMN IF NOT EXISTS default_domain_code TEXT;
+        ALTER TABLE mcp_apps ADD COLUMN IF NOT EXISTS intent_confidence_threshold NUMERIC DEFAULT 0.4;
+        ALTER TABLE mcp_apps ADD COLUMN IF NOT EXISTS fallback_journey_code TEXT;
+        ALTER TABLE mcp_apps ADD COLUMN IF NOT EXISTS ui_theme TEXT DEFAULT 'default';
+        ALTER TABLE mcp_apps ADD COLUMN IF NOT EXISTS app_version TEXT DEFAULT 'v2';
+      EXCEPTION WHEN OTHERS THEN NULL;
+      END $$;
+    `);
+  }).catch(e => console.error('MCP tables auto-create:', e.message));
 }
 
 // Auto-create EOIW auth tables
