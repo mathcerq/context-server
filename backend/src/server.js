@@ -6,6 +6,8 @@ import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import { createMemoryModule } from './memory.js';
 import { agenticLoop } from './tools/loop.js';
+import { toolSchemas } from './tools/registry.js';
+import { executeTool } from './tools/executor.js';
 
 dotenv.config();
 
