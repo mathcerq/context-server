@@ -3145,6 +3145,63 @@ app.post('/api/v2/mcp-apps/:appId/sessions/:sessionId/message', async (req, res)
 
     const history = session.history_json || [];
 
+    // ─── Tool-driven path (behind feature flag) ────
+    // DESIGN NOTE: The tool-driven path intentionally skips the memory/contextPack
+    // loading below. In tool-driven architecture, the LLM has access to the
+    // `get_session_context` tool and can query session state on demand rather than
+    // having everything pre-loaded upfront. This is the correct approach for
+    // tool-driven design — the LLM discovers what it needs, when it needs it.
+    if (process.env.USE_TOOL_LOOP === 'true') {
+      const toolContext = {
+        appId: mcpApp.id,
+        sessionId: session.id,
+        pool,
+        services: INTERNAL_SERVICE_MAP,
+        domainCode: mcpApp.default_domain_code || mcpApp.domain,
+        channel: session.channel || 'web',
+        productKey: session.context_json?._last_product_key || mcpApp.product_key || 'ALL',
+      };
+
+      // Build messages array for LLM — system prompt explicitly instructs the LLM
+      // to use get_session_context for retrieving session state and memory.
+      const systemPrompt = mcpApp.system_prompt || `You are an AI assistant for the ${mcpApp.name} application. Use the available tools to discover context, journeys, and capabilities. Help the user by executing the appropriate actions. IMPORTANT: Use the get_session_context tool to retrieve current session state, customer information, and journey context when you need it.`;
+      const toolMessages = [
+        { role: 'system', content: systemPrompt },
+        ...history.map(h => ({ role: h.role, content: h.content })),
+        { role: 'user', content: message }
+      ];
+
+      try {
+        const llmResponse = await callLLMWithTools(
+          mcpApp.llm_resource_key,
+          toolMessages,
+          toolSchemas,
+          (toolName, toolArgs) => executeTool(toolName, toolArgs, toolContext)
+        );
+
+        // Persist conversation turn to session history
+        const updatedHistory = [
+          ...history,
+          { role: 'user', content: message },
+          { role: 'assistant', content: llmResponse }
+        ];
+        await pool.query(
+          'UPDATE mcp_sessions SET history_json = $2, updated_at = NOW() WHERE id = $1',
+          [session.id, JSON.stringify(updatedHistory)]
+        );
+
+        return res.json({
+          response: llmResponse,
+          sessionId: session.id,
+          mode: 'tool-driven'
+        });
+      } catch (toolErr) {
+        console.error('[V2 tool-driven] Error:', toolErr.message);
+        return res.status(500).json({ message: 'Tool-driven processing failed', error: toolErr.message });
+      }
+    }
+    // ─── End tool-driven path ────
+
     // 2b. Load structured memory + customer data
     let mem = null;
     let customerData = null;
