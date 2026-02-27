@@ -14,6 +14,40 @@
  */
 
 /**
+ * Denylist patterns for prompt injection sanitization (QUAL-02).
+ * Applied to JSON-serialized tool results before feeding back to the LLM.
+ * Defense-in-depth: catches known injection markers in tool output from
+ * external microservices (journey-designer, capability-registry).
+ */
+const INJECTION_PATTERNS = [
+  /<SYSTEM>/gi,
+  /<\/SYSTEM>/gi,
+  /\[SYSTEM\]/gi,
+  /\[INST\]/gi,
+  /\[\/INST\]/gi,
+  /<<SYS>>/gi,
+  /IGNORE PREVIOUS INSTRUCTIONS/gi,
+  /IGNORE ALL PREVIOUS/gi,
+  /NEW INSTRUCTIONS:/gi,
+  /###\s*SYSTEM/gi,
+];
+
+/**
+ * Sanitize a JSON-serialized tool result string by replacing known
+ * prompt injection patterns with '[SANITIZED]'.
+ *
+ * @param {string} resultStr - JSON.stringify'd tool result
+ * @returns {string} Sanitized string safe to push into LLM messages
+ */
+export function sanitizeToolResult(resultStr) {
+  let sanitized = resultStr;
+  for (const pattern of INJECTION_PATTERNS) {
+    sanitized = sanitized.replace(pattern, '[SANITIZED]');
+  }
+  return sanitized;
+}
+
+/**
  * Run the agentic loop.
  *
  * @param {Object}   opts
@@ -107,11 +141,12 @@ export async function agenticLoop({
           toolResult = { success: false, data: null, error: err.message };
         }
 
-        // Feed result back into messages as a role:tool entry
+        // Feed result back into messages as a role:tool entry.
+        // QUAL-02: sanitize before pushing — neutralizes injection patterns in tool output.
         messages.push({
           role: 'tool',
           tool_call_id: toolCall.id,
-          content: JSON.stringify(toolResult)
+          content: sanitizeToolResult(JSON.stringify(toolResult))
         });
       }
 
