@@ -20,6 +20,9 @@ import { getToolByName } from './registry.js';
 import { getAppContext } from './handlers/get_app_context.js';
 import { listJourneys } from './handlers/list_journeys.js';
 import { getJourney } from './handlers/get_journey.js';
+import { executeCapability } from './handlers/execute_capability.js';
+import { advanceStage } from './handlers/advance_stage.js';
+import { getSessionContext } from './handlers/get_session_context.js';
 
 /**
  * Handler map — maps tool names to async handler functions.
@@ -42,7 +45,10 @@ const handlers = {
 
   get_app_context: getAppContext,
   list_journeys: listJourneys,
-  get_journey: getJourney
+  get_journey: getJourney,
+  execute_capability: executeCapability,
+  advance_stage: advanceStage,
+  get_session_context: getSessionContext
 };
 
 /**
