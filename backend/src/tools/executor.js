@@ -8,15 +8,22 @@
  * they propagate to agenticLoop's try/catch which normalizes all results
  * to { success, data, error }. This avoids double-wrapping.
  *
- * Phase 2 will add handlers for: get_app_context, list_journeys, get_journey,
- * list_capabilities, execute_capability, advance_stage, get_session_context
+ * Each handler receives (args, context) where context carries:
+ *   - pool: pg Pool instance for DB queries
+ *   - appId: the MCP app UUID for this session
+ *   - domainCode: the app's domain code (e.g. 'crm-v2')
+ *   - services: { journey, capabilities } — base URLs for microservices
+ *   - sessionId: active session ID (if any)
  */
 
 import { getToolByName } from './registry.js';
+import { getAppContext } from './handlers/get_app_context.js';
+import { listJourneys } from './handlers/list_journeys.js';
+import { getJourney } from './handlers/get_journey.js';
 
 /**
  * Handler map — maps tool names to async handler functions.
- * Each handler receives the parsed args object and returns a raw result.
+ * Each handler receives (args, context) and returns a raw result.
  * Normalization to { success, data, error } is done by agenticLoop.
  */
 const handlers = {
@@ -27,11 +34,15 @@ const handlers = {
    *
    * @param {Object} args
    * @param {string} args.message - The message to echo back
+   * @param {Object} _context - Unused for echo
    */
-  echo: async ({ message }) => {
+  echo: async ({ message }, _context) => {
     return { echoed: message, timestamp: new Date().toISOString() };
-  }
-  // Phase 2 handlers will be added here or imported from separate handler modules
+  },
+
+  get_app_context: getAppContext,
+  list_journeys: listJourneys,
+  get_journey: getJourney
 };
 
 /**
@@ -44,11 +55,12 @@ const handlers = {
  * Does NOT catch errors from the handler — they propagate to agenticLoop's
  * catch block which normalizes them to { success: false, data: null, error: <msg> }.
  *
- * @param {string} toolName - The tool function name (e.g. 'echo')
- * @param {Object} args     - Parsed arguments object from the LLM tool call
- * @returns {Promise<any>}  Raw handler result (not yet normalized)
+ * @param {string} toolName       - The tool function name (e.g. 'echo')
+ * @param {Object} args           - Parsed arguments object from the LLM tool call
+ * @param {Object} [context={}]   - Runtime context (pool, appId, domainCode, services, sessionId)
+ * @returns {Promise<any>}        Raw handler result (not yet normalized)
  */
-export async function executeTool(toolName, args) {
+export async function executeTool(toolName, args, context = {}) {
   // 1. Validate tool exists in registry
   const schema = getToolByName(toolName);
   if (!schema) {
@@ -63,5 +75,5 @@ export async function executeTool(toolName, args) {
 
   // 3. Dispatch to handler — result is raw; agenticLoop normalizes to { success, data, error }
   console.log(`[executor] Dispatching tool: ${toolName}`);
-  return handler(args);
+  return handler(args, context);
 }
