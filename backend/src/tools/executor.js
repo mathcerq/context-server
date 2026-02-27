@@ -16,6 +16,7 @@
  *   - sessionId: active session ID (if any)
  */
 
+import Ajv from 'ajv';
 import { getToolByName } from './registry.js';
 import { getAppContext } from './handlers/get_app_context.js';
 import { listJourneys } from './handlers/list_journeys.js';
@@ -23,6 +24,25 @@ import { getJourney } from './handlers/get_journey.js';
 import { executeCapability } from './handlers/execute_capability.js';
 import { advanceStage } from './handlers/advance_stage.js';
 import { getSessionContext } from './handlers/get_session_context.js';
+
+// QUAL-01: AJV instance and validator cache — compiled per tool name on first use
+const ajv = new Ajv({ allErrors: true });
+const _validatorCache = {};
+
+/**
+ * Return a compiled AJV validator for the given tool schema.
+ * Validators are cached at module scope to avoid recompilation on every call.
+ *
+ * @param {string} toolName - Tool function name (cache key)
+ * @param {Object} schema   - Full tool schema object (schema.function.parameters used)
+ * @returns {Function} Compiled AJV validator
+ */
+function _getValidator(toolName, schema) {
+  if (!_validatorCache[toolName]) {
+    _validatorCache[toolName] = ajv.compile(schema.function.parameters);
+  }
+  return _validatorCache[toolName];
+}
 
 /**
  * Handler map — maps tool names to async handler functions.
@@ -64,6 +84,16 @@ export async function executeTool(toolName, args, context = {}) {
   const handler = handlers[toolName];
   if (!handler) {
     throw new Error(`Tool "${toolName}" is registered but has no handler implementation.`);
+  }
+
+  // QUAL-01: Validate args against the tool's JSON Schema before dispatch.
+  // Errors propagate to agenticLoop's catch block (decision [01-02] — no double-wrapping).
+  const validate = _getValidator(toolName, schema);
+  if (!validate(args)) {
+    const errs = validate.errors
+      .map(e => `${e.instancePath || '(root)'} ${e.message}`)
+      .join('; ');
+    throw new Error(`Tool "${toolName}" argument validation failed: ${errs}`);
   }
 
   // 3. Dispatch to handler — result is raw; agenticLoop normalizes to { success, data, error }
