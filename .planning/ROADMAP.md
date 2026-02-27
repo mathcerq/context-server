@@ -23,11 +23,11 @@ Transform the EOIW V2 message pipeline from prompt-driven to tool-driven by buil
   3. The loop aborts at iteration 10 and returns an error if the LLM keeps calling tools without stopping
   4. A repeated tool+args combination is detected within one loop run and breaks the loop with a loop-detection error
   5. Every tool result returned to the LLM has `success`, `data`, and `error` fields
-**Plans**: TBD
+**Plans**: 2 plans in 2 waves
 
 Plans:
-- [ ] 01-01: Implement callLLMWithTools and agentic loop with cap and loop detection
-- [ ] 01-02: Implement tool registry (schemas) and tool executor (dispatch + normalized response)
+- [ ] 01-01-PLAN.md — callLLMWithTools entry point + agenticLoop with iteration cap and loop detection (Wave 1)
+- [ ] 01-02-PLAN.md — Tool registry schemas + tool executor dispatch with normalized response (Wave 2)
 
 ### Phase 2: Core Tools
 **Goal**: The LLM can discover app context, list and inspect journeys, query session state, execute capabilities, and advance stages — all via tool calls against existing microservice APIs
