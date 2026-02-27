@@ -1,73 +1,107 @@
-# Buddy Platform — Deploy & CI/CD
+# Buddy Platform — Core Tools Architecture
 
 ## What This Is
 
-Pipeline completo de CI/CD para deployar a plataforma Buddy (11 microserviços + banco PostgreSQL) no servidor 72.61.52.70 usando Docker Compose, com GitHub Actions disparando deploy automático a cada push na main. Nginx como reverse proxy, acesso via IP.
+Transformar o pipeline V2 do EOIW (Employee Operational Interactive Workspace) de uma arquitetura prompt-driven (onde jornadas, capabilities e contexto são injetados como texto estático no prompt do LLM) para uma arquitetura tool-driven (onde o LLM descobre, consulta e age dinamicamente via function-calling/tool-use). O sistema se torna genérico — não sabe sobre entidades de negócio — e inteligente — descobre o que pode fazer e conduz interações usando tools.
 
 ## Core Value
 
-Push na main deploya automaticamente todos os serviços no servidor, sem intervenção manual.
+O LLM opera com consciência do contexto e capacidade de agir: consulta MCP Apps, descobre jornadas disponíveis, entra em jornadas, descobre capabilities com suas instruções, e executa ações — tudo via tool-calling, sem texto hardcoded no prompt.
 
 ## Requirements
 
 ### Validated
 
-- ✓ 11 serviços com Dockerfiles individuais — existing
-- ✓ docker-compose.yml orquestrando todos os containers — existing
-- ✓ Makefile com comandos de conveniência (up, down, logs) — existing
-- ✓ PostgreSQL 16 com pgvector como banco de dados — existing
-- ✓ Rede interna Docker para comunicação entre serviços — existing
-- ✓ Health checks configurados nos containers — existing
-- ✓ Repositório GitHub (maxcardoso-git/context-server) — existing
+- ✓ Pipeline V2 de mensagens com 11 etapas — existing
+- ✓ Intent classification via LLM com JSON response — existing (prompt-driven, será substituído)
+- ✓ Journey resolution via Journey Designer API — existing
+- ✓ Capability execution via Capability Registry API — existing
+- ✓ Memory system com 4 tabelas (conversational, journey_state, operational_events, customer) — existing
+- ✓ Stage transitions (auto-advance + LLM-assisted) — existing
+- ✓ UI Component resolution via UIComponentRegistry — existing
+- ✓ Session management (create, load, state persistence) — existing
+- ✓ Customer identification via CPF binding — existing
+- ✓ Cross-session memory via CPF — existing
+- ✓ MCP Apps V2 com configuração de domínio, threshold, fallback — existing
+- ✓ Microservices: backend, journey-designer, capability-registry, ui-component-registry, orchestrator — existing
+- ✓ EOIW workspace com chat, side panels (insights, timeline, notes) — existing
 
 ### Active
 
-- [ ] GitHub Actions workflow para build e deploy automático na main
-- [ ] Conexão SSH segura do GitHub Actions para o servidor (SSH keys/secrets)
-- [ ] Build dos 11 containers no servidor via docker-compose
-- [ ] Nginx configurado como reverse proxy para todos os serviços
-- [ ] Variáveis de ambiente configuradas em produção (.env no servidor)
-- [ ] Script de deploy idempotente (pull, build, restart sem downtime desnecessário)
-- [ ] Inicialização do banco de dados (schema migration no primeiro deploy)
-- [ ] Mapeamento de portas via Nginx (frontends nas rotas públicas, APIs internas)
-- [ ] Monitoramento básico de saúde dos containers pós-deploy
-- [ ] Rollback strategy em caso de falha no deploy
+- [ ] Tool `get_app_context` — LLM consulta o MCP App atual (domínio, configurações, contexto do app)
+- [ ] Tool `list_journeys` — LLM lista jornadas disponíveis no app com descrição e stages
+- [ ] Tool `get_journey` — LLM consulta detalhes de uma jornada (stages, capabilities, instruções)
+- [ ] Tool `list_capabilities` — LLM lista capabilities de um stage com instruções e parâmetros
+- [ ] Tool `execute_capability` — LLM executa uma capability com input e recebe resultado
+- [ ] Tool `advance_stage` — LLM navega entre stages de uma jornada
+- [ ] Tool `get_session_context` — LLM consulta contexto da sessão (memória, estado da jornada, histórico)
+- [ ] Refatorar handler V2 para usar tool-calling em vez de prompt injection
+- [ ] Remover hardcoded: greeting message, intent classification prompt, fallback behavior
+- [ ] Remover conhecimento de entidades de negócio do sistema base (CPF, produtos, etc.)
+- [ ] System prompt dinâmico que instrui o LLM sobre as tools disponíveis
+- [ ] Backend tool registry que registra e resolve tools disponíveis por app/contexto
 
 ### Out of Scope
 
-- Domínio e SSL/HTTPS — acesso por IP por enquanto, domínio será configurado depois
-- Kubernetes/Swarm — Docker Compose é suficiente para este estágio
-- Registry de imagens (Docker Hub/ECR) — build diretamente no servidor para simplificar
-- Multi-ambiente (staging/production) — apenas produção no servidor por agora
-- Monitoramento avançado (Prometheus, Grafana) — pode ser adicionado depois
-- Auto-scaling — servidor único, escala vertical por enquanto
+- Reescrever microserviços existentes (journey-designer, capability-registry) — já funcionam, tools fazem bridge
+- Mudar frontend EOIW — mantém chat/panels, só muda o que backend retorna
+- Implementar novo LLM provider — mantém OpenAI/callLLM existente, adiciona tool-calling
+- Multi-tenancy / isolamento por organização — não é o foco desta iteração
 
 ## Context
 
-- **Servidor:** VPS em 72.61.52.70, acesso SSH como root
-- **Infraestrutura existente no servidor:** Docker e Nginx já instalados
-- **Codebase:** 11 microserviços (4 Next.js frontends + 6 Express.js backends + 1 mock API)
-- **Serviços frontend:** GovernanceInsight (:3100), JourneyDesignerWeb (:3000), OrchestratorWeb (:3200), BuddyAgentWeb (:3300)
-- **Serviços backend:** Backend (:4000), BFF (:5000), Orchestrator (:4300), CapabilityRegistry (:4200), JourneyDesigner (:4400), ResourceRegistry (:4500), OpsMock (:4100)
-- **Banco:** PostgreSQL 16 com pgvector, schema em `db/init.sql`
-- **GitHub:** github.com/maxcardoso-git/context-server, branch main
+**Arquitetura Atual (Prompt-Driven):**
+O handler V2 (server.js linhas ~3084-3619) funciona assim:
+1. Carrega MCP App e suas jornadas do banco
+2. Monta um prompt de classificação injetando jornadas como texto
+3. LLM recebe texto estático e retorna JSON {intent, confidence}
+4. Backend resolve jornada via HTTP POST ao journey-designer
+5. Backend executa capabilities silenciosamente — LLM não participa
+6. LLM recebe resultado e gera resposta final
+
+**Problemas:**
+- LLM é "cego" — recebe texto estático, não pode consultar
+- Capabilities são invisíveis ao LLM — executadas pelo backend sem participação
+- Greeting/fallback hardcoded ("Olá! Sou o assistente MCP...")
+- Sistema "sabe" sobre CPF, produtos — deveria ser genérico
+- Intent classification por prompt injection não escala com muitas jornadas
+
+**Arquitetura Alvo (Tool-Driven):**
+1. LLM recebe system prompt com tools disponíveis (não dados estáticos)
+2. LLM chama `get_app_context()` para entender onde está
+3. LLM chama `list_journeys()` para descobrir o que pode fazer
+4. Baseado na mensagem do usuário, LLM escolhe a jornada certa
+5. LLM chama `get_journey()` para ver stages e capabilities
+6. LLM chama `execute_capability()` para agir
+7. LLM chama `advance_stage()` para navegar o fluxo
+8. LLM conduz toda a interação — backend só executa tools
+
+**Infraestrutura:**
+- VPS: 72.61.52.70 (SSH key: ~/.ssh/id_ed25519)
+- Backend: Docker `buddy-backend` port 4600→4000
+- Journey Designer: Docker `buddy-journey-designer` port 4400
+- Capability Registry: Docker `buddy-capability-registry` port 4200
+- UI Component Registry: Docker `buddy-ui-component-registry` port 4800
+- DB: Docker `buddy-db` (PostgreSQL 16 + pgvector)
+- Frontend EngMultiAgentMCP: PM2 at /opt/context-server/EngMultiAgentMCP
+- Frontend EOIW: PM2 at /opt/EOIW
 
 ## Constraints
 
-- **Servidor:** IP fixo 72.61.52.70, acesso root via SSH — sem domínio por enquanto
-- **Runtime:** Docker Compose — todos os serviços como containers
-- **CI/CD:** GitHub Actions — trigger no push da main
-- **Proxy:** Nginx já instalado no servidor — usar como reverse proxy
-- **Build:** No servidor (sem registry de imagens) — simplifica pipeline
+- **Backend**: Modificações no `server.js` dentro do container Docker `buddy-backend` — deploy via rebuild ou exec
+- **LLM Provider**: OpenAI API via `callLLM()` existente — precisa suportar function-calling/tool-use
+- **Compatibilidade**: Tools devem funcionar com as APIs existentes dos microserviços (journey-designer, capability-registry)
+- **Dados**: Schema PostgreSQL existente — adicionar tabelas/colunas se necessário, não quebrar existente
 
 ## Key Decisions
 
 | Decision | Rationale | Outcome |
 |----------|-----------|---------|
-| Build no servidor vs registry | Simplicidade, menos infraestrutura, sem custo de registry | — Pending |
-| Nginx no host vs container | Nginx já instalado no host, reusar ao invés de containerizar | — Pending |
-| Deploy via SSH do GitHub Actions | Direto, sem intermediários, servidor já tem SSH | — Pending |
-| Single docker-compose vs split | Um compose para todos os serviços, mais simples de gerenciar | — Pending |
+| Tool-driven em vez de prompt-driven | Escalabilidade, genericidade, LLM com autonomia real | — Pending |
+| Tools no backend V2 handler | Centralizar tool execution no handler que já tem contexto | — Pending |
+| Bridge para microserviços existentes | Tools chamam APIs existentes — não reescrever serviços | — Pending |
+| Remover todo hardcoded do handler | Greeting, fallback, entity knowledge — tudo via tools | — Pending |
+| System prompt dinâmico por app | Cada MCP App define quais tools estão disponíveis | — Pending |
 
 ---
-*Last updated: 2026-02-20 after initialization*
+*Last updated: 2026-02-27 after initialization*
