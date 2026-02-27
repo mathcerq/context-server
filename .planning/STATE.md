@@ -5,23 +5,23 @@
 See: .planning/PROJECT.md (updated 2026-02-27)
 
 **Core value:** LLM operates with full context awareness and action capability via tool-calling — no hardcoded data in prompts
-**Current focus:** Phase 2 complete. Ready for Phase 3 — Handler Refactor
+**Current focus:** Phase 3 in progress — Handler Refactor (Plan 01 complete, Plan 02 remaining)
 
 ## Current Position
 
-Phase: 2 of 4 (Core Tools)
-Plan: 2 of 2 in current phase
-Status: Phase complete
-Last activity: 2026-02-27 — Completed 02-02-PLAN.md (stateful handlers + V2 tool-driven wiring)
+Phase: 3 of 4 (Handler Refactor)
+Plan: 1 of 2 in current phase
+Status: In progress
+Last activity: 2026-02-27 — Completed 03-01-PLAN.md (prompt builder, echo removal, mcp_apps migration)
 
-Progress: [█████░░░░░] 50%
+Progress: [██████░░░░] 62%
 
 ## Performance Metrics
 
 **Velocity:**
-- Total plans completed: 4
+- Total plans completed: 5
 - Average duration: 2.8 min
-- Total execution time: ~12 min
+- Total execution time: ~15 min
 
 **By Phase:**
 
@@ -29,10 +29,11 @@ Progress: [█████░░░░░] 50%
 |-------|-------|-------|----------|
 | 01-foundation | 2/2 | 4 min | 2 min |
 | 02-core-tools | 2/2 | 8 min | 4 min |
+| 03-handler-refactor | 1/2 | 3 min | 3 min |
 
 **Recent Trend:**
-- Last 4 plans: 01-01 (2 min), 01-02 (2 min), 02-01 (3 min), 02-02 (5 min)
-- Trend: Slightly increasing as complexity grows, still under 5 min/plan
+- Last 5 plans: 01-01 (2 min), 01-02 (2 min), 02-01 (3 min), 02-02 (5 min), 03-01 (3 min)
+- Trend: Consistent 2-5 min/plan
 
 *Updated after each plan completion*
 
@@ -62,18 +63,20 @@ Recent decisions affecting current work:
 - [02-02]: advance_stage persists stage_key + journey_id + journey_code to DB — prevents stale reads
 - [02-02]: execute_capability uses 15s timeout — capabilities may invoke external HTTP
 - [02-02]: systemPrompt instructs LLM to use get_session_context — bootstraps tool-driven discovery
+- [03-01]: Echo tool safety filter in prompt-builder guards against stale deploys
+- [03-01]: mcp_apps migration chained via .then() on CREATE TABLE — ensures table exists first
 
 ### Phase 1 Artifacts
 
 - `backend/src/tools/loop.js` — agenticLoop (iteration cap, loop detection, normalized results)
 - `backend/src/tools/registry.js` — toolSchemas array + getToolByName helper
-- `backend/src/tools/executor.js` — executeTool dispatch + echo test handler
+- `backend/src/tools/executor.js` — executeTool dispatch
 - `backend/src/server.js` — callLLMWithTools() + imports for all tool modules
 
 ### Phase 2 Artifacts (complete)
 
-- `backend/src/tools/registry.js` — 7 schemas: echo + get_app_context, list_journeys, get_journey, execute_capability, advance_stage, get_session_context
-- `backend/src/tools/executor.js` — executeTool(toolName, args, context={}) with all 7 handler entries
+- `backend/src/tools/registry.js` — 6 schemas: get_app_context, list_journeys, get_journey, execute_capability, advance_stage, get_session_context
+- `backend/src/tools/executor.js` — executeTool(toolName, args, context={}) with all 6 handler entries
 - `backend/src/tools/handlers/get_app_context.js` — queries mcp_apps WHERE id=$1, returns config fields
 - `backend/src/tools/handlers/list_journeys.js` — GET /api/journeys?domain=X from journey-designer
 - `backend/src/tools/handlers/get_journey.js` — 3-call HTTP sequence: metadata + versions + graph_json
@@ -81,6 +84,11 @@ Recent decisions affecting current work:
 - `backend/src/tools/handlers/advance_stage.js` — POST to journey-designer /api/journey/resolve + DB persist
 - `backend/src/tools/handlers/get_session_context.js` — SELECT from mcp_sessions, returns session state
 - `backend/src/server.js` — V2 handler with USE_TOOL_LOOP feature flag gating tool-driven path
+
+### Phase 3 Artifacts (in progress)
+
+- `backend/src/tools/prompt-builder.js` — buildToolDrivenSystemPrompt(mcpApp, toolSchemas) pure function
+- `backend/src/server.js` — buildToolDrivenSystemPrompt import added, mcp_apps 6-column migration block
 
 ### Handler Pattern (established in 02-01, completed in 02-02)
 
@@ -105,17 +113,29 @@ if (process.env.USE_TOOL_LOOP === 'true') {
 // Existing prompt-driven handler runs when flag is off
 ```
 
+### Prompt Builder Pattern (established in 03-01)
+
+```js
+// Pure function — no imports, no DB calls, no side effects
+import { buildToolDrivenSystemPrompt } from './tools/prompt-builder.js';
+
+// Operator override takes absolute precedence:
+const systemPrompt = buildToolDrivenSystemPrompt(mcpApp, toolSchemas);
+// If mcpApp.system_prompt is set → returned verbatim
+// Otherwise → generated from mcpApp.name, domain, description + tool list
+```
+
 ### Pending Todos
 
 None.
 
 ### Blockers/Concerns
 
-- [Pre-Phase 1]: server.js is ~5463 lines — Phase 3 refactor should consider extracting V2 handler to separate module
+- [Pre-Phase 1]: server.js is ~5463 lines — Phase 3 Plan 02 should consider extracting V2 handler to separate module
 - [02-02]: Integration testing requires running microservices (capability-registry, journey-designer) to be reachable
 
 ## Session Continuity
 
 Last session: 2026-02-27
-Stopped at: Completed 02-02-PLAN.md — Phase 2 complete
+Stopped at: Completed 03-01-PLAN.md — Phase 3 Plan 01 complete
 Resume file: None
