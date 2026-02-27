@@ -3182,12 +3182,37 @@ app.post('/api/v2/mcp-apps/:appId/sessions/:sessionId/message', async (req, res)
         { role: 'user', content: message }
       ];
 
+      // QUAL-03: Audit trail — track every tool call made during this turn
+      const requestStart = Date.now();
+      const toolAuditLog = [];
+
       try {
         const llmResponse = await callLLMWithTools(
           mcpApp.llm_resource_key,
           toolMessages,
           toolSchemas,
-          (toolName, toolArgs) => executeTool(toolName, toolArgs, toolContext)
+          async (toolName, toolArgs) => {
+            const callStart = Date.now();
+            try {
+              const result = await executeTool(toolName, toolArgs, toolContext);
+              toolAuditLog.push({
+                toolName,
+                args: toolArgs,
+                success: true,
+                duration_ms: Date.now() - callStart
+              });
+              return result;
+            } catch (err) {
+              toolAuditLog.push({
+                toolName,
+                args: toolArgs,
+                success: false,
+                error: err.message,
+                duration_ms: Date.now() - callStart
+              });
+              throw err;
+            }
+          }
         );
 
         // Persist conversation turn to session history
@@ -3201,6 +3226,14 @@ app.post('/api/v2/mcp-apps/:appId/sessions/:sessionId/message', async (req, res)
           [session.id, JSON.stringify(updatedHistory)]
         );
 
+        // QUAL-03: Persist tool call audit to session memory (fire-and-forget)
+        if (memory && toolAuditLog.length > 0) {
+          memory.logOperationalEvent(session.id, 'tool_calls_audit',
+            { tools: toolAuditLog, total_tools_called: toolAuditLog.length },
+            Date.now() - requestStart
+          ).catch(() => {});
+        }
+
         return res.json({
           session_id: session.id,
           chat_message: llmResponse,
@@ -3212,13 +3245,19 @@ app.post('/api/v2/mcp-apps/:appId/sessions/:sessionId/message', async (req, res)
           debug: {
             intent: null,
             capabilities_executed: [],
-            tools_called: [],
+            tools_called: toolAuditLog.map(e => e.toolName),
             ui_resolver_score: 0,
             mode: 'tool-driven'
           }
         });
       } catch (toolErr) {
         console.error('[V2 tool-driven] Error:', toolErr.message);
+        if (memory && toolAuditLog.length > 0) {
+          memory.logOperationalEvent(session.id, 'tool_calls_audit',
+            { tools: toolAuditLog, total_tools_called: toolAuditLog.length, error: toolErr.message },
+            Date.now() - requestStart
+          ).catch(() => {});
+        }
         return res.status(500).json({ message: 'Tool-driven processing failed', error: toolErr.message });
       }
     }
