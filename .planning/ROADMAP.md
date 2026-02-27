@@ -40,11 +40,11 @@ Plans:
   4. The LLM can call `execute_capability` with capability ID and input params and receive the execution result
   5. The LLM can call `advance_stage` and receive the new stage context after navigation
   6. The LLM can call `get_session_context` and receive current journey state, stage, memory, and customer info
-**Plans**: TBD
+**Plans**: 2 plans in 2 waves
 
 Plans:
-- [ ] 02-01: Implement get_app_context, list_journeys, get_journey (read-only discovery tools)
-- [ ] 02-02: Implement execute_capability, advance_stage, get_session_context (stateful action tools)
+- [ ] 02-01-PLAN.md — Register all 6 tool schemas, add context injection to executor, implement 3 read-only discovery handlers (Wave 1)
+- [ ] 02-02-PLAN.md — Implement 3 stateful action handlers, wire callLLMWithTools into V2 handler behind USE_TOOL_LOOP flag (Wave 2)
 
 ### Phase 3: Handler Refactor
 **Goal**: The V2 message handler runs entirely on tool-calling — no hardcoded text, no static prompt injection, guarded by a feature flag
@@ -85,6 +85,6 @@ Phases execute in numeric order: 1 → 2 → 3 → 4
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
 | 1. Foundation | 2/2 | Complete | 2026-02-27 |
-| 2. Core Tools | 0/2 | Not started | - |
+| 2. Core Tools | 0/2 | Planned | - |
 | 3. Handler Refactor | 0/2 | Not started | - |
 | 4. Quality & Safety | 0/2 | Not started | - |
