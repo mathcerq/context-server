@@ -23,7 +23,7 @@
  * @param {Array} toolSchemas - Array of tool schema objects in OpenAI format
  * @returns {string} The system prompt string
  */
-export function buildToolDrivenSystemPrompt(mcpApp, toolSchemas) {
+export function buildToolDrivenSystemPrompt(mcpApp, toolSchemas, sessionHints = {}) {
   // Operator-configured prompt — return verbatim, no modifications
   if (mcpApp.system_prompt) {
     return mcpApp.system_prompt;
@@ -67,6 +67,16 @@ export function buildToolDrivenSystemPrompt(mcpApp, toolSchemas) {
   lines.push('- Use execute_capability and advance_stage to perform actions.');
   lines.push('- Generate all responses naturally based on discovered context. Do not use scripted greetings.');
   lines.push('- If you lack information to help the user, ask a clarifying question.');
+
+  // Journey hint — when a specific journey is pre-selected for the session
+  if (sessionHints.journey_code) {
+    lines.push('');
+    lines.push('Active journey:');
+    lines.push(`- The user selected journey "${sessionHints.journey_code}" for this session.`);
+    lines.push('- Call get_journey with the journey ID to load stages and capabilities.');
+    lines.push('- Do NOT call list_journeys — the journey is already determined.');
+    lines.push('- Proceed directly with this journey flow.');
+  }
 
   return lines.filter(line => line !== undefined).join('\n');
 }

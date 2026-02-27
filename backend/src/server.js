@@ -3165,7 +3165,7 @@ function buildUIBlock(uiResult, capabilityOutputs, actions) {
 app.post('/api/v2/mcp-apps/:appId/sessions', async (req, res) => {
   const err = ensureDb(res); if (err) return err;
   try {
-    const { customer_cpf, channel, product_key } = req.body;
+    const { customer_cpf, channel, product_key, journey_code } = req.body;
 
     // Validate app exists
     const appResult = await pool.query('SELECT * FROM mcp_apps WHERE id = $1', [req.params.appId]);
@@ -3190,6 +3190,29 @@ app.post('/api/v2/mcp-apps/:appId/sessions', async (req, res) => {
       [mcpApp.id, customer_cpf || null, channel || 'web']
     );
     const session = newSession.rows[0];
+
+    // Pre-set journey if requested (used by Console test UI)
+    if (journey_code) {
+      const domainCode = mcpApp.default_domain_code || mcpApp.domain;
+      const jResult = await pool.query(
+        `SELECT j.id, j.name, v.version FROM journeys j
+         JOIN journey_versions v ON v.journey_id = j.id
+         WHERE j.name = $1 AND j.domain = $2 AND v.is_active = true AND v.status = 'ACTIVE'
+         LIMIT 1`,
+        [journey_code, domainCode]
+      );
+      if (jResult.rowCount) {
+        const j = jResult.rows[0];
+        await pool.query(
+          'UPDATE mcp_sessions SET current_journey_id = $2, journey_code = $3, journey_version = $4 WHERE id = $1',
+          [session.id, j.id, j.name, j.version]
+        );
+        return res.json({
+          session_id: session.id, status: 'ACTIVE', resumed: false,
+          journey_state: { journey_code: j.name, journey_version: j.version, stage_code: null }
+        });
+      }
+    }
 
     return res.json({ session_id: session.id, status: session.status, resumed: false, journey_state: null });
   } catch (error) {
@@ -3239,7 +3262,9 @@ app.post('/api/v2/mcp-apps/:appId/sessions/:sessionId/message', async (req, res)
         productKey: session.context_json?._last_product_key || mcpApp.product_key || 'ALL',
       };
 
-      const systemPrompt = buildToolDrivenSystemPrompt(mcpApp, toolSchemas);
+      const sessionHints = {};
+      if (session.journey_code) sessionHints.journey_code = session.journey_code;
+      const systemPrompt = buildToolDrivenSystemPrompt(mcpApp, toolSchemas, sessionHints);
       const toolMessages = [
         { role: 'system', content: systemPrompt },
         ...history.map(h => ({ role: h.role, content: h.content })),
