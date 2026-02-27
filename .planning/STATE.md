@@ -5,33 +5,33 @@
 See: .planning/PROJECT.md (updated 2026-02-27)
 
 **Core value:** LLM operates with full context awareness and action capability via tool-calling — no hardcoded data in prompts
-**Current focus:** Phase 1 — Foundation
+**Current focus:** Phase 1 — Foundation (COMPLETE)
 
 ## Current Position
 
 Phase: 1 of 4 (Foundation)
-Plan: 1 of 2 in current phase
-Status: In progress
-Last activity: 2026-02-27 — Completed 01-01-PLAN.md (agenticLoop + callLLMWithTools)
+Plan: 2 of 2 in current phase
+Status: Phase complete — all Phase 1 plans done
+Last activity: 2026-02-27 — Completed 01-02-PLAN.md (tool registry + executor)
 
-Progress: [█░░░░░░░░░] ~12%
+Progress: [██░░░░░░░░] ~25%
 
 ## Performance Metrics
 
 **Velocity:**
-- Total plans completed: 1
+- Total plans completed: 2
 - Average duration: 2 min
-- Total execution time: ~2 min
+- Total execution time: ~4 min
 
 **By Phase:**
 
 | Phase | Plans | Total | Avg/Plan |
 |-------|-------|-------|----------|
-| 01-foundation | 1/2 | 2 min | 2 min |
+| 01-foundation | 2/2 | 4 min | 2 min |
 
 **Recent Trend:**
-- Last 5 plans: 01-01 (2 min)
-- Trend: -
+- Last 5 plans: 01-01 (2 min), 01-02 (2 min)
+- Trend: Consistent 2 min/plan
 
 *Updated after each plan completion*
 
@@ -50,10 +50,14 @@ Recent decisions affecting current work:
 - [01-01]: Fingerprint uses raw toolCall.function.arguments (not re-serialized) — preserves determinism
 - [01-01]: executeToolCall injected as callback — loop.js decoupled from tool registry
 - [01-01]: callLLM() left completely untouched — backward compatibility guaranteed
+- [01-02]: executeTool does NOT normalize errors — agenticLoop already wraps in try/catch, avoids double-wrapping
+- [01-02]: handlers is a plain object (not Map) — simpler syntax for Phase 1 scale
+- [01-02]: getToolByName() exported from registry — executor imports for validation before handler lookup
+- [01-02]: echo is the single Phase 1 tool — verifies full pipeline without requiring real data sources
 
 ### Pending Todos
 
-None.
+- Wire up the full pipeline: pass toolSchemas and executeTool as executeToolCall to callLLMWithTools() in server.js (Phase 2 task)
 
 ### Blockers/Concerns
 
@@ -62,6 +66,6 @@ None.
 
 ## Session Continuity
 
-Last session: 2026-02-27T19:08:00Z
-Stopped at: Completed 01-01-PLAN.md
+Last session: 2026-02-27T19:11:41Z
+Stopped at: Completed 01-02-PLAN.md
 Resume file: None
