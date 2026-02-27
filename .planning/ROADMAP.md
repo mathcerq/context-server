@@ -6,7 +6,7 @@ Transform the EOIW V2 message pipeline from prompt-driven to tool-driven by buil
 
 ## Phases
 
-- [ ] **Phase 1: Foundation** - Build callLLMWithTools, agentic loop, tool registry, and tool executor
+- [x] **Phase 1: Foundation** - Build callLLMWithTools, agentic loop, tool registry, and tool executor
 - [ ] **Phase 2: Core Tools** - Implement all six LLM-callable tools backed by existing microservice APIs
 - [ ] **Phase 3: Handler Refactor** - Replace prompt-driven V2 handler with tool-driven pipeline using feature flag
 - [ ] **Phase 4: Quality & Safety** - Add input validation, prompt injection sanitization, audit trail, and regression fixtures
@@ -26,8 +26,8 @@ Transform the EOIW V2 message pipeline from prompt-driven to tool-driven by buil
 **Plans**: 2 plans in 2 waves
 
 Plans:
-- [ ] 01-01-PLAN.md — callLLMWithTools entry point + agenticLoop with iteration cap and loop detection (Wave 1)
-- [ ] 01-02-PLAN.md — Tool registry schemas + tool executor dispatch with normalized response (Wave 2)
+- [x] 01-01-PLAN.md — callLLMWithTools entry point + agenticLoop with iteration cap and loop detection (Wave 1)
+- [x] 01-02-PLAN.md — Tool registry schemas + tool executor dispatch with normalized response (Wave 2)
 
 ### Phase 2: Core Tools
 **Goal**: The LLM can discover app context, list and inspect journeys, query session state, execute capabilities, and advance stages — all via tool calls against existing microservice APIs
@@ -84,7 +84,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4
 
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
-| 1. Foundation | 0/2 | Not started | - |
+| 1. Foundation | 2/2 | Complete | 2026-02-27 |
 | 2. Core Tools | 0/2 | Not started | - |
 | 3. Handler Refactor | 0/2 | Not started | - |
 | 4. Quality & Safety | 0/2 | Not started | - |
