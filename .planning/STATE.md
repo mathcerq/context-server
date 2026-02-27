@@ -5,23 +5,23 @@
 See: .planning/PROJECT.md (updated 2026-02-27)
 
 **Core value:** LLM operates with full context awareness and action capability via tool-calling -- no hardcoded data in prompts
-**Current focus:** Phase 4 in progress -- Quality & Safety. QUAL-01 and QUAL-02 complete.
+**Current focus:** Phase 4 complete -- All QUAL-01 through QUAL-04 implemented and tested.
 
 ## Current Position
 
 Phase: 4 of 4 (Quality & Safety)
-Plan: 1 of 2 in current phase
-Status: In progress
-Last activity: 2026-02-27 -- Completed 04-01-PLAN.md (AJV input validation + prompt injection sanitization)
+Plan: 2 of 2 in current phase
+Status: Phase complete
+Last activity: 2026-02-27 -- Completed 04-02-PLAN.md (QUAL-03 audit trail + QUAL-04 regression test suite)
 
-Progress: [████████░░] 80%
+Progress: [██████████] 100%
 
 ## Performance Metrics
 
 **Velocity:**
-- Total plans completed: 6
-- Average duration: 2.7 min
-- Total execution time: ~17 min
+- Total plans completed: 7
+- Average duration: 2.6 min
+- Total execution time: ~20 min
 
 **By Phase:**
 
@@ -30,11 +30,11 @@ Progress: [████████░░] 80%
 | 01-foundation | 2/2 | 4 min | 2 min |
 | 02-core-tools | 2/2 | 8 min | 4 min |
 | 03-handler-refactor | 2/2 | 5 min | 2.5 min |
-| 04-quality-safety | 1/2 | 2 min | 2 min |
+| 04-quality-safety | 2/2 | 5 min | 2.5 min |
 
 **Recent Trend:**
-- Last 5 plans: 01-02 (2 min), 02-01 (3 min), 02-02 (5 min), 03-01 (3 min), 03-02 (2 min)
-- Trend: Consistent 2-5 min/plan
+- Last 5 plans: 02-02 (5 min), 03-01 (3 min), 03-02 (2 min), 04-01 (2 min), 04-02 (3 min)
+- Trend: Consistent 2-5 min/plan — project complete
 
 *Updated after each plan completion*
 
@@ -73,6 +73,11 @@ Recent decisions affecting current work:
 - [04-01]: No removeAdditional in AJV -- schemas already enforce additionalProperties: false, stripping extras would hide LLM bugs
 - [04-01]: sanitizeToolResult in loop.js not executor.js -- runs after { success, data, error } normalization so full envelope is sanitized
 - [04-01]: INJECTION_PATTERNS uses /gi flags -- case-insensitive to prevent trivial bypass via mixed case
+- [04-02]: toolAuditLog declared before try block -- accessible in both try and catch for audit persistence
+- [04-02]: Only toolName/args/success/error/duration_ms stored in audit -- no result.data to prevent JSONB bloat
+- [04-02]: Audit persistence is fire-and-forget (.catch(() => {})) -- memory failure does not block API response
+- [04-02]: audit.test.js uses local createAuditWrapper -- avoids Express/DB dependency, tests pattern in isolation
+- [04-02]: node:test built-in used for all tests -- no external test framework dependency added
 
 ### Phase 1 Artifacts
 
@@ -98,11 +103,16 @@ Recent decisions affecting current work:
 - `backend/src/tools/prompt-builder.js` -- buildToolDrivenSystemPrompt(mcpApp, toolSchemas) pure function
 - `backend/src/server.js` -- Dynamic prompt wired, V2Response schema aligned, zero hardcoded content
 
-### Phase 4 Artifacts (in progress)
+### Phase 4 Artifacts (complete)
 
 - `backend/src/tools/executor.js` -- AJV input validation with _getValidator() cache, validation block before dispatch (QUAL-01)
 - `backend/src/tools/loop.js` -- INJECTION_PATTERNS denylist, exported sanitizeToolResult(), applied in agenticLoop messages.push (QUAL-02)
-- `backend/package.json` -- ajv@8 dependency added
+- `backend/package.json` -- ajv@8 dependency added; "test" script: node --test test/**/*.test.js
+- `backend/src/server.js` -- USE_TOOL_LOOP block: audit-wrapping callback, toolAuditLog, logOperationalEvent, debug.tools_called (QUAL-03)
+- `backend/test/executor.test.js` -- 8 QUAL-01 regression tests (node:test)
+- `backend/test/sanitize.test.js` -- 8 QUAL-02 regression tests (node:test)
+- `backend/test/audit.test.js` -- 5 QUAL-03 audit wrapper tests (node:test)
+- `backend/test/fixtures/journey-greeting.fixture.js` -- QUAL-04 greeting path fixture, validateAgainstFixture()
 
 ### Handler Pattern (established in 02-01, completed in 02-02)
 
@@ -151,6 +161,6 @@ None.
 
 ## Session Continuity
 
-Last session: 2026-02-27
-Stopped at: Completed 04-01-PLAN.md -- QUAL-01 + QUAL-02 complete, Phase 4 plan 1/2 done
+Last session: 2026-02-27T22:01:00Z
+Stopped at: Completed 04-02-PLAN.md -- QUAL-03 audit trail + QUAL-04 regression suite complete. ALL PHASES COMPLETE.
 Resume file: None
