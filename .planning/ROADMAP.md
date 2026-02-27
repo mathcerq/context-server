@@ -8,7 +8,7 @@ Transform the EOIW V2 message pipeline from prompt-driven to tool-driven by buil
 
 - [x] **Phase 1: Foundation** - Build callLLMWithTools, agentic loop, tool registry, and tool executor
 - [x] **Phase 2: Core Tools** - Implement all six LLM-callable tools backed by existing microservice APIs
-- [ ] **Phase 3: Handler Refactor** - Replace prompt-driven V2 handler with tool-driven pipeline using feature flag
+- [x] **Phase 3: Handler Refactor** - Replace prompt-driven V2 handler with tool-driven pipeline using feature flag
 - [ ] **Phase 4: Quality & Safety** - Add input validation, prompt injection sanitization, audit trail, and regression fixtures
 
 ## Phase Details
@@ -59,8 +59,8 @@ Plans:
 **Plans**: 2 plans in 2 waves
 
 Plans:
-- [ ] 03-01-PLAN.md — Create buildToolDrivenSystemPrompt, remove echo tool, add mcp_apps DB migration (Wave 1)
-- [ ] 03-02-PLAN.md — Wire dynamic prompt into V2 handler, align response schema with frontend (Wave 2)
+- [x] 03-01-PLAN.md — Create buildToolDrivenSystemPrompt, remove echo tool, add mcp_apps DB migration (Wave 1)
+- [x] 03-02-PLAN.md — Wire dynamic prompt into V2 handler, align response schema with frontend (Wave 2)
 
 ### Phase 4: Quality & Safety
 **Goal**: Tool calls are validated before execution, results are sanitized against prompt injection, every call is audited, and regression fixtures catch regressions
@@ -86,5 +86,5 @@ Phases execute in numeric order: 1 → 2 → 3 → 4
 |-------|----------------|--------|-----------|
 | 1. Foundation | 2/2 | Complete | 2026-02-27 |
 | 2. Core Tools | 2/2 | Complete | 2026-02-27 |
-| 3. Handler Refactor | 0/2 | Not started | - |
+| 3. Handler Refactor | 2/2 | Complete | 2026-02-27 |
 | 4. Quality & Safety | 0/2 | Not started | - |
