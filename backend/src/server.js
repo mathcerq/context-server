@@ -2478,6 +2478,70 @@ app.patch('/api/mcp/apps/:appId', async (req, res) => {
   }
 });
 
+// ─── Classification Prompt Preview ──────────────────────────────────────────
+
+app.get('/api/v2/classification-prompt-preview/:appId', async (req, res) => {
+  const err = ensureDb(res); if (err) return err;
+  try {
+    const appResult = await pool.query('SELECT * FROM mcp_apps WHERE id = $1', [req.params.appId]);
+    if (!appResult.rowCount) return res.status(404).json({ message: 'MCP app not found' });
+    const mcpApp = appResult.rows[0];
+
+    const domainCode = mcpApp.default_domain_code || mcpApp.domain;
+
+    // Fetch active journeys for the domain
+    let availableJourneys = [];
+    try {
+      const jResult = await pool.query(
+        `SELECT j.name, j.product_key, j.domain FROM journeys j
+         JOIN journey_versions v ON v.journey_id = j.id
+         WHERE j.domain = $1 AND j.deleted_at IS NULL AND v.is_active = true AND v.status = 'ACTIVE'`,
+        [domainCode]
+      );
+      availableJourneys = jResult.rows;
+    } catch {}
+
+    const journeyList = availableJourneys.length > 0
+      ? `\nJORNADAS DISPONÍVEIS (use o product_key correspondente):\n${availableJourneys.map(j => `- ${j.name}: product_key="${j.product_key}"`).join('\n')}`
+      : '';
+
+    const appContext = mcpApp.intent_prompt_template || mcpApp.system_prompt || '';
+    const resolvedPrompt = `Você é um classificador de intenções para atendimento ao cliente.
+Analise a mensagem e retorne APENAS JSON com:
+{
+  "intent": "string (ex: suporte_fibra, consulta_fatura, segunda_via, cancelamento, upgrade_plano, listar_chamados)",
+  "product_key": "string (use um dos product_keys das jornadas disponíveis, ou null se não for possível determinar)",
+  "entities": { "cpf": "se mencionado", "protocolo": "se mencionado", "cep": "se mencionado", "id": "se mencionado" },
+  "confidence": 0.0-1.0
+}
+IMPORTANTE: Extraia TODAS as entidades mencionadas na mensagem (CPF, CEP, protocolo, ID, etc.) e inclua em "entities". Valores devem ser strings limpas (ex: CEP "01001-000" → "01001-000").
+Domínio: ${domainCode}.${journeyList}
+${appContext ? `\nCONTEXTO DO APLICATIVO: ${appContext}` : ''}
+Se a mensagem for uma saudação ou não tiver intenção clara, use intent "greeting" com confidence 0.3.
+IMPORTANTE: Se o cliente tem produtos que se relacionam com uma jornada disponível, infira o product_key mesmo que o cliente não mencione o produto explicitamente.
+Se não houver jornadas disponíveis mas a intenção for clara, retorne o intent com confidence alta e product_key null.`;
+
+    return res.json({
+      resolved_prompt: resolvedPrompt,
+      dynamic_parts: {
+        domain_code: domainCode,
+        journey_list: journeyList,
+        available_journeys: availableJourneys,
+        app_context: appContext,
+      },
+      config: {
+        intent_prompt_template: mcpApp.intent_prompt_template || '',
+        system_prompt: mcpApp.system_prompt || '',
+        intent_confidence_threshold: mcpApp.intent_confidence_threshold || 0.4,
+        fallback_journey_code: mcpApp.fallback_journey_code || '',
+        default_domain_code: mcpApp.default_domain_code || mcpApp.domain || '',
+      },
+    });
+  } catch (error) {
+    return res.status(500).json({ message: 'Failed to generate prompt preview', error: error.message });
+  }
+});
+
 // ─── MCP App AI Generate ─────────────────────────────────────────────────────
 
 app.post('/api/mcp/apps/generate', async (req, res) => {
