@@ -514,9 +514,9 @@ router.post('/execute', async (req, res) => {
           return match;
         });
 
-        // Resolve relative endpoints using EXECUTION_BASE_URL or resource-registry
+        // Resolve relative endpoints using EXECUTION_BASE_URL (default: backend service)
         if (endpoint.startsWith('/')) {
-          const baseUrl = process.env.EXECUTION_BASE_URL || 'http://resource-registry:4500';
+          const baseUrl = process.env.EXECUTION_BASE_URL || 'http://backend:4000';
           endpoint = `${baseUrl}${endpoint}`;
         }
 
