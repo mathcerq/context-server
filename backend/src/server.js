@@ -1,6 +1,6 @@
 import express from 'express';
 import dotenv from 'dotenv';
-import { randomUUID } from 'crypto';
+import { randomUUID, randomBytes, createHash } from 'crypto';
 import pg from 'pg';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
@@ -16,7 +16,11 @@ const app = express();
 const port = Number(process.env.PORT || 4000);
 const opsBaseUrl = process.env.OPS_BASE_URL || 'http://localhost:4100';
 const resourceRegistryUrl = process.env.RESOURCE_REGISTRY_URL || 'http://localhost:4500';
-const JWT_SECRET = process.env.JWT_SECRET || 'buddy-eoiw-dev-secret-change-in-prod';
+const JWT_SECRET = process.env.JWT_SECRET;
+if (!JWT_SECRET) {
+  console.error('[FATAL] JWT_SECRET environment variable is required. Set it in your .env file.');
+  process.exit(1);
+}
 const ACCESS_TOKEN_EXPIRY = '60m';
 
 // Internal service URLs for inter-service communication
@@ -28,6 +32,7 @@ const INTERNAL_SERVICE_MAP = {
   journey: process.env.JOURNEY_INTERNAL_BASE_URL || 'http://journey-designer:4400',
   resource: process.env.RESOURCE_INTERNAL_BASE_URL || 'http://resource-registry:4500',
   uicomponents: process.env.UI_COMPONENTS_INTERNAL_BASE_URL || 'http://ui-component-registry:4800',
+  opsmock: process.env.OPS_MOCK_INTERNAL_BASE_URL || 'http://ops-mock:4100',
 };
 const REFRESH_TOKEN_DAYS = 7;
 const MAX_SESSIONS_PER_USER = 3;
@@ -84,7 +89,72 @@ if (pool) {
       EXCEPTION WHEN OTHERS THEN NULL;
       END $$;
     `);
-  }).catch(e => console.error('MCP tables auto-create:', e.message));
+  }).then(() => {
+    // Migrate: add variables_json for scoped session/journey variables
+    return pool.query(`
+      DO $$ BEGIN
+        ALTER TABLE mcp_sessions ADD COLUMN IF NOT EXISTS variables_json JSONB DEFAULT '{"session": {}, "journey": {}}';
+      EXCEPTION WHEN OTHERS THEN NULL;
+      END $$;
+    `);
+  }).then(() => {
+    // API Keys table for external access to MCP Apps
+    return pool.query(`
+      CREATE TABLE IF NOT EXISTS api_keys (
+        id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+        key_hash TEXT NOT NULL UNIQUE,
+        key_prefix VARCHAR(12) NOT NULL,
+        app_id UUID NOT NULL REFERENCES mcp_apps(id) ON DELETE CASCADE,
+        name VARCHAR(200) NOT NULL,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        last_used_at TIMESTAMPTZ,
+        is_active BOOLEAN NOT NULL DEFAULT true
+      );
+    `);
+  }).then(() => {
+    // Domains table — central domain registry
+    return pool.query(`
+      CREATE TABLE IF NOT EXISTS domains (
+        id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+        name VARCHAR(100) NOT NULL UNIQUE,
+        label VARCHAR(200) NOT NULL,
+        description TEXT DEFAULT '',
+        is_active BOOLEAN NOT NULL DEFAULT true,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+    `);
+  }).then(async () => {
+    // Seed domains if empty
+    const { rowCount } = await pool.query('SELECT 1 FROM domains LIMIT 1');
+    if (!rowCount) {
+      const seeds = [
+        ['telecom', 'Telecom', 'Domínio de telecomunicações'],
+        ['banking', 'Banking', 'Domínio bancário e financeiro'],
+        ['insurance', 'Insurance', 'Domínio de seguros'],
+        ['retail', 'Retail', 'Domínio de varejo'],
+        ['healthcare', 'Healthcare', 'Domínio de saúde'],
+      ];
+      for (const [name, label, desc] of seeds) {
+        await pool.query('INSERT INTO domains (name, label, description) VALUES ($1, $2, $3)', [name, label, desc]);
+      }
+      console.log('Domains: seeded 5 default domains');
+    }
+  }).then(() => pool.query(`
+      CREATE TABLE IF NOT EXISTS branding (
+        id INTEGER PRIMARY KEY DEFAULT 1 CHECK (id = 1),
+        eoiw_title VARCHAR(200) NOT NULL DEFAULT 'OIW - Agent Workspace',
+        eoiw_logo_url VARCHAR(500) NOT NULL DEFAULT '/eng-logo.png',
+        governance_title VARCHAR(200) NOT NULL DEFAULT 'Eng Context Server',
+        governance_logo_url VARCHAR(500) NOT NULL DEFAULT '/eng-logo.png',
+        header_color VARCHAR(20) NOT NULL DEFAULT '#10b981',
+        header_border_color VARCHAR(20) NOT NULL DEFAULT '#059669',
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+      INSERT INTO branding (id) VALUES (1) ON CONFLICT (id) DO NOTHING;
+    `)).then(() => pool.query(`
+      ALTER TABLE assistants ADD COLUMN IF NOT EXISTS domain TEXT;
+    `).catch(() => {})).catch(e => console.error('MCP tables auto-create:', e.message));
 }
 
 // Auto-create EOIW auth tables
@@ -117,7 +187,8 @@ if (pool) {
 
     // Seed default users if table is empty
     const { rows } = await pool.query('SELECT COUNT(*) AS c FROM eoiw_users');
-    if (Number(rows[0].c) === 0) {
+    const DISABLE_SEED = process.env.NODE_ENV === 'production' || process.env.DISABLE_SEED_USERS === 'true';
+    if (Number(rows[0].c) === 0 && !DISABLE_SEED) {
       const allAppProfiles = JSON.stringify({
         'governance-insight': ['READ','WRITE','ADMIN'],
         'journey-designer-web': ['READ','WRITE','ADMIN'],
@@ -149,6 +220,8 @@ if (pool) {
         );
       }
       console.log('EOIW: seeded 3 default users (with unified auth fields)');
+    } else if (Number(rows[0].c) === 0 && DISABLE_SEED) {
+      console.log('EOIW: seed users disabled (production mode or DISABLE_SEED_USERS=true)');
     } else {
       // Ensure existing admin user has studio_role if missing
       await pool.query(`
@@ -270,6 +343,66 @@ const memory = pool ? createMemoryModule(pool) : null;
 if (memory) memory.ensureTables();
 
 app.use(express.json());
+
+// ─── Global JWT authentication ────────────────────────────────────────
+const PUBLIC_PATHS = new Set([
+  '/auth/login',
+  '/auth/refresh',
+  '/auth/logout',
+  '/health',
+]);
+
+const SKIP_JWT_PREFIXES = [
+  '/api/v2/mcp-apps/',   // API-key authenticated endpoints (handle their own auth)
+  '/api/crm/',           // Internal proxy to ops-mock (called by capability-registry)
+  '/api/billing/',
+  '/api/customers/',
+  '/api/contacts/',
+  '/api/recovery/',
+  '/api/fiber/',
+];
+
+function requireJwt(req, res, next) {
+  if (PUBLIC_PATHS.has(req.path)) return next();
+  if (SKIP_JWT_PREFIXES.some(p => req.path.startsWith(p))) return next();
+
+  const auth = req.headers.authorization || '';
+  const token = auth.startsWith('Bearer ') ? auth.slice(7) : null;
+  if (!token) {
+    return res.status(401).json({ message: 'Authentication required' });
+  }
+
+  try {
+    req.user = jwt.verify(token, JWT_SECRET);
+  } catch (err) {
+    if (err.name === 'TokenExpiredError') {
+      return res.status(401).json({ message: 'Token expired' });
+    }
+    return res.status(401).json({ message: 'Invalid token' });
+  }
+
+  next();
+}
+
+app.use(requireJwt);
+
+// ─── Proxy external service paths to ops-mock ────────────────────────────
+// The capability-registry calls http://backend:4000/api/crm/... etc.
+// Backend forwards these to ops-mock which implements the mock endpoints.
+const EXTERNAL_PREFIXES = ['/api/crm/', '/api/billing/', '/api/customers/', '/api/contacts/', '/api/recovery/', '/api/fiber/'];
+app.use(EXTERNAL_PREFIXES, async (req, res) => {
+  const target = `${INTERNAL_SERVICE_MAP.opsmock}${req.originalUrl}`;
+  try {
+    const opts = { method: req.method, headers: { 'Content-Type': 'application/json' }, signal: AbortSignal.timeout(15000) };
+    if (['POST', 'PUT', 'PATCH'].includes(req.method) && req.body) opts.body = JSON.stringify(req.body);
+    const upstream = await fetch(target, opts);
+    const data = await upstream.text();
+    res.status(upstream.status).set('Content-Type', upstream.headers.get('content-type') || 'application/json').send(data);
+  } catch (err) {
+    console.error(`[proxy→ops-mock] ${req.method} ${target} failed:`, err.message);
+    res.status(502).json({ message: 'Downstream service unavailable', error: err.message });
+  }
+});
 
 async function fetchJson(path) {
   const response = await fetch(`${opsBaseUrl}${path}`);
@@ -1450,13 +1583,13 @@ app.get('/api/assistants/:assistantId', async (req, res) => {
 app.post('/api/assistants', async (req, res) => {
   const err = ensureDb(res); if (err) return err;
   try {
-    const { name, persona, tone = 'Technical', responseFormat = 'JSON', temperature = 1.0, maxTokens, tokensIn = 0, tokensOut = 0, interpretationContext, guardrails = [] } = req.body;
+    const { name, persona, tone = 'Technical', responseFormat = 'JSON', temperature = 1.0, maxTokens, tokensIn = 0, tokensOut = 0, interpretationContext, guardrails = [], domain } = req.body;
     if (!name) return res.status(400).json({ message: 'name is required' });
     const result = await pool.query(
-      `INSERT INTO assistants (name, persona, tone, response_format, temperature, max_tokens, tokens_in, tokens_out, interpretation_context, guardrails)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+      `INSERT INTO assistants (name, persona, tone, response_format, temperature, max_tokens, tokens_in, tokens_out, interpretation_context, guardrails, domain)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
        RETURNING *`,
-      [name, persona || null, tone, responseFormat, temperature, maxTokens || null, tokensIn, tokensOut, interpretationContext || null, guardrails]
+      [name, persona || null, tone, responseFormat, temperature, maxTokens || null, tokensIn, tokensOut, interpretationContext || null, guardrails, domain || null]
     );
     return res.status(201).json(result.rows[0]);
   } catch (error) {
@@ -1467,7 +1600,7 @@ app.post('/api/assistants', async (req, res) => {
 app.put('/api/assistants/:assistantId', async (req, res) => {
   const err = ensureDb(res); if (err) return err;
   try {
-    const { name, persona, tone, responseFormat, temperature, maxTokens, tokensIn, tokensOut, interpretationContext, guardrails, status } = req.body;
+    const { name, persona, tone, responseFormat, temperature, maxTokens, tokensIn, tokensOut, interpretationContext, guardrails, status, domain } = req.body;
     const result = await pool.query(
       `UPDATE assistants SET
         name = COALESCE($2, name),
@@ -1481,10 +1614,11 @@ app.put('/api/assistants/:assistantId', async (req, res) => {
         interpretation_context = COALESCE($10, interpretation_context),
         guardrails = COALESCE($11, guardrails),
         status = COALESCE($12, status),
+        domain = COALESCE($13, domain),
         updated_at = NOW()
        WHERE assistant_id = $1 RETURNING *`,
       [req.params.assistantId, name, persona, tone, responseFormat, temperature, maxTokens !== undefined ? maxTokens : null,
-       tokensIn, tokensOut, interpretationContext, guardrails, status]
+       tokensIn, tokensOut, interpretationContext, guardrails, status, domain]
     );
     if (!result.rowCount) return res.status(404).json({ message: 'Assistant not found' });
     return res.json(result.rows[0]);
@@ -1672,8 +1806,8 @@ Responda APENAS com o JSON valido. Nao inclua markdown, explicacoes ou texto for
 app.post('/api/journeys/generate', async (req, res) => {
   try {
     const { domain, productKey, capabilities, useCase, llmResourceKey, journeyName } = req.body;
-    if (!domain || !productKey || !capabilities?.length || !useCase || !llmResourceKey) {
-      return res.status(400).json({ message: 'domain, productKey, capabilities (array), useCase, and llmResourceKey are required' });
+    if (!domain || !capabilities?.length || !useCase || !llmResourceKey) {
+      return res.status(400).json({ message: 'domain, capabilities (array), useCase, and llmResourceKey are required' });
     }
 
     const capabilityList = capabilities.map((c, i) =>
@@ -1686,7 +1820,7 @@ app.post('/api/journeys/generate', async (req, res) => {
       { role: 'system', content: JOURNEY_GENERATION_SYSTEM_PROMPT },
       {
         role: 'user',
-        content: `Gere uma jornada de atendimento ao cliente com os seguintes parametros:\n\n- Dominio: ${domain}\n- Produto: ${productKey}\n- Nome da Jornada: ${journeyName || '(gere um nome descritivo)'}\n\nCAPABILITIES DISPONIVEIS (use apenas estas):\n${capabilityList}\n\nCASO DE USO / HISTORIA:\n${useCase}`
+        content: `Gere uma jornada de atendimento ao cliente com os seguintes parametros:\n\n- Dominio: ${domain}${productKey ? `\n- Produto: ${productKey}` : ''}\n- Nome da Jornada: ${journeyName || '(gere um nome descritivo)'}\n\nCAPABILITIES DISPONIVEIS (use apenas estas):\n${capabilityList}\n\nCASO DE USO / HISTORIA:\n${useCase}`
       }
     ];
 
@@ -1765,6 +1899,46 @@ async function callLLM(resourceKey, messages) {
   const llmData = await llmRes.json();
   const content = llmData.choices?.[0]?.message?.content || '{}';
   return JSON.parse(content);
+}
+
+// ─── LLM Helper: call LLM returning plain text (no JSON format) ──
+async function callLLMText(resourceKey, messages) {
+  const resResource = await fetch(`${resourceRegistryUrl}/api/resources/${encodeURIComponent(resourceKey)}`, {
+    headers: { 'x-role': 'admin' }
+  });
+  if (!resResource.ok) throw new Error(`LLM resource "${resourceKey}" not found`);
+  const resource = await resResource.json();
+  const activeVersions = resource.activeVersions || {};
+  const firstActive = Object.entries(activeVersions).find(([, v]) => v !== null);
+  if (!firstActive) throw new Error(`LLM resource "${resourceKey}" has no active version`);
+  const [activeEnv, activeVersionSummary] = firstActive;
+  const resVersion = await fetch(
+    `${resourceRegistryUrl}/api/resources/${encodeURIComponent(resourceKey)}/versions/${encodeURIComponent(activeVersionSummary.versionId)}`,
+    { headers: { 'x-role': 'admin' } }
+  );
+  if (!resVersion.ok) throw new Error(`Unable to fetch version details for "${resourceKey}"`);
+  const version = await resVersion.json();
+  const endpointUrl = version.endpointUrl;
+  if (!endpointUrl) throw new Error(`LLM resource "${resourceKey}" has no endpointUrl`);
+  const authRef = version.authRef || '';
+  const connection = version.connection || {};
+  const model = connection.model || 'gpt-4o-mini';
+  const temperature = connection.temperature ?? 0.7;
+
+  const llmRes = await fetch(endpointUrl, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'Authorization': `Bearer ${authRef}`
+    },
+    body: JSON.stringify({ model, temperature, messages })
+  });
+  if (!llmRes.ok) {
+    const errBody = await llmRes.text();
+    throw new Error(`LLM text call failed (${llmRes.status}): ${errBody}`);
+  }
+  const llmData = await llmRes.json();
+  return llmData.choices?.[0]?.message?.content || '';
 }
 
 // ─── LLM Helper: fetch resource from registry + call LLM with tools (agentic loop) ──
@@ -2075,18 +2249,13 @@ Para seções comuns (HEADER, KPI, TABLE, DETAIL, FORM), se "campos" foi especif
 
 // ─── Capabilities: AI Generation & Chat ──────────────────────────────────────
 
-app.post('/api/capabilities/generate', async (req, res) => {
-  try {
-    const { endpoints, llmResourceKey, domain } = req.body;
-    if (!endpoints?.length) return res.status(400).json({ message: 'endpoints array is required' });
-    if (!llmResourceKey) return res.status(400).json({ message: 'llmResourceKey is required' });
-
-    const endpointList = endpoints.map(e => `- ${e.method} ${e.path} (${e.service}): ${e.description}`).join('\n');
-
-    const messages = [
-      {
-        role: 'system',
-        content: `You are a business Capability designer for a customer service platform. Given API endpoints, generate Capability definitions.
+// ── Capability generation prompt builders ─────────────────────────────────────
+function buildApiCatalogMessages(endpoints, domain) {
+  const endpointList = endpoints.map(e => `- ${e.method} ${e.path} (${e.service}): ${e.description}`).join('\n');
+  return [
+    {
+      role: 'system',
+      content: `You are a business Capability designer for a customer service platform. Given API endpoints, generate Capability definitions.
 A Capability is a business-level function — one API call = one capability. You MUST generate exactly one capability for EACH endpoint provided.
 
 Return a JSON object with key "capabilities" containing an array of exactly ${endpoints.length} objects. Each has:
@@ -2100,23 +2269,161 @@ Return a JSON object with key "capabilities" containing an array of exactly ${en
 - inputSchema: JSON Schema object with "type": "object", "properties" and "required" array
 - outputSchema: JSON Schema object describing the expected response
 
-Infer the input parameters from the API path (e.g., :id becomes customerId). Include query params where relevant.
+CRITICAL: Path parameter names in the endpoint MUST EXACTLY MATCH the inputSchema property names.
+For example, if the endpoint is "/api/crm/customers/:id/products" and you name the input property "customerId",
+you MUST rename the path parameter to match: "/api/crm/customers/:customerId/products".
+The system interpolates :paramName from input_json[paramName] — if they don't match, execution will fail.
+
+Infer the input parameters from the API path. Include query params where relevant.
 IMPORTANT: Generate exactly ${endpoints.length} capabilities — one for each endpoint below. Return ONLY valid JSON with key "capabilities".`
-      },
-      {
-        role: 'user',
-        content: `Generate Capability definitions for these ${endpoints.length} API endpoints (one capability each):\n\n${endpointList}`
-      }
-    ];
+    },
+    {
+      role: 'user',
+      content: `Generate Capability definitions for these ${endpoints.length} API endpoints (one capability each):\n\n${endpointList}`
+    }
+  ];
+}
+
+function buildResourceMessages(resource, description) {
+  return [
+    {
+      role: 'system',
+      content: `You are a business Capability designer. A Resource represents a backend integration point (API, database, queue, etc.).
+Generate capability definitions that expose useful business operations against this resource.
+
+Resource details:
+- Name: ${resource.name || 'unknown'}
+- Type: ${resource.type || 'HTTP_API'}
+- Description: ${resource.description || 'N/A'}
+- Endpoint URL: ${resource.endpoint_url || 'N/A'}
+- Auth type: ${resource.auth_type || 'N/A'}
+
+Return a JSON object with key "capabilities" containing an array of objects. Each has:
+- capabilityKey: kebab-case identifier
+- displayName: Human-readable name in Portuguese
+- description: Business-level description in Portuguese
+- domain: "${resource.domain || 'atendimento'}"
+- ownerTeam: "platform"
+- executionType: "HTTP"
+- executionConfig: { "endpoint": "inferred API path", "method": "HTTP method", "service": "${resource.name || 'service'}" }
+- inputSchema: JSON Schema object with "type": "object", "properties" and "required"
+- outputSchema: JSON Schema object describing the expected response
+
+CRITICAL: Path parameter names MUST EXACTLY MATCH inputSchema property names.
+Generate as many capabilities as make sense for the user's description. Return ONLY valid JSON.`
+    },
+    {
+      role: 'user',
+      content: `Generate capabilities for this resource based on my needs:\n\n${description}`
+    }
+  ];
+}
+
+function buildMcpAppMessages(app, description) {
+  const existingCaps = (app.capabilities || [])
+    .map(c => `- ${c.capability_key}: ${c.display_name} — ${c.description || ''}`)
+    .join('\n');
+  return [
+    {
+      role: 'system',
+      content: `You are a business Capability designer for the "${app.domain || 'atendimento'}" domain.
+You are generating NEW capabilities to complement an existing MCP App.
+
+App context:
+- Name: ${app.name}
+- Description: ${app.description || 'N/A'}
+- Domain: ${app.domain || 'atendimento'}
+
+${existingCaps ? `Existing capabilities (DO NOT duplicate these):\n${existingCaps}` : 'No existing capabilities.'}
+
+Return a JSON object with key "capabilities" containing an array of objects. Each has:
+- capabilityKey: kebab-case identifier
+- displayName: Human-readable name in Portuguese
+- description: Business-level description in Portuguese
+- domain: "${app.domain || 'atendimento'}"
+- ownerTeam: "platform"
+- executionType: "HTTP"
+- executionConfig: { "endpoint": "inferred API path", "method": "HTTP method", "service": "inferred service" }
+- inputSchema: JSON Schema object with "type": "object", "properties" and "required"
+- outputSchema: JSON Schema object describing the expected response
+
+Generate capabilities that COMPLEMENT the existing ones. Do NOT duplicate. Return ONLY valid JSON.`
+    },
+    {
+      role: 'user',
+      content: `Generate new capabilities for this app:\n\n${description}`
+    }
+  ];
+}
+
+function buildJsonDescribeMessages(description) {
+  return [
+    {
+      role: 'system',
+      content: `You are a business Capability designer. Given a natural language description, generate a complete capability definition.
+
+Return a JSON object with key "capabilities" containing an array with ONE object:
+- capabilityKey: kebab-case identifier
+- displayName: Human-readable name in Portuguese
+- description: Business-level description in Portuguese
+- domain: infer from context or use "atendimento"
+- ownerTeam: "platform"
+- executionType: "HTTP"
+- executionConfig: { "endpoint": "inferred API path", "method": "HTTP method", "service": "inferred service name" }
+- inputSchema: JSON Schema object with "type": "object", "properties" and "required"
+- outputSchema: JSON Schema object describing the expected response
+
+Be creative and thorough when inferring schemas from the description. Return ONLY valid JSON.`
+    },
+    {
+      role: 'user',
+      content: description
+    }
+  ];
+}
+
+app.post('/api/capabilities/generate', async (req, res) => {
+  try {
+    const { source = 'api-catalog', llmResourceKey, dryRun } = req.body;
+    if (!llmResourceKey) return res.status(400).json({ message: 'llmResourceKey is required' });
+
+    let messages;
+
+    if (source === 'api-catalog') {
+      const { endpoints, domain } = req.body;
+      if (!endpoints?.length) return res.status(400).json({ message: 'endpoints array is required for api-catalog source' });
+      messages = buildApiCatalogMessages(endpoints, domain);
+    } else if (source === 'resources') {
+      const { resource, description } = req.body;
+      if (!resource) return res.status(400).json({ message: 'resource object is required for resources source' });
+      if (!description) return res.status(400).json({ message: 'description is required for resources source' });
+      messages = buildResourceMessages(resource, description);
+    } else if (source === 'mcp-apps') {
+      const { app, description } = req.body;
+      if (!app) return res.status(400).json({ message: 'app object is required for mcp-apps source' });
+      if (!description) return res.status(400).json({ message: 'description is required for mcp-apps source' });
+      messages = buildMcpAppMessages(app, description);
+    } else if (source === 'json-describe') {
+      const { description } = req.body;
+      if (!description) return res.status(400).json({ message: 'description is required for json-describe source' });
+      messages = buildJsonDescribeMessages(description);
+    } else {
+      return res.status(400).json({ message: `Unknown source: ${source}` });
+    }
 
     const result = await callLLM(llmResourceKey, messages);
     const capabilities = result.capabilities || (Array.isArray(result) ? result : [result]);
 
+    // Dry run: return generated capabilities without saving
+    if (dryRun) {
+      return res.json({ generated: capabilities });
+    }
+
     // Save to CapabilityRegistry
     const saved = [];
+    const domain = req.body.domain || req.body.resource?.domain || req.body.app?.domain;
     for (const cap of (Array.isArray(capabilities) ? capabilities : [])) {
       try {
-        // Create capability
         const createRes = await fetch(`${INTERNAL_SERVICE_MAP.registry}/capabilities`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', 'x-role': 'admin', 'x-actor-id': 'capability-generator' },
@@ -2136,7 +2443,6 @@ IMPORTANT: Generate exactly ${endpoints.length} capabilities — one for each en
         }
         const created = await createRes.json();
 
-        // Create version with execution config
         const versionRes = await fetch(`${INTERNAL_SERVICE_MAP.registry}/capabilities/${encodeURIComponent(cap.capabilityKey)}/versions`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', 'x-role': 'admin', 'x-actor-id': 'capability-generator' },
@@ -2401,6 +2707,256 @@ app.get('/api/transcriptions', async (req, res) => {
   }
 });
 
+// ─── API Keys: helpers + CRUD ────────────────────────────────────────────────
+
+function generateApiKey() {
+  return `sk_live_${randomBytes(32).toString('hex')}`;
+}
+function hashApiKey(key) {
+  return createHash('sha256').update(key).digest('hex');
+}
+
+async function authenticateApiKey(req) {
+  const apiKey = req.headers['x-api-key'];
+  if (!apiKey) return null; // no key = internal request (via proxy with JWT)
+  const keyHash = hashApiKey(apiKey);
+  const result = await pool.query(
+    'SELECT ak.*, ma.name as app_name FROM api_keys ak JOIN mcp_apps ma ON ma.id = ak.app_id WHERE ak.key_hash = $1 AND ak.is_active = true',
+    [keyHash]
+  );
+  if (!result.rowCount) return { error: 'Invalid API key', status: 401 };
+  const key = result.rows[0];
+  pool.query('UPDATE api_keys SET last_used_at = NOW() WHERE id = $1', [key.id]);
+  return { appId: key.app_id, keyId: key.id, keyName: key.name };
+}
+
+function setCorsIfApiKey(req, res) {
+  if (req.headers['x-api-key']) {
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, x-api-key');
+    res.setHeader('Access-Control-Allow-Methods', 'POST, GET, OPTIONS');
+  }
+}
+
+// CORS preflight for V2 endpoints (external access via API keys)
+app.options('/api/v2/*', (req, res) => {
+  res.setHeader('Access-Control-Allow-Origin', '*');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, x-api-key');
+  res.setHeader('Access-Control-Allow-Methods', 'POST, GET, OPTIONS');
+  res.sendStatus(204);
+});
+
+// List API keys
+app.get('/api/v2/api-keys', async (req, res) => {
+  const err = ensureDb(res); if (err) return err;
+  try {
+    const { app_id } = req.query;
+    let q = 'SELECT ak.id, ak.key_prefix, ak.app_id, ma.name as app_name, ak.name, ak.created_at, ak.last_used_at, ak.is_active FROM api_keys ak JOIN mcp_apps ma ON ma.id = ak.app_id';
+    const params = [];
+    if (app_id) { params.push(app_id); q += ` WHERE ak.app_id = $1`; }
+    q += ' ORDER BY ak.created_at DESC';
+    const result = await pool.query(q, params);
+    return res.json(result.rows);
+  } catch (error) {
+    return res.status(500).json({ message: 'Failed to list API keys', error: error.message });
+  }
+});
+
+// Create API key
+app.post('/api/v2/api-keys', async (req, res) => {
+  const err = ensureDb(res); if (err) return err;
+  try {
+    const { app_id, name } = req.body;
+    if (!app_id || !name) return res.status(400).json({ message: 'app_id and name are required' });
+    // Verify app exists
+    const appCheck = await pool.query('SELECT id, name FROM mcp_apps WHERE id = $1', [app_id]);
+    if (!appCheck.rowCount) return res.status(404).json({ message: 'MCP App not found' });
+    const rawKey = generateApiKey();
+    const keyHash = hashApiKey(rawKey);
+    const keyPrefix = rawKey.substring(0, 12);
+    const result = await pool.query(
+      'INSERT INTO api_keys (key_hash, key_prefix, app_id, name) VALUES ($1, $2, $3, $4) RETURNING id, key_prefix, app_id, name, created_at, is_active',
+      [keyHash, keyPrefix, app_id, name]
+    );
+    return res.status(201).json({
+      ...result.rows[0],
+      key: rawKey,
+      app_name: appCheck.rows[0].name,
+    });
+  } catch (error) {
+    return res.status(500).json({ message: 'Failed to create API key', error: error.message });
+  }
+});
+
+// Revoke API key (soft delete)
+app.delete('/api/v2/api-keys/:keyId', async (req, res) => {
+  const err = ensureDb(res); if (err) return err;
+  try {
+    const result = await pool.query(
+      'UPDATE api_keys SET is_active = false WHERE id = $1 RETURNING id',
+      [req.params.keyId]
+    );
+    if (!result.rowCount) return res.status(404).json({ message: 'API key not found' });
+    return res.json({ message: 'API key revoked', id: req.params.keyId });
+  } catch (error) {
+    return res.status(500).json({ message: 'Failed to revoke API key', error: error.message });
+  }
+});
+
+// Rotate API key (revoke old, create new)
+app.post('/api/v2/api-keys/:keyId/rotate', async (req, res) => {
+  const err = ensureDb(res); if (err) return err;
+  try {
+    const old = await pool.query('SELECT app_id, name FROM api_keys WHERE id = $1 AND is_active = true', [req.params.keyId]);
+    if (!old.rowCount) return res.status(404).json({ message: 'Active API key not found' });
+    const { app_id, name } = old.rows[0];
+    // Revoke old
+    await pool.query('UPDATE api_keys SET is_active = false WHERE id = $1', [req.params.keyId]);
+    // Create new
+    const rawKey = generateApiKey();
+    const keyHash = hashApiKey(rawKey);
+    const keyPrefix = rawKey.substring(0, 12);
+    const result = await pool.query(
+      'INSERT INTO api_keys (key_hash, key_prefix, app_id, name) VALUES ($1, $2, $3, $4) RETURNING id, key_prefix, app_id, name, created_at, is_active',
+      [keyHash, keyPrefix, app_id, name]
+    );
+    const appName = await pool.query('SELECT name FROM mcp_apps WHERE id = $1', [app_id]);
+    return res.status(201).json({
+      ...result.rows[0],
+      key: rawKey,
+      app_name: appName.rows[0]?.name,
+      rotated_from: req.params.keyId,
+    });
+  } catch (error) {
+    return res.status(500).json({ message: 'Failed to rotate API key', error: error.message });
+  }
+});
+
+// ─── Domains: CRUD ───────────────────────────────────────────────────────────
+
+app.get('/api/domains', async (req, res) => {
+  const err = ensureDb(res); if (err) return err;
+  try {
+    const { active } = req.query;
+    let q = `SELECT d.*, (SELECT COUNT(*)::int FROM mcp_apps WHERE domain = d.name) as app_count FROM domains d`;
+    const params = [];
+    if (active === 'true') { params.push(true); q += ` WHERE d.is_active = $1`; }
+    q += ' ORDER BY d.name';
+    const result = await pool.query(q, params);
+    return res.json({ items: result.rows, total: result.rowCount });
+  } catch (error) {
+    return res.status(500).json({ message: 'Failed to list domains', error: error.message });
+  }
+});
+
+app.post('/api/domains', async (req, res) => {
+  const err = ensureDb(res); if (err) return err;
+  try {
+    const { name, label, description } = req.body;
+    if (!name || !label) return res.status(400).json({ message: 'name and label are required' });
+    const result = await pool.query(
+      'INSERT INTO domains (name, label, description) VALUES ($1, $2, $3) RETURNING *',
+      [name.trim(), label.trim(), description || '']
+    );
+    return res.status(201).json(result.rows[0]);
+  } catch (error) {
+    if (error.code === '23505') return res.status(409).json({ message: 'Domain name already exists' });
+    return res.status(500).json({ message: 'Failed to create domain', error: error.message });
+  }
+});
+
+app.patch('/api/domains/:id', async (req, res) => {
+  const err = ensureDb(res); if (err) return err;
+  try {
+    const { name, label, description, is_active, isActive } = req.body;
+    const active = is_active !== undefined ? is_active : isActive;
+    const sets = []; const vals = []; let idx = 1;
+    if (name !== undefined) { sets.push(`name = $${idx++}`); vals.push(name.trim()); }
+    if (label !== undefined) { sets.push(`label = $${idx++}`); vals.push(label.trim()); }
+    if (description !== undefined) { sets.push(`description = $${idx++}`); vals.push(description); }
+    if (active !== undefined) { sets.push(`is_active = $${idx++}`); vals.push(active); }
+    if (sets.length === 0) return res.status(400).json({ message: 'No fields to update' });
+    sets.push(`updated_at = NOW()`);
+    vals.push(req.params.id);
+    const result = await pool.query(`UPDATE domains SET ${sets.join(', ')} WHERE id = $${idx} RETURNING *`, vals);
+    if (!result.rowCount) return res.status(404).json({ message: 'Domain not found' });
+    return res.json(result.rows[0]);
+  } catch (error) {
+    if (error.code === '23505') return res.status(409).json({ message: 'Domain name already exists' });
+    return res.status(500).json({ message: 'Failed to update domain', error: error.message });
+  }
+});
+
+app.delete('/api/domains/:id', async (req, res) => {
+  const err = ensureDb(res); if (err) return err;
+  try {
+    const deps = await pool.query(
+      'SELECT COUNT(*)::int as c FROM mcp_apps WHERE domain = (SELECT name FROM domains WHERE id = $1)', [req.params.id]
+    );
+    if (deps.rows[0]?.c > 0) return res.status(409).json({ message: `Domain em uso por ${deps.rows[0].c} MCP App(s). Remova as dependências primeiro.` });
+    const result = await pool.query('DELETE FROM domains WHERE id = $1 RETURNING id', [req.params.id]);
+    if (!result.rowCount) return res.status(404).json({ message: 'Domain not found' });
+    return res.json({ message: 'Domain deleted', id: req.params.id });
+  } catch (error) {
+    return res.status(500).json({ message: 'Failed to delete domain', error: error.message });
+  }
+});
+
+// ─── Branding ────────────────────────────────────────────────────────────────
+
+app.get('/api/branding', async (req, res) => {
+  const err = ensureDb(res); if (err) return err;
+  try {
+    const result = await pool.query('SELECT * FROM branding WHERE id = 1');
+    if (!result.rowCount) {
+      return res.json({
+        eoiwTitle: 'OIW - Agent Workspace', eoiwLogoUrl: '/eng-logo.png',
+        governanceTitle: 'Eng Context Server', governanceLogoUrl: '/eng-logo.png',
+        headerColor: '#10b981', headerBorderColor: '#059669',
+      });
+    }
+    const row = result.rows[0];
+    return res.json({
+      eoiwTitle: row.eoiw_title,
+      eoiwLogoUrl: row.eoiw_logo_url,
+      governanceTitle: row.governance_title,
+      governanceLogoUrl: row.governance_logo_url,
+      headerColor: row.header_color,
+      headerBorderColor: row.header_border_color,
+    });
+  } catch (error) {
+    return res.status(500).json({ message: 'Failed to get branding', error: error.message });
+  }
+});
+
+app.patch('/api/branding', async (req, res) => {
+  const err = ensureDb(res); if (err) return err;
+  try {
+    const { eoiwTitle, eoiwLogoUrl, governanceTitle, governanceLogoUrl, headerColor, headerBorderColor } = req.body;
+    const sets = []; const vals = []; let idx = 1;
+    if (eoiwTitle !== undefined) { sets.push(`eoiw_title = $${idx++}`); vals.push(eoiwTitle); }
+    if (eoiwLogoUrl !== undefined) { sets.push(`eoiw_logo_url = $${idx++}`); vals.push(eoiwLogoUrl); }
+    if (governanceTitle !== undefined) { sets.push(`governance_title = $${idx++}`); vals.push(governanceTitle); }
+    if (governanceLogoUrl !== undefined) { sets.push(`governance_logo_url = $${idx++}`); vals.push(governanceLogoUrl); }
+    if (headerColor !== undefined) { sets.push(`header_color = $${idx++}`); vals.push(headerColor); }
+    if (headerBorderColor !== undefined) { sets.push(`header_border_color = $${idx++}`); vals.push(headerBorderColor); }
+    if (sets.length === 0) return res.status(400).json({ message: 'No fields to update' });
+    sets.push('updated_at = NOW()');
+    const result = await pool.query(`UPDATE branding SET ${sets.join(', ')} WHERE id = 1 RETURNING *`, vals);
+    const row = result.rows[0];
+    return res.json({
+      eoiwTitle: row.eoiw_title,
+      eoiwLogoUrl: row.eoiw_logo_url,
+      governanceTitle: row.governance_title,
+      governanceLogoUrl: row.governance_logo_url,
+      headerColor: row.header_color,
+      headerBorderColor: row.header_border_color,
+    });
+  } catch (error) {
+    return res.status(500).json({ message: 'Failed to update branding', error: error.message });
+  }
+});
+
 // ─── MCP Apps: CRUD ──────────────────────────────────────────────────────────
 
 app.get('/api/mcp/apps', async (req, res) => {
@@ -2506,19 +3062,18 @@ app.get('/api/v2/classification-prompt-preview/:appId', async (req, res) => {
       : '';
 
     const appContext = mcpApp.intent_prompt_template || mcpApp.system_prompt || '';
-    const resolvedPrompt = `Você é um classificador de intenções para atendimento ao cliente.
+    const resolvedPrompt = `Você é um classificador de intenções.
 Analise a mensagem e retorne APENAS JSON com:
 {
-  "intent": "string (ex: suporte_fibra, consulta_fatura, segunda_via, cancelamento, upgrade_plano, listar_chamados)",
+  "intent": "string (ex: consultar_dados, listar_produtos, abrir_chamado, verificar_disponibilidade)",
   "product_key": "string (use um dos product_keys das jornadas disponíveis, ou null se não for possível determinar)",
-  "entities": { "cpf": "se mencionado", "protocolo": "se mencionado", "cep": "se mencionado", "id": "se mencionado" },
+  "entities": { "chave": "valor extraído da mensagem" },
   "confidence": 0.0-1.0
 }
-IMPORTANTE: Extraia TODAS as entidades mencionadas na mensagem (CPF, CEP, protocolo, ID, etc.) e inclua em "entities". Valores devem ser strings limpas (ex: CEP "01001-000" → "01001-000").
+IMPORTANTE: Extraia TODAS as entidades e identificadores mencionados na mensagem (qualquer número de documento, código, endereço, nome, referência, etc.) e inclua em "entities" como pares chave-valor. Use nomes descritivos em camelCase. Valores devem ser strings limpas.
 Domínio: ${domainCode}.${journeyList}
 ${appContext ? `\nCONTEXTO DO APLICATIVO: ${appContext}` : ''}
 Se a mensagem for uma saudação ou não tiver intenção clara, use intent "greeting" com confidence 0.3.
-IMPORTANTE: Se o cliente tem produtos que se relacionam com uma jornada disponível, infira o product_key mesmo que o cliente não mencione o produto explicitamente.
 Se não houver jornadas disponíveis mas a intenção for clara, retorne o intent com confidence alta e product_key null.`;
 
     return res.json({
@@ -2697,6 +3252,61 @@ app.get('/api/mcp/apps/:appId/sessions/:sessionId', async (req, res) => {
   }
 });
 
+// ─── Variable helpers: JSONPath get/set + variable reference resolution ──────
+function getByPath(source, path) {
+  if (!path || typeof path !== 'string') return undefined;
+  const normalized = path.replace(/^\$\./, '');
+  if (!normalized) return source;
+  return normalized.split('.').reduce((acc, key) => {
+    if (acc === null || acc === undefined) return undefined;
+    return acc[key];
+  }, source);
+}
+
+function setByPath(target, path, value) {
+  const normalized = path.replace(/^\$\./, '');
+  const parts = normalized.split('.');
+  let cursor = target;
+  for (let i = 0; i < parts.length - 1; i++) {
+    const key = parts[i];
+    if (!cursor[key] || typeof cursor[key] !== 'object') cursor[key] = {};
+    cursor = cursor[key];
+  }
+  cursor[parts[parts.length - 1]] = value;
+  return target;
+}
+
+function resolveVariableRefs(input, variables) {
+  const resolved = {};
+  for (const [key, val] of Object.entries(input)) {
+    if (typeof val === 'string' && val.startsWith('$session.')) {
+      resolved[key] = getByPath(variables.session, val.slice('$session.'.length));
+    } else if (typeof val === 'string' && val.startsWith('$journey.')) {
+      resolved[key] = getByPath(variables.journey, val.slice('$journey.'.length));
+    } else {
+      resolved[key] = val;
+    }
+  }
+  return resolved;
+}
+
+function applyOutputMappings(outputMappings, mergedOutput, variables) {
+  for (const mapping of outputMappings) {
+    const sourcePath = (mapping.source || '').replace(/^\$\./, '');
+    const value = getByPath(mergedOutput, sourcePath);
+    if (value === undefined && mapping.required) {
+      console.warn(`[engine] TRANSFORM required mapping failed: ${mapping.source} → ${mapping.target}`);
+      continue;
+    }
+    if (mapping.target.startsWith('$session.')) {
+      setByPath(variables.session, mapping.target.slice('$session.'.length), value);
+    } else if (mapping.target.startsWith('$journey.')) {
+      setByPath(variables.journey, mapping.target.slice('$journey.'.length), value);
+    }
+    console.log(`[engine] TRANSFORM: ${mapping.source} → ${mapping.target} = ${JSON.stringify(value)}`);
+  }
+}
+
 // ─── MCP Process: intent → journey → capabilities → response ────────────────
 
 app.post('/api/mcp/apps/:appId/process', async (req, res) => {
@@ -2730,31 +3340,29 @@ app.post('/api/mcp/apps/:appId/process', async (req, res) => {
 
     const history = session.history_json || [];
 
-    // 2b. Load structured memory + customer operational data
+    // 2b. Load structured memory
     let mem = null;
-    let customerData = null;
     let contextPack = '';
     if (memory) {
       try {
-        mem = await memory.loadMemory(session.id, session.customer_cpf);
-        if (session.customer_cpf) {
-          try { customerData = await fetchOperationalData(session.customer_cpf); } catch {}
-        }
-        contextPack = memory.buildContextPack(mem, app, customerData);
+        const entityId = session.context_json?._primary_entity_id || null;
+        mem = await memory.loadMemory(session.id, entityId);
+        contextPack = memory.buildContextPack(mem, app, null);
       } catch (memErr) {
         console.error('Memory load error:', memErr.message);
       }
     }
 
     // 3. Intent classification via LLM
-    const classificationPrompt = app.system_prompt || `Você é um classificador de intenções para atendimento ao cliente de telecomunicações.
+    const classificationPrompt = app.system_prompt || `Você é um classificador de intenções.
 Analise a mensagem e retorne APENAS JSON com:
 {
-  "intent": "string (ex: suporte_fibra, consulta_fatura, segunda_via, cancelamento, upgrade_plano)",
+  "intent": "string",
   "product": "string (produto mencionado ou null)",
-  "entities": { "cpf": "se mencionado", "protocolo": "se mencionado" },
+  "entities": { "chave": "valor extraído da mensagem" },
   "confidence": 0.0-1.0
 }
+IMPORTANTE: Extraia TODAS as entidades e identificadores mencionados na mensagem como pares chave-valor em "entities". Use nomes descritivos em camelCase. Valores devem ser strings limpas.
 Domínio: ${app.domain}. Produto: ${app.product_key}.
 Se a mensagem for uma saudação ou não tiver intenção clara, use intent "greeting" com confidence 0.3.`;
 
@@ -2784,7 +3392,7 @@ Se a mensagem for uma saudação ou não tiver intenção clara, use intent "gre
     // 4. Low confidence or greeting
     if (!intentResult.intent || intentResult.confidence < 0.4 || intentResult.intent === 'greeting') {
       const clarificationMsg = intentResult.intent === 'greeting'
-        ? 'Olá! Sou o assistente MCP. Informe o CPF do cliente e descreva o motivo do atendimento.'
+        ? 'Olá! Como posso ajudar? Descreva o que precisa.'
         : 'Não entendi com clareza. Pode descrever melhor o problema do cliente?';
       const newHistory = [...history, { role: 'user', content: message }, { role: 'assistant', content: clarificationMsg }];
       await pool.query('UPDATE mcp_sessions SET history_json = $2::jsonb, updated_at = NOW() WHERE id = $1', [session.id, JSON.stringify(newHistory)]);
@@ -2809,7 +3417,7 @@ Se a mensagem for uma saudação ou não tiver intenção clara, use intent "gre
           channel: 'chat',
           intent: intentResult.intent,
           stageHint: session.current_stage_key || null,
-          context: { cpf: session.customer_cpf, ...(session.context_json || {}), ...intentResult.entities }
+          context: { ...(session.context_json || {}), ...(intentResult.entities || {}) }
         }),
         signal: AbortSignal.timeout(10000)
       });
@@ -2843,7 +3451,7 @@ Se a mensagem for uma saudação ou não tiver intenção clara, use intent "gre
               version: step.resolvedVersion || null,
               invocation_source: 'mcp',
               correlation_id: session.id,
-              input_json: step.inputPreview || {},
+              input_json: { ...(session.context_json || {}), ...(intentResult.entities || {}), ...(step.inputPreview || {}) },
               requested_by: 'mcp-app'
             }),
             signal: AbortSignal.timeout(15000)
@@ -2928,17 +3536,33 @@ Retorne JSON: { "message": "string", "suggestedActions": ["string"] }`
       { role: 'user', content: message },
       { role: 'assistant', content: responseMessage, meta: { intent: intentResult, capabilities: capabilities.map(c => ({ key: c.capabilityKey, status: c.status })) } }
     ];
-    const newContext = { ...(session.context_json || {}) };
+    const newContext = { ...(session.context_json || {}), ...(intentResult.entities || {}) };
     for (const cap of capabilities) {
       if (cap.status === 'SUCCEEDED' && cap.output) {
         newContext[cap.capabilityKey] = cap.output;
       }
     }
+    // V1: apply TRANSFORM output mappings if applicable
+    const v1Variables = session.variables_json || { session: {}, journey: {} };
+    if (!v1Variables.session) v1Variables.session = {};
+    if (!v1Variables.journey) v1Variables.journey = {};
+    if (journeyResult?.stage?.stageType === 'TRANSFORM' && journeyResult?.stage?.outputMapping?.length) {
+      const v1Outputs = {};
+      for (const cap of capabilities) {
+        if (cap.status === 'SUCCEEDED' && cap.output) {
+          Object.assign(v1Outputs, cap.output);
+          if (cap.output.body && typeof cap.output.body === 'object') Object.assign(v1Outputs, cap.output.body);
+        }
+      }
+      applyOutputMappings(journeyResult.stage.outputMapping, v1Outputs, v1Variables);
+    }
     const newStage = journeyResult?.stage?.stageKey || session.current_stage_key;
+    const newJourneyIdV1 = journeyResult?.journey?.id || session.current_journey_id;
+    if (newJourneyIdV1 && newJourneyIdV1 !== session.current_journey_id) v1Variables.journey = {};
     await pool.query(
       `UPDATE mcp_sessions SET history_json = $2::jsonb, context_json = $3::jsonb, current_stage_key = $4,
-       current_journey_id = $5, updated_at = NOW() WHERE id = $1`,
-      [session.id, JSON.stringify(newHistory), JSON.stringify(newContext), newStage, journeyResult?.journey?.id || session.current_journey_id]
+       current_journey_id = $5, variables_json = $6::jsonb, updated_at = NOW() WHERE id = $1`,
+      [session.id, JSON.stringify(newHistory), JSON.stringify(newContext), newStage, newJourneyIdV1, JSON.stringify(v1Variables)]
     );
 
     // 8b. Persist structured memory (non-blocking)
@@ -2958,8 +3582,9 @@ Retorne JSON: { "message": "string", "suggestedActions": ["string"] }`
       if (journeyResult?.stage) {
         memOps.push(memory.saveJourneyState(session.id, journeyResult, capabilities, session.current_stage_key));
       }
-      if (session.customer_cpf) {
-        memOps.push(memory.updateCustomerMemory(session.customer_cpf, session.id, intentResult, capabilities));
+      const entityId = newContext.cpf || newContext.customerId || newContext._primary_entity_id || null;
+      if (entityId) {
+        memOps.push(memory.updateCustomerMemory(entityId, session.id, intentResult, capabilities));
       }
       // Summarize if conversation is getting long
       if (turnIndex > 15) {
@@ -3096,26 +3721,80 @@ async function logAppEvent(sessionId, eventType, eventData, durationMs) {
   ).catch(e => console.error('logAppEvent error:', e.message));
 }
 
-// Helper: resolve UI component from ui-component-registry
+// Helper: resolve UI component from ui-component-registry by capability_key
 async function resolveUIComponent({ domainCode, productKey, journeyCode, stageCode, capabilityCode }) {
   try {
-    const params = new URLSearchParams();
-    if (domainCode) params.set('domain_code', domainCode);
-    if (productKey) params.set('product_key', productKey);
-    if (journeyCode) params.set('journey_code', journeyCode);
-    if (stageCode) params.set('stage_code', stageCode);
-    if (capabilityCode) params.set('capability_code', capabilityCode);
-    const url = `${INTERNAL_SERVICE_MAP.uicomponents}/api/ui/resolve?${params.toString()}`;
-    const res = await fetch(url, {
+    // 1. List all components and find one matching the capability_key
+    const listUrl = `${INTERNAL_SERVICE_MAP.uicomponents}/api/components`;
+    const listRes = await fetch(listUrl, {
       headers: { 'x-role': 'admin', 'x-actor-id': 'mcp-app' },
       signal: AbortSignal.timeout(5000)
     });
-    if (!res.ok) return null;
-    const data = await res.json();
-    return data;
-  } catch {
+    if (!listRes.ok) return null;
+    const listData = await listRes.json();
+    const components = listData.items || listData;
+
+    // Find component by capability_key, with optional domain filtering
+    let match = components.find(c =>
+      c.capability_key === capabilityCode && c.has_active !== '0'
+    );
+    if (!match) {
+      match = components.find(c => c.capability_key === capabilityCode);
+    }
+    if (!match) return null;
+
+    // 2. Get the active version with schema + contract
+    const versionsUrl = `${INTERNAL_SERVICE_MAP.uicomponents}/api/components/${match.id}/versions`;
+    const verRes = await fetch(versionsUrl, {
+      headers: { 'x-role': 'admin', 'x-actor-id': 'mcp-app' },
+      signal: AbortSignal.timeout(5000)
+    });
+    if (!verRes.ok) return null;
+    const verData = await verRes.json();
+    const versions = verData.items || verData;
+    const activeVer = versions.find(v => v.status === 'ACTIVE' || v.is_active) || versions[0];
+    if (!activeVer) return null;
+
+    return {
+      component_code: match.component_code,
+      component_version: activeVer.version,
+      schema_json: activeVer.schema_json || {},
+      ui_contract: activeVer.ui_contract_json || { sections: [] },
+      score: 100
+    };
+  } catch (err) {
+    console.error('[resolveUIComponent] Error:', err.message);
     return null;
   }
+}
+
+// Helper: normalize capability output keys to match UI component schema
+// Converts camelCase keys to snake_case and maps them to schema properties
+function normalizeOutputForSchema(output, schema) {
+  if (!output || !schema || !schema.properties) return output;
+  const schemaKeys = Object.keys(schema.properties);
+  if (schemaKeys.length === 0) return output;
+
+  const toSnake = (s) => s.replace(/([A-Z])/g, '_$1').toLowerCase();
+  const normalized = {};
+  const schemaKeySet = new Set(schemaKeys);
+
+  for (const [key, val] of Object.entries(output)) {
+    if (schemaKeySet.has(key)) {
+      // Key already matches schema
+      normalized[key] = val;
+    } else {
+      // Try snake_case conversion
+      const snaked = toSnake(key);
+      if (schemaKeySet.has(snaked)) {
+        normalized[snaked] = val;
+      } else {
+        // Keep original key
+        normalized[key] = val;
+      }
+    }
+  }
+  return normalized;
 }
 
 // Helper: build V2 UI response block from UI resolver result + capability data
@@ -3149,12 +3828,14 @@ function buildUIBlock(uiResult, capabilityOutputs, actions) {
   }
   // Support both nested (uiResult.component.x) and flat (uiResult.component_code) formats
   const comp = uiResult.component || uiResult;
+  const schema = comp.schemaJson || comp.schema_json || {};
+  const normalizedData = normalizeOutputForSchema(capabilityOutputs || {}, schema);
   return {
     component: comp.componentCode || comp.component_code,
     version: comp.componentVersion || comp.component_version || '1.0.0',
-    schema: comp.schemaJson || comp.schema_json || {},
+    schema,
     contract: comp.contractJson || comp.ui_contract || comp.contract_json || { sections: [] },
-    data: capabilityOutputs || {},
+    data: normalizedData,
     actions: actions || [],
     resolver_score: uiResult.binding?.score || uiResult.score || 0
   };
@@ -3164,7 +3845,13 @@ function buildUIBlock(uiResult, capabilityOutputs, actions) {
 
 app.post('/api/v2/mcp-apps/:appId/sessions', async (req, res) => {
   const err = ensureDb(res); if (err) return err;
+  setCorsIfApiKey(req, res);
   try {
+    // API key auth for external access
+    const auth = await authenticateApiKey(req);
+    if (auth?.error) return res.status(auth.status).json({ message: auth.error });
+    if (auth && auth.appId !== req.params.appId) return res.status(403).json({ message: 'API key not authorized for this app' });
+
     const { customer_cpf, channel, product_key, journey_code } = req.body;
 
     // Validate app exists
@@ -3224,7 +3911,13 @@ app.post('/api/v2/mcp-apps/:appId/sessions', async (req, res) => {
 
 app.post('/api/v2/mcp-apps/:appId/sessions/:sessionId/message', async (req, res) => {
   const err = ensureDb(res); if (err) return err;
+  setCorsIfApiKey(req, res);
   try {
+    // API key auth for external access
+    const auth = await authenticateApiKey(req);
+    if (auth?.error) return res.status(auth.status).json({ message: auth.error });
+    if (auth && auth.appId !== req.params.appId) return res.status(403).json({ message: 'API key not authorized for this app' });
+
     const { message, customerCpf } = req.body;
     if (!message) return res.status(400).json({ message: 'message is required' });
 
@@ -3264,9 +3957,95 @@ app.post('/api/v2/mcp-apps/:appId/sessions/:sessionId/message', async (req, res)
 
       const sessionHints = {};
       if (session.journey_code) sessionHints.journey_code = session.journey_code;
+
+      // Load available capabilities so the LLM knows exact capability_key values
+      try {
+        const capQuery = await pool.query(
+          `SELECT DISTINCT ON (c.capability_key) c.capability_key, c.display_name,
+                  cv.input_schema_json
+           FROM capabilities c
+           JOIN capability_versions cv ON cv.capability_id = c.capability_id
+           LEFT JOIN capability_active_version cav ON cav.capability_id = c.capability_id AND cav.capability_version_id = cv.capability_version_id
+           WHERE c.status IN ('ACTIVE', 'DRAFT')
+           ORDER BY c.capability_key, cav.activated_at DESC NULLS LAST, cv.created_at DESC`
+        );
+        if (capQuery.rows.length > 0) {
+          sessionHints.capabilities = capQuery.rows.map(r => ({
+            capability_key: r.capability_key,
+            display_name: r.display_name,
+            input_fields: r.input_schema_json?.properties
+              ? Object.keys(r.input_schema_json.properties).join(', ')
+              : null
+          }));
+        }
+      } catch (capErr) {
+        console.error('[V2 tool-driven] Failed to load capabilities:', capErr.message);
+      }
+
       const systemPrompt = buildToolDrivenSystemPrompt(mcpApp, toolSchemas, sessionHints);
+      console.log('[V2 tool-driven] System prompt capabilities:', sessionHints.capabilities?.map(c => c.capability_key));
+
+      // Pre-inject session + journey context so the LLM doesn't need to discover them
+      const contextMessages = [];
+      try {
+        const domainCode = toolContext.domainCode;
+
+        // Session context
+        const sessionCtx = {
+          session_id: session.id,
+          journey_code: session.journey_code || null,
+          current_journey_id: session.current_journey_id || null,
+          current_stage_key: session.current_stage_key || null,
+          status: session.status,
+          accumulated_context: session.context_json || {}
+        };
+
+        // Journey graph (if journey is active)
+        let journeyCtx = null;
+        if (session.current_journey_id) {
+          const jResult = await pool.query(
+            `SELECT j.id, j.name, j.description, jv.graph_json
+             FROM journeys j
+             JOIN journey_versions jv ON jv.journey_id = j.id
+             WHERE j.id = $1 AND jv.is_active = true AND jv.status = 'ACTIVE'
+             LIMIT 1`,
+            [session.current_journey_id]
+          );
+          if (jResult.rows.length > 0) {
+            const row = jResult.rows[0];
+            const graph = typeof row.graph_json === 'string' ? JSON.parse(row.graph_json) : row.graph_json;
+            // Extract only what the LLM needs: stages with descriptions, capabilities, and LLM assist
+            const stages = (graph.stages || [])
+              .filter(s => s.stageType !== 'START' && s.stageType !== 'END')
+              .map((s, i) => ({
+                order: i + 1,
+                stage_key: s.stageKey,
+                stage_name: s.stageName,
+                description: s.description,
+                llm_assist: s.promptTemplate || null,
+                capabilities: (s.capabilities || []).map(c => c.capabilityKey)
+              }));
+            journeyCtx = {
+              journey_id: row.id,
+              name: row.name,
+              description: row.description,
+              stages
+            };
+          }
+        }
+
+        contextMessages.push({
+          role: 'assistant',
+          content: `Session and journey context loaded:\n${JSON.stringify({ session: sessionCtx, journey: journeyCtx }, null, 2)}`
+        });
+        console.log('[V2 tool-driven] Pre-injected context:', journeyCtx ? `${journeyCtx.stages.length} stages` : 'no journey');
+      } catch (ctxErr) {
+        console.error('[V2 tool-driven] Context pre-injection failed:', ctxErr.message);
+      }
+
       const toolMessages = [
         { role: 'system', content: systemPrompt },
+        ...contextMessages,
         ...history.map(h => ({ role: h.role, content: h.content })),
         { role: 'user', content: message }
       ];
@@ -3282,16 +4061,20 @@ app.post('/api/v2/mcp-apps/:appId/sessions/:sessionId/message', async (req, res)
           toolSchemas,
           async (toolName, toolArgs) => {
             const callStart = Date.now();
+            console.log(`[V2 tool-driven] Tool call: ${toolName}`, JSON.stringify(toolArgs).slice(0, 200));
             try {
               const result = await executeTool(toolName, toolArgs, toolContext);
+              console.log(`[V2 tool-driven] Tool result: ${toolName} success`, JSON.stringify(result).slice(0, 300));
               toolAuditLog.push({
                 toolName,
                 args: toolArgs,
                 success: true,
+                result,
                 duration_ms: Date.now() - callStart
               });
               return result;
             } catch (err) {
+              console.error(`[V2 tool-driven] Tool error: ${toolName}`, err.message);
               toolAuditLog.push({
                 toolName,
                 args: toolArgs,
@@ -3303,17 +4086,7 @@ app.post('/api/v2/mcp-apps/:appId/sessions/:sessionId/message', async (req, res)
             }
           }
         );
-
-        // Persist conversation turn to session history
-        const updatedHistory = [
-          ...history,
-          { role: 'user', content: message },
-          { role: 'assistant', content: llmResponse }
-        ];
-        await pool.query(
-          'UPDATE mcp_sessions SET history_json = $2, updated_at = NOW() WHERE id = $1',
-          [session.id, JSON.stringify(updatedHistory)]
-        );
+        console.log(`[V2 tool-driven] Final LLM response:`, llmResponse?.slice(0, 300));
 
         // QUAL-03: Persist tool call audit to session memory (fire-and-forget)
         if (memory && toolAuditLog.length > 0) {
@@ -3323,19 +4096,331 @@ app.post('/api/v2/mcp-apps/:appId/sessions/:sessionId/message', async (req, res)
           ).catch(() => {});
         }
 
+        // ── Engine-driven stage completion (transition-aware) ──
+        // Navigates the journey graph following transitions and evaluating conditions.
+        // DECISION stages route based on conditions evaluated against capability outputs.
+        const capExecs = toolAuditLog.filter(e => e.toolName === 'execute_capability' && e.success && e.result);
+        const executedCaps = new Set(capExecs.map(e => e.result.capability_key));
+
+        // Merge outputs from LLM-executed capabilities
+        const mergedOutput = {};
+        for (const cap of capExecs) {
+          const output = cap.result.output || {};
+          Object.assign(mergedOutput, output);
+          if (output.body && typeof output.body === 'object') {
+            Object.assign(mergedOutput, output.body);
+          }
+        }
+
+        // Condition evaluator (mirrors JourneyDesigner/src/lib/rules.js)
+        const getByPath = (source, path) => {
+          if (!path || typeof path !== 'string') return undefined;
+          return path.replace(/^\$\./, '').split('.').reduce((acc, key) => {
+            if (acc == null) return undefined;
+            return acc[key];
+          }, source);
+        };
+        const evalCondition = (cond, ctx) => {
+          if (!cond || typeof cond !== 'object' || Object.keys(cond).length === 0) return true;
+          const op = (cond.op || 'EQ').toUpperCase();
+          if (op === 'AND' && Array.isArray(cond.conditions)) return cond.conditions.every(c => evalCondition(c, ctx));
+          if (op === 'OR' && Array.isArray(cond.conditions)) return cond.conditions.some(c => evalCondition(c, ctx));
+          if (op === 'NOT' && cond.condition) return !evalCondition(cond.condition, ctx);
+          const left = typeof cond.left === 'string' && cond.left.startsWith('$.') ? getByPath(ctx, cond.left) : cond.left;
+          const right = typeof cond.right === 'string' && cond.right.startsWith('$.') ? getByPath(ctx, cond.right) : cond.right;
+          switch (op) {
+            case 'EQ': return left === right;
+            case 'NEQ': return left !== right;
+            case 'GT': return Number(left) > Number(right);
+            case 'GTE': return Number(left) >= Number(right);
+            case 'LT': return Number(left) < Number(right);
+            case 'LTE': return Number(left) <= Number(right);
+            case 'IN': return (Array.isArray(right) ? right : [right]).includes(left);
+            case 'NOT_IN': return !(Array.isArray(right) ? right : [right]).includes(left);
+            case 'EXISTS': return left !== undefined && left !== null;
+            case 'NOT_EXISTS': return left === undefined || left === null;
+            default: return false;
+          }
+        };
+
+        // Load scoped variables (session-level + journey-level)
+        const variables = session.variables_json || { session: {}, journey: {} };
+        if (!variables.session) variables.session = {};
+        if (!variables.journey) variables.journey = {};
+
+        // Helper: build input for a capability from session context + variables + mergedOutput
+        const allContext = { ...(session.context_json || {}), ...variables.session, ...variables.journey, ...mergedOutput };
+        const buildCapabilityInput = async (capabilityKey) => {
+          const autoInput = {};
+          try {
+            const schemaRes = await pool.query(
+              `SELECT cv.input_schema_json FROM capabilities c
+               JOIN capability_versions cv ON cv.capability_id = c.capability_id
+               LEFT JOIN capability_active_version cav ON cav.capability_id = c.capability_id AND cav.capability_version_id = cv.capability_version_id
+               WHERE c.capability_key = $1
+               ORDER BY cav.activated_at DESC NULLS LAST, cv.created_at DESC LIMIT 1`,
+              [capabilityKey]
+            );
+            if (schemaRes.rows.length > 0) {
+              const schema = schemaRes.rows[0].input_schema_json;
+              const required = schema?.required || [];
+              const allKeys = Object.keys(allContext);
+              for (const reqField of required) {
+                if (allContext[reqField] !== undefined) { autoInput[reqField] = allContext[reqField]; continue; }
+                const lowerReq = reqField.toLowerCase();
+                for (const ctxKey of allKeys) {
+                  const lowerCtx = ctxKey.toLowerCase();
+                  if (lowerCtx.includes(lowerReq) || lowerReq.includes(lowerCtx)) {
+                    autoInput[reqField] = allContext[ctxKey];
+                    console.log(`[V2 engine] Field map: "${ctxKey}" → "${reqField}" = ${allContext[ctxKey]}`);
+                    break;
+                  }
+                }
+              }
+            }
+          } catch {}
+          // Resolve $session.X / $journey.Y references in auto-resolved input
+          return resolveVariableRefs(autoInput, variables);
+        };
+
+        // Navigate journey graph via transitions
+        if (session.current_journey_id) {
+          try {
+            const jResult = await pool.query(
+              `SELECT jv.graph_json FROM journeys j
+               JOIN journey_versions jv ON jv.journey_id = j.id
+               WHERE j.id = $1 AND jv.is_active = true AND jv.status = 'ACTIVE' LIMIT 1`,
+              [session.current_journey_id]
+            );
+            if (jResult.rows.length > 0) {
+              const graph = typeof jResult.rows[0].graph_json === 'string'
+                ? JSON.parse(jResult.rows[0].graph_json) : jResult.rows[0].graph_json;
+              const stageMap = {};
+              for (const s of (graph.stages || [])) stageMap[s.stageKey] = s;
+              const transitions = graph.transitions || [];
+              const startKey = graph.startStageKey || (graph.stages || []).find(s => s.stageType === 'START')?.stageKey;
+
+              // Walk the graph from START following transitions
+              let currentKey = startKey;
+              let steps = 0;
+              const maxSteps = 20; // safety limit
+
+              while (currentKey && steps < maxSteps) {
+                steps++;
+                const stage = stageMap[currentKey];
+                if (!stage) break;
+
+                // END stage — stop
+                if (stage.stageType === 'END') {
+                  console.log(`[V2 engine] Reached END stage "${currentKey}"`);
+                  break;
+                }
+
+                // Execute capabilities for NORMAL stages (skip already-executed)
+                if (stage.stageType === 'NORMAL' || (!stage.stageType || stage.stageType === '')) {
+                  for (const cap of (stage.capabilities || [])) {
+                    if (executedCaps.has(cap.capabilityKey)) continue;
+                    console.log(`[V2 engine] Executing stage "${stage.stageName}" → ${cap.capabilityKey}`);
+                    try {
+                      const autoInput = await buildCapabilityInput(cap.capabilityKey);
+                      const result = await executeTool('execute_capability', {
+                        capability_key: cap.capabilityKey,
+                        input_json: JSON.stringify(autoInput)
+                      }, toolContext);
+                      console.log(`[V2 engine] ${cap.capabilityKey} result:`, JSON.stringify(result).slice(0, 200));
+                      capExecs.push({ toolName: 'execute_capability', success: true, result });
+                      executedCaps.add(cap.capabilityKey);
+                      Object.assign(mergedOutput, result.output || {});
+                      if (result.output?.body && typeof result.output.body === 'object') {
+                        Object.assign(mergedOutput, result.output.body);
+                      }
+                    } catch (execErr) {
+                      console.error(`[V2 engine] ${cap.capabilityKey} failed:`, execErr.message);
+                    }
+                  }
+                }
+
+                // TRANSFORM stage — execute capabilities then apply output mappings to variables
+                if (stage.stageType === 'TRANSFORM') {
+                  for (const cap of (stage.capabilities || [])) {
+                    if (executedCaps.has(cap.capabilityKey)) continue;
+                    console.log(`[V2 engine] TRANSFORM stage "${stage.stageName}" → ${cap.capabilityKey}`);
+                    try {
+                      const autoInput = await buildCapabilityInput(cap.capabilityKey);
+                      const result = await executeTool('execute_capability', {
+                        capability_key: cap.capabilityKey,
+                        input_json: JSON.stringify(autoInput)
+                      }, toolContext);
+                      console.log(`[V2 engine] ${cap.capabilityKey} result:`, JSON.stringify(result).slice(0, 200));
+                      capExecs.push({ toolName: 'execute_capability', success: true, result });
+                      executedCaps.add(cap.capabilityKey);
+                      Object.assign(mergedOutput, result.output || {});
+                      if (result.output?.body && typeof result.output.body === 'object') {
+                        Object.assign(mergedOutput, result.output.body);
+                      }
+                    } catch (execErr) {
+                      console.error(`[V2 engine] TRANSFORM ${cap.capabilityKey} failed:`, execErr.message);
+                    }
+                  }
+                  // Apply output mappings to scoped variables
+                  applyOutputMappings(stage.outputMapping || [], mergedOutput, variables);
+                  // Update allContext with new variable values
+                  Object.assign(allContext, variables.session, variables.journey, mergedOutput);
+                }
+
+                // DECISION stage — no capabilities, just evaluate transitions
+                if (stage.stageType === 'DECISION') {
+                  console.log(`[V2 engine] DECISION stage "${stage.stageName}" — evaluating conditions`);
+                }
+
+                // Find outgoing transitions, sorted by priority (higher = more specific)
+                const outgoing = transitions
+                  .filter(t => t.from === currentKey)
+                  .sort((a, b) => (b.priority || 0) - (a.priority || 0));
+
+                // Evaluate conditions against mergedOutput (context = mergedOutput)
+                const condCtx = { context: mergedOutput, ...mergedOutput };
+                let nextKey = null;
+                for (const t of outgoing) {
+                  const passes = evalCondition(t.condition || {}, condCtx);
+                  console.log(`[V2 engine] Transition ${t.from} → ${t.to} (priority ${t.priority || 0}): ${passes ? 'PASS' : 'FAIL'}${t.condition && Object.keys(t.condition).length ? ' condition=' + JSON.stringify(t.condition) : ''}`);
+                  if (passes) { nextKey = t.to; break; }
+                }
+
+                if (!nextKey) {
+                  console.log(`[V2 engine] No passing transition from "${currentKey}" — stopping`);
+                  break;
+                }
+                currentKey = nextKey;
+              }
+            }
+          } catch (jErr) {
+            console.error('[V2 engine] Journey graph navigation failed:', jErr.message);
+          }
+        }
+
+        // ── Re-summarize with ALL capability outputs + assistant persona ──
+        let finalChatMessage = llmResponse;
+        if (capExecs.length > 1) {
+          try {
+            // Load journey's assistant persona
+            let assistantCtx = '';
+            if (session.current_journey_id) {
+              const aResult = await pool.query(
+                `SELECT a.persona, a.tone, a.guardrails
+                 FROM journeys j JOIN assistants a ON a.assistant_id::text = j.assistant_id::text
+                 WHERE j.id = $1`,
+                [session.current_journey_id]
+              );
+              if (aResult.rows.length > 0) {
+                const ast = aResult.rows[0];
+                assistantCtx = `\nPersona: ${ast.persona}\nTom: ${ast.tone}`;
+                if (ast.guardrails) {
+                  const rules = Array.isArray(ast.guardrails) ? ast.guardrails : Object.values(ast.guardrails);
+                  assistantCtx += `\nRegras: ${rules.join('; ')}`;
+                }
+              }
+            }
+
+            const summaryMessages = [
+              {
+                role: 'system',
+                content: `Resuma os resultados combinados de todas as etapas para o atendente. Seja conciso e natural (3-5 frases). Inclua os dados mais relevantes de cada etapa. Responda em português.${assistantCtx}`
+              },
+              {
+                role: 'user',
+                content: JSON.stringify(capExecs.map(c => ({
+                  capability: c.result.capability_key,
+                  status: c.result.status,
+                  output: c.result.output
+                })))
+              }
+            ];
+            const summaryText = await callLLMText(mcpApp.llm_resource_key, summaryMessages);
+            if (summaryText && summaryText.length > 10) {
+              finalChatMessage = summaryText;
+            }
+            console.log('[V2 engine] Re-summarized with all capabilities + assistant persona');
+          } catch (sumErr) {
+            console.error('[V2 engine] Re-summarize failed:', sumErr.message);
+          }
+        }
+
+        // Persist conversation turn + accumulated context
+        const updatedHistoryFinal = [
+          ...history,
+          { role: 'user', content: message },
+          { role: 'assistant', content: finalChatMessage }
+        ];
+        // Merge capability outputs into session context (entities accumulate across turns)
+        const updatedContext = { ...(session.context_json || {}), ...mergedOutput };
+        await pool.query(
+          'UPDATE mcp_sessions SET history_json = $2, context_json = $3::jsonb, variables_json = $4::jsonb, updated_at = NOW() WHERE id = $1',
+          [session.id, JSON.stringify(updatedHistoryFinal), JSON.stringify(updatedContext), JSON.stringify(variables)]
+        ).catch(() => {});
+        session.context_json = updatedContext;
+        session.variables_json = variables;
+
+        // ── Resolve UI components from ALL capability outputs ──
+        let uiBlock = null;
+        if (capExecs.length > 0) {
+          const domainCode = toolContext.domainCode;
+          const productKey = toolContext.productKey;
+          const journeyCode = session.journey_code || null;
+
+          try {
+            const allSections = [];
+            let primaryComponent = null;
+
+            for (const cap of capExecs) {
+              const uiResult = await resolveUIComponent({
+                domainCode, productKey, journeyCode,
+                capabilityCode: cap.result.capability_key
+              });
+              if (uiResult) {
+                const contract = uiResult.ui_contract || uiResult.contract_json || { sections: [] };
+                const sections = contract.sections || [];
+                allSections.push(...sections);
+                if (!primaryComponent) primaryComponent = uiResult;
+                console.log(`[V2 tool-driven] UI resolved for ${cap.result.capability_key}: ${uiResult.component_code} (${sections.length} sections)`);
+              } else {
+                console.log(`[V2 tool-driven] No UI component for ${cap.result.capability_key}`);
+              }
+            }
+
+            if (primaryComponent) {
+              const pcSchema = primaryComponent.schema_json || {};
+              uiBlock = {
+                component: primaryComponent.component_code,
+                version: primaryComponent.component_version || '1.0.0',
+                schema: pcSchema,
+                contract: { sections: allSections },
+                data: normalizeOutputForSchema(mergedOutput, pcSchema),
+                actions: [],
+                resolver_score: primaryComponent.score || 100
+              };
+            } else {
+              uiBlock = buildUIBlock(null, mergedOutput, []);
+            }
+            console.log(`[V2 tool-driven] Final UI: ${uiBlock.component} (${allSections.length} sections), caps: ${capExecs.map(c => c.result.capability_key).join(', ')}`);
+          } catch (uiErr) {
+            console.error('[V2 tool-driven] UI resolve error:', uiErr.message);
+          }
+        }
+
         return res.json({
           session_id: session.id,
-          chat_message: llmResponse,
-          ui: null,
+          chat_message: finalChatMessage,
+          ui: uiBlock,
           journey_state: session.current_journey_id ? {
             journey_code: session.journey_code || null,
             stage_code: session.current_stage_key || null,
           } : null,
           debug: {
             intent: null,
-            capabilities_executed: [],
+            capabilities_executed: capExecs.map(e => e.result?.capability_key),
             tools_called: toolAuditLog.map(e => e.toolName),
-            ui_resolver_score: 0,
+            ui_resolver_score: uiBlock?.resolver_score || 0,
             mode: 'tool-driven'
           }
         });
@@ -3352,17 +4437,14 @@ app.post('/api/v2/mcp-apps/:appId/sessions/:sessionId/message', async (req, res)
     }
     // ─── End tool-driven path ────
 
-    // 2b. Load structured memory + customer data
+    // 2b. Load structured memory
     let mem = null;
-    let customerData = null;
     let contextPack = '';
     if (memory) {
       try {
-        mem = await memory.loadMemory(session.id, session.customer_cpf);
-        if (session.customer_cpf) {
-          try { customerData = await fetchOperationalData(session.customer_cpf); } catch {}
-        }
-        contextPack = memory.buildContextPack(mem, mcpApp, customerData);
+        const entityId = session.context_json?._primary_entity_id || null;
+        mem = await memory.loadMemory(session.id, entityId);
+        contextPack = memory.buildContextPack(mem, mcpApp, null);
       } catch (memErr) {
         console.error('V2 memory load error:', memErr.message);
       }
@@ -3372,9 +4454,8 @@ app.post('/api/v2/mcp-apps/:appId/sessions/:sessionId/message', async (req, res)
     const domainCode = mcpApp.default_domain_code || mcpApp.domain;
     const confidenceThreshold = mcpApp.intent_confidence_threshold || 0.4;
 
-    // Enrich classification with available journeys and customer products (context-driven resolution)
+    // Enrich classification with available journeys
     let availableJourneys = [];
-    let customerProducts = [];
     try {
       const jResult = await pool.query(
         `SELECT j.name, j.product_key, j.domain FROM journeys j
@@ -3384,39 +4465,25 @@ app.post('/api/v2/mcp-apps/:appId/sessions/:sessionId/message', async (req, res)
       );
       availableJourneys = jResult.rows;
     } catch {}
-    if (session.customer_cpf) {
-      try {
-        const pResult = await pool.query(
-          `SELECT pi.product_name, pi.status, pi.product_id FROM product_instances pi
-           JOIN customers c ON c.customer_id = pi.customer_id
-           WHERE c.cpf = $1 AND pi.status = 'ACTIVE'`,
-          [session.customer_cpf]
-        );
-        customerProducts = pResult.rows;
-      } catch {}
-    }
 
     const journeyList = availableJourneys.length > 0
       ? `\nJORNADAS DISPONÍVEIS (use o product_key correspondente):\n${availableJourneys.map(j => `- ${j.name}: product_key="${j.product_key}"`).join('\n')}`
       : '';
-    const productList = customerProducts.length > 0
-      ? `\nPRODUTOS DO CLIENTE:\n${customerProducts.map(p => `- ${p.product_name} (${p.status})`).join('\n')}`
-      : '';
 
     const appContext = mcpApp.intent_prompt_template || mcpApp.system_prompt || '';
-    const classificationPrompt = `Você é um classificador de intenções para atendimento ao cliente.
+    const classificationPrompt = `Você é um classificador de intenções.
 Analise a mensagem e retorne APENAS JSON com:
 {
-  "intent": "string (ex: suporte_fibra, consulta_fatura, segunda_via, cancelamento, upgrade_plano, listar_chamados)",
+  "intent": "string",
   "product_key": "string (use um dos product_keys das jornadas disponíveis, ou null se não for possível determinar)",
-  "entities": { "cpf": "se mencionado", "protocolo": "se mencionado", "cep": "se mencionado", "id": "se mencionado" },
+  "entities": { "chave": "valor extraído da mensagem" },
   "confidence": 0.0-1.0
 }
-IMPORTANTE: Extraia TODAS as entidades mencionadas na mensagem (CPF, CEP, protocolo, ID, etc.) e inclua em "entities". Valores devem ser strings limpas (ex: CEP "01001-000" → "01001-000").
-Domínio: ${domainCode}.${journeyList}${productList}
+IMPORTANTE: Extraia TODAS as entidades e identificadores mencionados na mensagem (qualquer número de documento, código, endereço, nome, referência, etc.) e inclua em "entities" como pares chave-valor. Use nomes descritivos em camelCase (ex: cpf, cep, placa, protocolo, nomeCliente, customerId). Valores devem ser strings limpas.
+Domínio: ${domainCode}.${journeyList}
 ${appContext ? `\nCONTEXTO DO APLICATIVO: ${appContext}` : ''}
 Se a mensagem for uma saudação ou não tiver intenção clara, use intent "greeting" com confidence 0.3.
-IMPORTANTE: Se o cliente tem produtos que se relacionam com uma jornada disponível, infira o product_key mesmo que o cliente não mencione o produto explicitamente.
+IMPORTANTE: Se o contexto anterior tem entidades que se relacionam com uma jornada disponível, infira o product_key mesmo que o usuário não mencione explicitamente.
 Se não houver jornadas disponíveis mas a intenção for clara, retorne o intent com confidence alta e product_key null.`;
 
     let intentResult;
@@ -3457,36 +4524,18 @@ Se não houver jornadas disponíveis mas a intenção for clara, retorne o inten
       return res.json({ session_id: session.id, chat_message: fallbackMsg, ui: null, journey_state: null, debug: { intent: null, capabilities_executed: [], tools_called: [], ui_resolver_score: 0 } });
     }
 
-    // 3b. Auto-bind CPF from extracted entities to EOIW service session
-    const extractedCpf = intentResult.entities?.cpf;
-    if (extractedCpf) {
-      const cpfDigits = String(extractedCpf).replace(/\D/g, '');
-      if (cpfDigits.length >= 11) {
-        // Bind to MCP session if not yet bound
-        if (!session.customer_cpf) {
-          await pool.query('UPDATE mcp_sessions SET customer_cpf = $2 WHERE id = $1', [session.id, cpfDigits]);
-          session.customer_cpf = cpfDigits;
-        }
-        // Update linked EOIW service session with customer data
-        try {
-          const eoiwLink = await pool.query('SELECT id, customer_id FROM eoiw_service_sessions WHERE mcp_session_id = $1', [session.id]);
-          if (eoiwLink.rows[0] && !eoiwLink.rows[0].customer_id) {
-            const custResult = await pool.query('SELECT customer_id, full_name FROM customers WHERE cpf = $1', [cpfDigits]);
-            if (custResult.rows[0]) {
-              await pool.query(
-                'UPDATE eoiw_service_sessions SET customer_id = $2, customer_name = $3, updated_at = NOW() WHERE id = $1',
-                [eoiwLink.rows[0].id, custResult.rows[0].customer_id, custResult.rows[0].full_name]
-              );
-            }
-          }
-        } catch (linkErr) { console.error('CPF auto-bind to EOIW session:', linkErr.message); }
-      }
+    // 3b. Merge extracted entities into session context (accumulates across turns)
+    if (intentResult.entities && Object.keys(intentResult.entities).length > 0) {
+      const updatedContext = { ...(session.context_json || {}), ...intentResult.entities };
+      await pool.query('UPDATE mcp_sessions SET context_json = $2::jsonb, updated_at = NOW() WHERE id = $1',
+        [session.id, JSON.stringify(updatedContext)]);
+      session.context_json = updatedContext;
     }
 
     // 4. Confidence check
     if (!intentResult.intent || intentResult.confidence < confidenceThreshold || intentResult.intent === 'greeting') {
       const clarifyMsg = intentResult.intent === 'greeting'
-        ? 'Olá! Sou o assistente MCP. Informe o CPF do cliente e descreva o motivo do atendimento.'
+        ? 'Olá! Como posso ajudar? Descreva o que precisa.'
         : 'Não entendi com clareza. Pode reformular sua pergunta?';
       const newHistory = [...history, { role: 'user', content: message }, { role: 'assistant', content: clarifyMsg }];
       await pool.query('UPDATE mcp_sessions SET history_json = $2::jsonb, updated_at = NOW() WHERE id = $1', [session.id, JSON.stringify(newHistory)]);
@@ -3498,6 +4547,11 @@ Se não houver jornadas disponíveis mas a intenção for clara, retorne o inten
         debug: { intent: intentResult, capabilities_executed: [], tools_called: [], ui_resolver_score: 0 }
       });
     }
+
+    // 4b. Load scoped variables
+    const variables = session.variables_json || { session: {}, journey: {} };
+    if (!variables.session) variables.session = {};
+    if (!variables.journey) variables.journey = {};
 
     // 5. Journey resolve/step
     let journeyResult = null;
@@ -3518,7 +4572,7 @@ Se não houver jornadas disponíveis mas a intenção for clara, retorne o inten
           channel: session.channel || 'web',
           intent: intentResult.intent,
           stageHint,
-          context: { cpf: session.customer_cpf, ...(session.context_json || {}), ...intentResult.entities }
+          context: { ...(session.context_json || {}), ...(intentResult.entities || {}) }
         }),
         signal: AbortSignal.timeout(10000)
       });
@@ -3569,9 +4623,8 @@ Se não houver jornadas disponíveis mas a intenção for clara, retorne o inten
 
         // Enrich context with classification result
         const enrichedContext = {
-          cpf: session.customer_cpf,
           ...(session.context_json || {}),
-          ...intentResult.entities,
+          ...(intentResult.entities || {}),
           ...stageClassification
         };
 
@@ -3615,11 +4668,12 @@ Se não houver jornadas disponíveis mas a intenção for clara, retorne o inten
       }
     }
 
-    // Auto-advance through START/DECISION/empty stages (no capabilities to execute)
+    // Auto-advance through START/DECISION/TRANSFORM/empty stages (no interactive input needed)
     let advanceCount = 0;
     while (advanceCount < 5 && journeyResult?.executionBlueprint?.transitionCandidates?.length && (
       journeyResult?.stage?.stageType === 'START' ||
       journeyResult?.stage?.stageType === 'DECISION' ||
+      journeyResult?.stage?.stageType === 'TRANSFORM' ||
       journeyResult?.executionBlueprint?.steps?.length === 0
     )) {
       const nextStage = journeyResult.executionBlueprint.transitionCandidates.find(t => t.conditionPass);
@@ -3628,7 +4682,7 @@ Se não houver jornadas disponíveis mas a intenção for clara, retorne o inten
         const advanceRes = await fetch(`${INTERNAL_SERVICE_MAP.journey}/api/journey/resolve`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', 'x-role': 'admin', 'x-actor-id': 'mcp-app-v2' },
-          body: JSON.stringify({ domain: domainCode, productKey, actorRole: 'agent', channel: session.channel || 'web', intent: intentResult.intent, stageHint: nextStage.to, context: { cpf: session.customer_cpf, ...(session.context_json || {}), ...intentResult.entities } }),
+          body: JSON.stringify({ domain: domainCode, productKey, actorRole: 'agent', channel: session.channel || 'web', intent: intentResult.intent, stageHint: nextStage.to, context: { ...(session.context_json || {}), ...(intentResult.entities || {}) } }),
           signal: AbortSignal.timeout(10000)
         });
         if (advanceRes.ok) journeyResult = await advanceRes.json();
@@ -3653,15 +4707,16 @@ Se não houver jornadas disponíveis mas a intenção for clara, retorne o inten
     // 6. Execute capabilities from blueprint
     const capabilities = [];
     const toolsCalled = [];
-    // Build merged input from entities + session context for capability execution
-    const capabilityInput = { ...(intentResult.entities || {}), cpf: session.customer_cpf || undefined };
+    // Build merged input from entities + session context + variables for capability execution
+    const capabilityInput = { ...(session.context_json || {}), ...variables.session, ...variables.journey, ...(intentResult.entities || {}) };
     if (journeyResult?.executionBlueprint?.steps?.length) {
       for (const step of journeyResult.executionBlueprint.steps) {
         const capStart = Date.now();
         await logAppEvent(session.id, 'capability_started', { capability_key: step.capabilityKey });
         try {
           const execUrl = `${INTERNAL_SERVICE_MAP.registry}/execute`;
-          const mergedInput = { ...capabilityInput, ...(step.inputPreview || {}) };
+          const resolvedPreview = resolveVariableRefs(step.inputPreview || {}, variables);
+          const mergedInput = { ...capabilityInput, ...resolvedPreview };
           const execRes = await fetch(execUrl, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', 'x-role': 'admin', 'x-actor-id': 'mcp-app-v2' },
@@ -3703,6 +4758,20 @@ Se não houver jornadas disponíveis mas a intenção for clara, retorne o inten
           if (memory) memory.logOperationalEvent(session.id, 'capability.failed', { capabilityKey: step.capabilityKey, error: execErr.message }).catch(() => {});
         }
       }
+    }
+
+    // Apply TRANSFORM output mappings if stage is TRANSFORM
+    if (journeyResult?.stage?.stageType === 'TRANSFORM' && journeyResult?.stage?.outputMapping?.length) {
+      const transformOutputs = {};
+      for (const cap of capabilities) {
+        if (cap.status === 'SUCCEEDED' && cap.output) {
+          Object.assign(transformOutputs, cap.output);
+          if (cap.output.body && typeof cap.output.body === 'object') {
+            Object.assign(transformOutputs, cap.output.body);
+          }
+        }
+      }
+      applyOutputMappings(journeyResult.stage.outputMapping, transformOutputs, variables);
     }
 
     // Build merged capability output for UI data binding
@@ -3807,20 +4876,26 @@ Se não houver jornadas disponíveis mas a intenção for clara, retorne o inten
       { role: 'user', content: message },
       { role: 'assistant', content: chatMessage, meta: { intent: intentResult, capabilities: capabilities.map(c => ({ key: c.capabilityKey, status: c.status })) } }
     ];
-    const newContext = { ...(session.context_json || {}), ...capabilityOutputs, ...(stageClassification || {}), _last_product_key: productKey };
+    const newContext = { ...(session.context_json || {}), ...(intentResult.entities || {}), ...capabilityOutputs, ...(stageClassification || {}), _last_product_key: productKey };
     const newStageKey = journeyResult?.stage?.stageKey || session.current_stage_key;
     const newJourneyId = journeyResult?.journey?.id || session.current_journey_id;
+
+    // Clear journey variables when journey changes
+    if (newJourneyId && newJourneyId !== session.current_journey_id) {
+      console.log(`[V2 engine] Journey changed: clearing journey variables`);
+      variables.journey = {};
+    }
 
     await pool.query(
       `UPDATE mcp_sessions SET
         history_json = $2::jsonb, context_json = $3::jsonb, current_stage_key = $4,
         current_journey_id = $5, journey_code = $6, journey_version = $7,
-        last_ui_json = $8::jsonb, updated_at = NOW()
+        last_ui_json = $8::jsonb, variables_json = $9::jsonb, updated_at = NOW()
        WHERE id = $1`,
       [session.id, JSON.stringify(newHistory), JSON.stringify(newContext), newStageKey,
        newJourneyId, journeyCode || session.journey_code,
        journeyResult?.version?.version || session.journey_version,
-       JSON.stringify(uiBlock)]
+       JSON.stringify(uiBlock), JSON.stringify(variables)]
     );
 
     // 10. Persist memory (non-blocking)
@@ -3831,7 +4906,8 @@ Se não houver jornadas disponíveis mas a intenção for clara, retorne o inten
         memory.saveConversationalMemory(session.id, { turnIndex: turnIndex + 1, role: 'assistant', content: chatMessage, capabilitiesUsed: capabilities.filter(c => c.status === 'SUCCEEDED').map(c => c.capabilityKey), journeyStage: newStageKey })
       ];
       if (journeyResult?.stage) memOps.push(memory.saveJourneyState(session.id, journeyResult, capabilities, session.current_stage_key));
-      if (session.customer_cpf) memOps.push(memory.updateCustomerMemory(session.customer_cpf, session.id, intentResult, capabilities));
+      const entityId = newContext.cpf || newContext.customerId || newContext._primary_entity_id || null;
+      if (entityId) memOps.push(memory.updateCustomerMemory(entityId, session.id, intentResult, capabilities));
       if (turnIndex > 15) memOps.push(memory.summarizeOlderTurns(session.id, (msgs) => callLLM(mcpApp.llm_resource_key, msgs)));
       Promise.all(memOps).catch(err => console.error('V2 memory persist error:', err.message));
     }
@@ -3867,7 +4943,13 @@ Se não houver jornadas disponíveis mas a intenção for clara, retorne o inten
 
 app.post('/api/v2/mcp-apps/:appId/sessions/:sessionId/actions/:actionKey', async (req, res) => {
   const err = ensureDb(res); if (err) return err;
+  setCorsIfApiKey(req, res);
   try {
+    // API key auth for external access
+    const authCheck = await authenticateApiKey(req);
+    if (authCheck?.error) return res.status(authCheck.status).json({ message: authCheck.error });
+    if (authCheck && authCheck.appId !== req.params.appId) return res.status(403).json({ message: 'API key not authorized for this app' });
+
     const { input } = req.body;
     const { appId, sessionId, actionKey } = req.params;
 
@@ -5415,8 +6497,26 @@ app.post('/eoiw/sessions/:id/mcp-link', async (req, res) => {
     if (!sessRows[0]) return res.status(404).json({ message: 'Session not found' });
     const session = sessRows[0];
 
-    // Already linked? Return existing
+    // Already linked? Check if journey needs to be auto-linked, then return
     if (session.mcp_session_id && session.mcp_app_id) {
+      // Check if MCP session has a journey — auto-link if missing
+      const { rows: existingMcp } = await pool.query('SELECT current_journey_id FROM mcp_sessions WHERE id = $1', [session.mcp_session_id]);
+      if (existingMcp[0] && !existingMcp[0].current_journey_id) {
+        const { rows: appInfo } = await pool.query('SELECT default_domain_code, domain FROM mcp_apps WHERE id = $1', [session.mcp_app_id]);
+        const dc = appInfo[0]?.default_domain_code || appInfo[0]?.domain;
+        if (dc) {
+          const jr = await pool.query(
+            `SELECT j.id, j.name, v.version FROM journeys j
+             JOIN journey_versions v ON v.journey_id = j.id
+             WHERE j.domain = $1 AND v.is_active = true AND v.status = 'ACTIVE' LIMIT 1`, [dc]);
+          if (jr.rowCount) {
+            const j = jr.rows[0];
+            await pool.query('UPDATE mcp_sessions SET current_journey_id = $2, journey_code = $3, journey_version = $4 WHERE id = $1',
+              [session.mcp_session_id, j.id, j.name, j.version]);
+            console.log(`[EOIW mcp-link] Late auto-linked journey "${j.name}" to existing MCP session ${session.mcp_session_id}`);
+          }
+        }
+      }
       return res.json({ mcp_session_id: session.mcp_session_id, mcp_app_id: session.mcp_app_id });
     }
 
@@ -5438,6 +6538,27 @@ app.post('/eoiw/sessions/:id/mcp-link', async (req, res) => {
       [mcpAppId, customerCpf]
     );
     const mcpSessionId = mcpRows[0].id;
+
+    // Auto-link journey: find first journey matching app domain
+    const { rows: appRows2 } = await pool.query('SELECT default_domain_code, domain FROM mcp_apps WHERE id = $1', [mcpAppId]);
+    const domainCode = appRows2[0]?.default_domain_code || appRows2[0]?.domain;
+    if (domainCode) {
+      const jResult = await pool.query(
+        `SELECT j.id, j.name, v.version FROM journeys j
+         JOIN journey_versions v ON v.journey_id = j.id
+         WHERE j.domain = $1 AND v.is_active = true AND v.status = 'ACTIVE'
+         LIMIT 1`,
+        [domainCode]
+      );
+      if (jResult.rowCount) {
+        const j = jResult.rows[0];
+        await pool.query(
+          'UPDATE mcp_sessions SET current_journey_id = $2, journey_code = $3, journey_version = $4 WHERE id = $1',
+          [mcpSessionId, j.id, j.name, j.version]
+        );
+        console.log(`[EOIW mcp-link] Auto-linked journey "${j.name}" to MCP session ${mcpSessionId}`);
+      }
+    }
 
     // Link to EOIW service session
     await pool.query(
