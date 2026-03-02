@@ -5,16 +5,16 @@
 See: .planning/PROJECT.md (updated 2026-03-01)
 
 **Core value:** Sistema seguro — endpoints autenticados, serviços isolados, inputs validados, dados protegidos.
-**Current focus:** Milestone v1.1 Security Hardening — Phase 6 Plan 01 complete, Auth foundation in place.
+**Current focus:** Milestone v1.1 Security Hardening — Phase 6 complete, ready for Phase 7 SSRF+HTTP.
 
 ## Current Position
 
-Phase: 6 of 8 (Auth+Authz) — In progress
-Plan: 01 of N in current phase — COMPLETE
-Status: In progress
-Last activity: 2026-03-02 — Completed 06-01-PLAN.md (requireJwt, JWT_SECRET fail-fast, EOIW ownership)
+Phase: 6 of 8 (Auth+Authz) — COMPLETE
+Plan: 02 of 02 in current phase — COMPLETE
+Status: Phase complete — next: Phase 7 (SSRF+HTTP hardening)
+Last activity: 2026-03-02 — Completed 06-02-PLAN.md (middleware, proxy, API guards, tool handler AUTHZ-02)
 
-Progress: [███░░░░░░░] 30%
+Progress: [████░░░░░░] 40%
 
 ## Performance Metrics
 
@@ -44,6 +44,10 @@ Recent decisions affecting current work:
 - [06-01]: External proxy prefixes (/api/crm/, etc.) bypass JWT — called by capability-registry without user context
 - [06-01]: EOIW ownership uses req.user.sub vs session.agent_id; ADMIN/SUPERVISOR/ops_lead bypass the check
 - [06-01]: toolContext gains userRole/userId from req.user for downstream role enforcement
+- [06-02]: JWT_SECRET_RAW -> JWT_SECRET: string narrowing pattern for TS strict mode compatibility
+- [06-02]: requireSession() helper inlined in each API route file (not shared module -- 5 lines, 4 files)
+- [06-02]: Middleware returns 401 JSON (not redirect) for unauthenticated /api/* requests
+- [06-02]: fetchJourney(url, headers) -- headers injected via parameter to fix module-scope hardcoding in get_journey.js
 
 ### Key Artifacts from v1.0
 
@@ -62,10 +66,12 @@ None.
 ### Blockers/Concerns
 
 - [VPS-deploy]: Backend will refuse to start unless JWT_SECRET is set in /opt/context-server/.env on VPS
+- [VPS-deploy]: Next.js (eng-multi-agent-mcp) also requires JWT_SECRET in /opt/context-server/.env on VPS (added by 06-02)
 - [VPS-cleanup]: PM2 eoiw process still running on VPS (port 3200) — conflicts with Docker container on redeploy; should be permanently removed
+- [Next.js-CVE]: CVE-2025-29927 (x-middleware-subrequest bypass) still present on Next.js 14.2.15 -- middleware is defense-in-depth only; real gate is backend requireJwt; upgrade to 14.2.25+ deferred
 
 ## Session Continuity
 
 Last session: 2026-03-02
-Stopped at: Completed 06-01-PLAN.md — Auth foundation done, requireJwt enforced
+Stopped at: Completed 06-02-PLAN.md — Phase 6 complete; middleware, proxy, API guards, AUTHZ-02 done
 Resume file: None
