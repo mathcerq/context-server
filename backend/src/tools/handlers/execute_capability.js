@@ -7,6 +7,25 @@
  *   2. Input field remapping (LLM sends "cpf" → schema expects "idOrCpf")
  */
 
+const SENSITIVE_FIELDS = ['cpf', 'idOrCpf', 'password', 'token', 'secret', 'card', 'cvv', 'pin', 'cnpj'];
+
+/**
+ * Redacts sensitive fields from an object before logging.
+ * Prevents PII (CPF, passwords, tokens, etc.) from appearing in server logs.
+ */
+function redactSensitive(obj) {
+  if (!obj || typeof obj !== 'object') return obj;
+  const result = { ...obj };
+  for (const key of Object.keys(result)) {
+    if (SENSITIVE_FIELDS.some(f => key.toLowerCase().includes(f.toLowerCase()))) {
+      result[key] = '[REDACTED]';
+    } else if (typeof result[key] === 'object' && result[key] !== null && !Array.isArray(result[key])) {
+      result[key] = redactSensitive(result[key]);
+    }
+  }
+  return result;
+}
+
 export async function executeCapability(args, context) {
   const { services, sessionId, pool, domainCode } = context;
 
@@ -112,7 +131,7 @@ export async function executeCapability(args, context) {
   }
 
   // ── Step 3: Execute ──
-  console.log(`[execute_capability] Executing: ${capabilityKey}`, JSON.stringify(inputJson));
+  console.log(`[execute_capability] Executing: ${capabilityKey}`, JSON.stringify(redactSensitive(inputJson)));
 
   const res = await fetch(`${services.registry}/execute`, {
     method: 'POST',

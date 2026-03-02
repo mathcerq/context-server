@@ -41,6 +41,38 @@ const INTERNAL_SERVICE_MAP = {
 const REFRESH_TOKEN_DAYS = 7;
 const MAX_SESSIONS_PER_USER = 3;
 
+// ─── Security helpers ─────────────────────────────────────────────────────────
+
+/**
+ * Returns error details only in non-production environments.
+ * In production, returns empty object to prevent information leakage.
+ *
+ * NOTE: NODE_ENV must be set to 'production' in the Docker environment
+ * (docker-compose.yml env block or .env file) for this protection to take effect.
+ */
+function safeError(error) {
+  if (process.env.NODE_ENV === 'production') return {};
+  return { error: error?.message || String(error) };
+}
+
+/**
+ * Redacts sensitive fields from an object before logging.
+ * Prevents PII (CPF, passwords, tokens, etc.) from appearing in server logs.
+ */
+const SENSITIVE_FIELDS = ['cpf', 'idOrCpf', 'password', 'token', 'secret', 'card', 'cvv', 'pin', 'cnpj'];
+function redactSensitive(obj) {
+  if (!obj || typeof obj !== 'object') return obj;
+  const result = { ...obj };
+  for (const key of Object.keys(result)) {
+    if (SENSITIVE_FIELDS.some(f => key.toLowerCase().includes(f.toLowerCase()))) {
+      result[key] = '[REDACTED]';
+    } else if (typeof result[key] === 'object' && result[key] !== null && !Array.isArray(result[key])) {
+      result[key] = redactSensitive(result[key]);
+    }
+  }
+  return result;
+}
+
 // Database connection (optional — degrades gracefully if not configured)
 const pool = process.env.DB_HOST
   ? new pg.Pool({
@@ -630,7 +662,7 @@ app.get('/api/customers/:cpf/context', async (req, res) => {
     if (data.notFound) return res.status(404).json({ message: 'Customer not found' });
     return res.json(buildSnapshot(data));
   } catch (error) {
-    return res.status(500).json({ message: 'Unable to build context snapshot', error: error.message });
+    return res.status(500).json({ message: 'Unable to build context snapshot', ...safeError(error) });
   }
 });
 
@@ -641,7 +673,7 @@ app.get('/context/:id', async (req, res) => {
     if (data.notFound) return res.status(404).json({ message: 'Customer not found' });
     return res.json(buildSnapshot(data));
   } catch (error) {
-    return res.status(500).json({ message: 'Unable to build context snapshot', error: error.message });
+    return res.status(500).json({ message: 'Unable to build context snapshot', ...safeError(error) });
   }
 });
 
@@ -653,7 +685,7 @@ app.get('/api/customers/:cpf/lifecycle', async (req, res) => {
     const lifecycleStage = data.customer.products[0]?.lifecycleStage || 'UNKNOWN';
     return res.json({ cpf: req.params.cpf, lifecycleStage });
   } catch (error) {
-    return res.status(500).json({ message: 'Unable to get lifecycle stage', error: error.message });
+    return res.status(500).json({ message: 'Unable to get lifecycle stage', ...safeError(error) });
   }
 });
 
@@ -665,7 +697,7 @@ app.get('/api/customers/:cpf/risk', async (req, res) => {
     const risk = calculateRisk(data);
     return res.json({ cpf: req.params.cpf, riskScore: risk.churnScore, riskLevel: risk.riskLevel });
   } catch (error) {
-    return res.status(500).json({ message: 'Unable to get risk score', error: error.message });
+    return res.status(500).json({ message: 'Unable to get risk score', ...safeError(error) });
   }
 });
 
@@ -679,7 +711,7 @@ app.get('/api/customers/:cpf/next-best-action', async (req, res) => {
     const actions = buildRecommendedActions(risk.riskLevel, lifecycleStage, data);
     return res.json({ cpf: req.params.cpf, recommendedActions: actions });
   } catch (error) {
-    return res.status(500).json({ message: 'Unable to get recommendations', error: error.message });
+    return res.status(500).json({ message: 'Unable to get recommendations', ...safeError(error) });
   }
 });
 
@@ -720,7 +752,7 @@ app.get('/api/customers', async (req, res) => {
 
     return res.json({ items: dataResult.rows, total, limit: Number(limit), offset: Number(offset) });
   } catch (error) {
-    return res.status(500).json({ message: 'Unable to list customers', error: error.message });
+    return res.status(500).json({ message: 'Unable to list customers', ...safeError(error) });
   }
 });
 
@@ -738,7 +770,7 @@ app.get('/api/customers/:idOrCpf', async (req, res) => {
     if (!result.rowCount) return res.status(404).json({ message: 'Customer not found' });
     return res.json(result.rows[0]);
   } catch (error) {
-    return res.status(500).json({ message: 'Unable to get customer', error: error.message });
+    return res.status(500).json({ message: 'Unable to get customer', ...safeError(error) });
   }
 });
 
@@ -771,7 +803,7 @@ app.post('/api/customers', async (req, res) => {
     return res.status(201).json(result.rows[0]);
   } catch (error) {
     if (error.code === '23505') return res.status(409).json({ message: 'CPF already exists' });
-    return res.status(500).json({ message: 'Unable to create customer', error: error.message });
+    return res.status(500).json({ message: 'Unable to create customer', ...safeError(error) });
   }
 });
 
@@ -801,7 +833,7 @@ app.put('/api/customers/:id', async (req, res) => {
 
     return res.json(result.rows[0]);
   } catch (error) {
-    return res.status(500).json({ message: 'Unable to update customer', error: error.message });
+    return res.status(500).json({ message: 'Unable to update customer', ...safeError(error) });
   }
 });
 
@@ -813,7 +845,7 @@ app.delete('/api/customers/:id', async (req, res) => {
     if (!result.rowCount) return res.status(404).json({ message: 'Customer not found' });
     return res.json({ message: 'Customer deleted' });
   } catch (error) {
-    return res.status(500).json({ message: 'Unable to delete customer', error: error.message });
+    return res.status(500).json({ message: 'Unable to delete customer', ...safeError(error) });
   }
 });
 
@@ -829,7 +861,7 @@ app.get('/api/crm/customers/:customerId/phones', async (req, res) => {
     );
     return res.json({ items: result.rows });
   } catch (error) {
-    return res.status(500).json({ message: 'Unable to list phones', error: error.message });
+    return res.status(500).json({ message: 'Unable to list phones', ...safeError(error) });
   }
 });
 
@@ -844,7 +876,7 @@ app.post('/api/crm/customers/:customerId/phones', async (req, res) => {
     );
     return res.status(201).json(result.rows[0]);
   } catch (error) {
-    return res.status(500).json({ message: 'Unable to add phone', error: error.message });
+    return res.status(500).json({ message: 'Unable to add phone', ...safeError(error) });
   }
 });
 
@@ -858,7 +890,7 @@ app.delete('/api/crm/customers/:customerId/phones/:phoneId', async (req, res) =>
     if (!result.rowCount) return res.status(404).json({ message: 'Phone not found' });
     return res.json({ message: 'Phone deleted' });
   } catch (error) {
-    return res.status(500).json({ message: 'Unable to delete phone', error: error.message });
+    return res.status(500).json({ message: 'Unable to delete phone', ...safeError(error) });
   }
 });
 
@@ -874,7 +906,7 @@ app.get('/api/crm/customers/:customerId/products', async (req, res) => {
     );
     return res.json({ items: result.rows });
   } catch (error) {
-    return res.status(500).json({ message: 'Unable to list products', error: error.message });
+    return res.status(500).json({ message: 'Unable to list products', ...safeError(error) });
   }
 });
 
@@ -892,7 +924,7 @@ app.post('/api/crm/customers/:customerId/products', async (req, res) => {
     );
     return res.status(201).json(result.rows[0]);
   } catch (error) {
-    return res.status(500).json({ message: 'Unable to add product', error: error.message });
+    return res.status(500).json({ message: 'Unable to add product', ...safeError(error) });
   }
 });
 
@@ -915,7 +947,7 @@ app.put('/api/crm/customers/:customerId/products/:productId', async (req, res) =
     );
     return res.json(result.rows[0]);
   } catch (error) {
-    return res.status(500).json({ message: 'Unable to update product', error: error.message });
+    return res.status(500).json({ message: 'Unable to update product', ...safeError(error) });
   }
 });
 
@@ -929,7 +961,7 @@ app.delete('/api/crm/customers/:customerId/products/:productId', async (req, res
     if (!result.rowCount) return res.status(404).json({ message: 'Product not found' });
     return res.json({ message: 'Product deleted' });
   } catch (error) {
-    return res.status(500).json({ message: 'Unable to delete product', error: error.message });
+    return res.status(500).json({ message: 'Unable to delete product', ...safeError(error) });
   }
 });
 
@@ -965,7 +997,7 @@ app.get('/api/crm/customers/:customerId/tickets', async (req, res) => {
 
     return res.json({ items: result.rows, total: Number(countResult.rows[0].count) });
   } catch (error) {
-    return res.status(500).json({ message: 'Unable to list tickets', error: error.message });
+    return res.status(500).json({ message: 'Unable to list tickets', ...safeError(error) });
   }
 });
 
@@ -990,7 +1022,7 @@ app.get('/api/crm/tickets/:ticketId', async (req, res) => {
 
     return res.json({ ...ticketResult.rows[0], comments: commentsResult.rows });
   } catch (error) {
-    return res.status(500).json({ message: 'Unable to get ticket', error: error.message });
+    return res.status(500).json({ message: 'Unable to get ticket', ...safeError(error) });
   }
 });
 
@@ -1007,7 +1039,7 @@ app.post('/api/crm/customers/:customerId/tickets', async (req, res) => {
     );
     return res.status(201).json(result.rows[0]);
   } catch (error) {
-    return res.status(500).json({ message: 'Unable to create ticket', error: error.message });
+    return res.status(500).json({ message: 'Unable to create ticket', ...safeError(error) });
   }
 });
 
@@ -1028,7 +1060,7 @@ app.put('/api/crm/tickets/:ticketId', async (req, res) => {
     );
     return res.json(result.rows[0]);
   } catch (error) {
-    return res.status(500).json({ message: 'Unable to update ticket', error: error.message });
+    return res.status(500).json({ message: 'Unable to update ticket', ...safeError(error) });
   }
 });
 
@@ -1043,7 +1075,7 @@ app.get('/api/crm/tickets/:ticketId/comments', async (req, res) => {
     );
     return res.json({ items: result.rows });
   } catch (error) {
-    return res.status(500).json({ message: 'Unable to list comments', error: error.message });
+    return res.status(500).json({ message: 'Unable to list comments', ...safeError(error) });
   }
 });
 
@@ -1058,7 +1090,7 @@ app.post('/api/crm/tickets/:ticketId/comments', async (req, res) => {
     );
     return res.status(201).json(result.rows[0]);
   } catch (error) {
-    return res.status(500).json({ message: 'Unable to add comment', error: error.message });
+    return res.status(500).json({ message: 'Unable to add comment', ...safeError(error) });
   }
 });
 
@@ -1088,7 +1120,7 @@ app.get('/api/contacts/customers/:customerId', async (req, res) => {
 
     return res.json({ items: result.rows, total: Number(countResult.rows[0].count) });
   } catch (error) {
-    return res.status(500).json({ message: 'Unable to list contacts', error: error.message });
+    return res.status(500).json({ message: 'Unable to list contacts', ...safeError(error) });
   }
 });
 
@@ -1105,7 +1137,7 @@ app.get('/api/contacts/:contactId', async (req, res) => {
     if (!result.rowCount) return res.status(404).json({ message: 'Contact not found' });
     return res.json(result.rows[0]);
   } catch (error) {
-    return res.status(500).json({ message: 'Unable to get contact', error: error.message });
+    return res.status(500).json({ message: 'Unable to get contact', ...safeError(error) });
   }
 });
 
@@ -1124,7 +1156,7 @@ app.post('/api/contacts/customers/:customerId', async (req, res) => {
     );
     return res.status(201).json(result.rows[0]);
   } catch (error) {
-    return res.status(500).json({ message: 'Unable to create contact', error: error.message });
+    return res.status(500).json({ message: 'Unable to create contact', ...safeError(error) });
   }
 });
 
@@ -1145,7 +1177,7 @@ app.put('/api/contacts/:contactId', async (req, res) => {
     );
     return res.json(result.rows[0]);
   } catch (error) {
-    return res.status(500).json({ message: 'Unable to update contact', error: error.message });
+    return res.status(500).json({ message: 'Unable to update contact', ...safeError(error) });
   }
 });
 
@@ -1157,7 +1189,7 @@ app.delete('/api/contacts/:contactId', async (req, res) => {
     if (!result.rowCount) return res.status(404).json({ message: 'Contact not found' });
     return res.json({ message: 'Contact deleted' });
   } catch (error) {
-    return res.status(500).json({ message: 'Unable to delete contact', error: error.message });
+    return res.status(500).json({ message: 'Unable to delete contact', ...safeError(error) });
   }
 });
 
@@ -1192,7 +1224,7 @@ app.get('/api/billing/customers/:customerId/invoices', async (req, res) => {
 
     return res.json({ items: result.rows, total: Number(countResult.rows[0].count) });
   } catch (error) {
-    return res.status(500).json({ message: 'Unable to list invoices', error: error.message });
+    return res.status(500).json({ message: 'Unable to list invoices', ...safeError(error) });
   }
 });
 
@@ -1215,7 +1247,7 @@ app.get('/api/billing/invoices/:invoiceId', async (req, res) => {
 
     return res.json({ ...invResult.rows[0], items: itemsResult.rows });
   } catch (error) {
-    return res.status(500).json({ message: 'Unable to get invoice', error: error.message });
+    return res.status(500).json({ message: 'Unable to get invoice', ...safeError(error) });
   }
 });
 
@@ -1246,7 +1278,7 @@ app.post('/api/billing/customers/:customerId/invoices', async (req, res) => {
     return res.status(201).json(invoice);
   } catch (error) {
     if (error.code === '23505') return res.status(409).json({ message: 'Invoice for this month already exists' });
-    return res.status(500).json({ message: 'Unable to create invoice', error: error.message });
+    return res.status(500).json({ message: 'Unable to create invoice', ...safeError(error) });
   }
 });
 
@@ -1265,7 +1297,7 @@ app.put('/api/billing/invoices/:invoiceId', async (req, res) => {
     );
     return res.json(result.rows[0]);
   } catch (error) {
-    return res.status(500).json({ message: 'Unable to update invoice', error: error.message });
+    return res.status(500).json({ message: 'Unable to update invoice', ...safeError(error) });
   }
 });
 
@@ -1286,7 +1318,7 @@ app.post('/api/billing/invoices/:invoiceId/items', async (req, res) => {
     );
     return res.status(201).json(result.rows[0]);
   } catch (error) {
-    return res.status(500).json({ message: 'Unable to add item', error: error.message });
+    return res.status(500).json({ message: 'Unable to add item', ...safeError(error) });
   }
 });
 
@@ -1306,7 +1338,7 @@ app.delete('/api/billing/invoices/:invoiceId/items/:itemId', async (req, res) =>
     );
     return res.json({ message: 'Item deleted' });
   } catch (error) {
-    return res.status(500).json({ message: 'Unable to delete item', error: error.message });
+    return res.status(500).json({ message: 'Unable to delete item', ...safeError(error) });
   }
 });
 
@@ -1342,7 +1374,7 @@ app.get('/api/billing/customers/:customerId/summary', async (req, res) => {
       }
     });
   } catch (error) {
-    return res.status(500).json({ message: 'Unable to get billing summary', error: error.message });
+    return res.status(500).json({ message: 'Unable to get billing summary', ...safeError(error) });
   }
 });
 
@@ -1367,7 +1399,7 @@ app.get('/api/fiber/availability', async (req, res) => {
     );
     return res.json({ items: dataResult.rows, total, limit: Number(limit), offset: Number(offset) });
   } catch (error) {
-    return res.status(500).json({ message: 'Unable to list fiber availability', error: error.message });
+    return res.status(500).json({ message: 'Unable to list fiber availability', ...safeError(error) });
   }
 });
 
@@ -1382,7 +1414,7 @@ app.get('/api/fiber/availability/:cep', async (req, res) => {
     const row = result.rows[0];
     return res.json({ cep: row.cep, availability: row.availability, available: true });
   } catch (error) {
-    return res.status(500).json({ message: 'Unable to check fiber availability', error: error.message });
+    return res.status(500).json({ message: 'Unable to check fiber availability', ...safeError(error) });
   }
 });
 
@@ -1412,7 +1444,7 @@ app.get('/api/recovery/customers/:customerId', async (req, res) => {
 
     return res.json({ items: result.rows });
   } catch (error) {
-    return res.status(500).json({ message: 'Unable to list recovery entries', error: error.message });
+    return res.status(500).json({ message: 'Unable to list recovery entries', ...safeError(error) });
   }
 });
 
@@ -1435,7 +1467,7 @@ app.get('/api/recovery/:recoveryId', async (req, res) => {
 
     return res.json({ ...recResult.rows[0], products: products.rows, installments: installments.rows });
   } catch (error) {
-    return res.status(500).json({ message: 'Unable to get recovery entry', error: error.message });
+    return res.status(500).json({ message: 'Unable to get recovery entry', ...safeError(error) });
   }
 });
 
@@ -1471,7 +1503,7 @@ app.post('/api/recovery/customers/:customerId', async (req, res) => {
 
     return res.status(201).json(recovery);
   } catch (error) {
-    return res.status(500).json({ message: 'Unable to create recovery entry', error: error.message });
+    return res.status(500).json({ message: 'Unable to create recovery entry', ...safeError(error) });
   }
 });
 
@@ -1490,7 +1522,7 @@ app.put('/api/recovery/:recoveryId', async (req, res) => {
     );
     return res.json(result.rows[0]);
   } catch (error) {
-    return res.status(500).json({ message: 'Unable to update recovery entry', error: error.message });
+    return res.status(500).json({ message: 'Unable to update recovery entry', ...safeError(error) });
   }
 });
 
@@ -1506,7 +1538,7 @@ app.post('/api/recovery/:recoveryId/installments', async (req, res) => {
     );
     return res.status(201).json(result.rows[0]);
   } catch (error) {
-    return res.status(500).json({ message: 'Unable to add installment', error: error.message });
+    return res.status(500).json({ message: 'Unable to add installment', ...safeError(error) });
   }
 });
 
@@ -1523,7 +1555,7 @@ app.put('/api/recovery/installments/:installmentId', async (req, res) => {
     if (!result.rowCount) return res.status(404).json({ message: 'Installment not found' });
     return res.json(result.rows[0]);
   } catch (error) {
-    return res.status(500).json({ message: 'Unable to update installment', error: error.message });
+    return res.status(500).json({ message: 'Unable to update installment', ...safeError(error) });
   }
 });
 
@@ -1562,7 +1594,7 @@ app.get('/api/recovery/customers/:customerId/summary', async (req, res) => {
       }
     });
   } catch (error) {
-    return res.status(500).json({ message: 'Unable to get recovery summary', error: error.message });
+    return res.status(500).json({ message: 'Unable to get recovery summary', ...safeError(error) });
   }
 });
 
@@ -1601,7 +1633,7 @@ app.get('/api/crm/customers/:customerId/summary', async (req, res) => {
       }
     });
   } catch (error) {
-    return res.status(500).json({ message: 'Unable to get CRM summary', error: error.message });
+    return res.status(500).json({ message: 'Unable to get CRM summary', ...safeError(error) });
   }
 });
 
@@ -1618,7 +1650,7 @@ app.get('/api/assistants', async (req, res) => {
     const result = await pool.query(`SELECT * FROM assistants ${where} ORDER BY created_at DESC`, params);
     return res.json(result.rows);
   } catch (error) {
-    return res.status(500).json({ message: 'Unable to list assistants', error: error.message });
+    return res.status(500).json({ message: 'Unable to list assistants', ...safeError(error) });
   }
 });
 
@@ -1629,7 +1661,7 @@ app.get('/api/assistants/:assistantId', async (req, res) => {
     if (!result.rowCount) return res.status(404).json({ message: 'Assistant not found' });
     return res.json(result.rows[0]);
   } catch (error) {
-    return res.status(500).json({ message: 'Unable to get assistant', error: error.message });
+    return res.status(500).json({ message: 'Unable to get assistant', ...safeError(error) });
   }
 });
 
@@ -1646,7 +1678,7 @@ app.post('/api/assistants', async (req, res) => {
     );
     return res.status(201).json(result.rows[0]);
   } catch (error) {
-    return res.status(500).json({ message: 'Unable to create assistant', error: error.message });
+    return res.status(500).json({ message: 'Unable to create assistant', ...safeError(error) });
   }
 });
 
@@ -1676,7 +1708,7 @@ app.put('/api/assistants/:assistantId', async (req, res) => {
     if (!result.rowCount) return res.status(404).json({ message: 'Assistant not found' });
     return res.json(result.rows[0]);
   } catch (error) {
-    return res.status(500).json({ message: 'Unable to update assistant', error: error.message });
+    return res.status(500).json({ message: 'Unable to update assistant', ...safeError(error) });
   }
 });
 
@@ -1687,7 +1719,7 @@ app.delete('/api/assistants/:assistantId', async (req, res) => {
     if (!result.rowCount) return res.status(404).json({ message: 'Assistant not found' });
     return res.json({ deleted: true });
   } catch (error) {
-    return res.status(500).json({ message: 'Unable to delete assistant', error: error.message });
+    return res.status(500).json({ message: 'Unable to delete assistant', ...safeError(error) });
   }
 });
 
@@ -1739,7 +1771,7 @@ Regras:
 
     return res.json(result);
   } catch (error) {
-    return res.status(500).json({ message: 'Failed to generate assistant', error: error.message });
+    return res.status(500).json({ message: 'Failed to generate assistant', ...safeError(error) });
   }
 });
 
@@ -1893,7 +1925,7 @@ app.post('/api/journeys/generate', async (req, res) => {
 
     return res.json(result);
   } catch (error) {
-    return res.status(500).json({ message: 'Journey generation failed', error: error.message });
+    return res.status(500).json({ message: 'Journey generation failed', ...safeError(error) });
   }
 });
 
@@ -2149,7 +2181,7 @@ Return ONLY the JSON object matching the schema. No markdown, no explanation.`;
       contract: contract_json || { sections: [] }
     });
   } catch (error) {
-    return res.status(500).json({ message: 'Simulation failed', error: error.message });
+    return res.status(500).json({ message: 'Simulation failed', ...safeError(error) });
   }
 });
 
@@ -2296,7 +2328,7 @@ Para seções comuns (HEADER, KPI, TABLE, DETAIL, FORM), se "campos" foi especif
 
     return res.json(generated);
   } catch (error) {
-    return res.status(500).json({ message: 'UI Component generation failed', error: error.message });
+    return res.status(500).json({ message: 'UI Component generation failed', ...safeError(error) });
   }
 });
 
@@ -2516,7 +2548,7 @@ app.post('/api/capabilities/generate', async (req, res) => {
 
     return res.json({ generated: capabilities, saved });
   } catch (error) {
-    return res.status(500).json({ message: 'Capability generation failed', error: error.message });
+    return res.status(500).json({ message: 'Capability generation failed', ...safeError(error) });
   }
 });
 
@@ -2681,7 +2713,7 @@ IMPORTANTE: Se nenhuma capability se aplica, use action "no_tool". NAO invente r
       status: capRes.status,
     });
   } catch (error) {
-    return res.status(500).json({ message: 'Chat processing failed', error: error.message });
+    return res.status(500).json({ message: 'Chat processing failed', ...safeError(error) });
   }
 });
 
@@ -2731,7 +2763,7 @@ app.post('/api/test-connection', async (req, res) => {
 
     return res.json({ ok: upstream.ok, status: upstream.status, statusText: upstream.statusText, preview: responsePreview });
   } catch (error) {
-    return res.json({ ok: false, status: 0, statusText: error.message });
+    return res.json({ ok: false, status: 0, statusText: process.env.NODE_ENV === 'production' ? 'Request failed' : error.message });
   }
 });
 
@@ -2748,7 +2780,7 @@ app.post('/api/transcriptions', async (req, res) => {
     );
     return res.status(201).json(result.rows[0]);
   } catch (error) {
-    return res.status(500).json({ message: 'Unable to save transcription', error: error.message });
+    return res.status(500).json({ message: 'Unable to save transcription', ...safeError(error) });
   }
 });
 
@@ -2762,7 +2794,7 @@ app.get('/api/transcriptions', async (req, res) => {
     const result = await pool.query(`SELECT * FROM call_transcriptions ${where} ORDER BY created_at DESC LIMIT 50`, params);
     return res.json({ items: result.rows, total: result.rows.length });
   } catch (error) {
-    return res.status(500).json({ message: 'Unable to list transcriptions', error: error.message });
+    return res.status(500).json({ message: 'Unable to list transcriptions', ...safeError(error) });
   }
 });
 
@@ -2773,6 +2805,9 @@ function generateApiKey() {
 }
 function hashApiKey(key) {
   return createHash('sha256').update(key).digest('hex');
+}
+function hashRefreshToken(token) {
+  return createHash('sha256').update(token).digest('hex');
 }
 
 async function authenticateApiKey(req) {
@@ -2801,7 +2836,7 @@ app.get('/api/v2/api-keys', async (req, res) => {
     const result = await pool.query(q, params);
     return res.json(result.rows);
   } catch (error) {
-    return res.status(500).json({ message: 'Failed to list API keys', error: error.message });
+    return res.status(500).json({ message: 'Failed to list API keys', ...safeError(error) });
   }
 });
 
@@ -2827,7 +2862,7 @@ app.post('/api/v2/api-keys', async (req, res) => {
       app_name: appCheck.rows[0].name,
     });
   } catch (error) {
-    return res.status(500).json({ message: 'Failed to create API key', error: error.message });
+    return res.status(500).json({ message: 'Failed to create API key', ...safeError(error) });
   }
 });
 
@@ -2842,7 +2877,7 @@ app.delete('/api/v2/api-keys/:keyId', async (req, res) => {
     if (!result.rowCount) return res.status(404).json({ message: 'API key not found' });
     return res.json({ message: 'API key revoked', id: req.params.keyId });
   } catch (error) {
-    return res.status(500).json({ message: 'Failed to revoke API key', error: error.message });
+    return res.status(500).json({ message: 'Failed to revoke API key', ...safeError(error) });
   }
 });
 
@@ -2871,7 +2906,7 @@ app.post('/api/v2/api-keys/:keyId/rotate', async (req, res) => {
       rotated_from: req.params.keyId,
     });
   } catch (error) {
-    return res.status(500).json({ message: 'Failed to rotate API key', error: error.message });
+    return res.status(500).json({ message: 'Failed to rotate API key', ...safeError(error) });
   }
 });
 
@@ -2888,7 +2923,7 @@ app.get('/api/domains', async (req, res) => {
     const result = await pool.query(q, params);
     return res.json({ items: result.rows, total: result.rowCount });
   } catch (error) {
-    return res.status(500).json({ message: 'Failed to list domains', error: error.message });
+    return res.status(500).json({ message: 'Failed to list domains', ...safeError(error) });
   }
 });
 
@@ -2904,7 +2939,7 @@ app.post('/api/domains', async (req, res) => {
     return res.status(201).json(result.rows[0]);
   } catch (error) {
     if (error.code === '23505') return res.status(409).json({ message: 'Domain name already exists' });
-    return res.status(500).json({ message: 'Failed to create domain', error: error.message });
+    return res.status(500).json({ message: 'Failed to create domain', ...safeError(error) });
   }
 });
 
@@ -2926,7 +2961,7 @@ app.patch('/api/domains/:id', async (req, res) => {
     return res.json(result.rows[0]);
   } catch (error) {
     if (error.code === '23505') return res.status(409).json({ message: 'Domain name already exists' });
-    return res.status(500).json({ message: 'Failed to update domain', error: error.message });
+    return res.status(500).json({ message: 'Failed to update domain', ...safeError(error) });
   }
 });
 
@@ -2941,7 +2976,7 @@ app.delete('/api/domains/:id', async (req, res) => {
     if (!result.rowCount) return res.status(404).json({ message: 'Domain not found' });
     return res.json({ message: 'Domain deleted', id: req.params.id });
   } catch (error) {
-    return res.status(500).json({ message: 'Failed to delete domain', error: error.message });
+    return res.status(500).json({ message: 'Failed to delete domain', ...safeError(error) });
   }
 });
 
@@ -2968,7 +3003,7 @@ app.get('/api/branding', async (req, res) => {
       headerBorderColor: row.header_border_color,
     });
   } catch (error) {
-    return res.status(500).json({ message: 'Failed to get branding', error: error.message });
+    return res.status(500).json({ message: 'Failed to get branding', ...safeError(error) });
   }
 });
 
@@ -2996,7 +3031,7 @@ app.patch('/api/branding', async (req, res) => {
       headerBorderColor: row.header_border_color,
     });
   } catch (error) {
-    return res.status(500).json({ message: 'Failed to update branding', error: error.message });
+    return res.status(500).json({ message: 'Failed to update branding', ...safeError(error) });
   }
 });
 
@@ -3012,7 +3047,7 @@ app.get('/api/mcp/apps', async (req, res) => {
     const result = await pool.query(`SELECT * FROM mcp_apps ${where} ORDER BY created_at DESC`, params);
     return res.json({ items: result.rows, total: result.rowCount });
   } catch (error) {
-    return res.status(500).json({ message: 'Unable to list MCP apps', error: error.message });
+    return res.status(500).json({ message: 'Unable to list MCP apps', ...safeError(error) });
   }
 });
 
@@ -3030,7 +3065,7 @@ app.post('/api/mcp/apps', async (req, res) => {
     );
     return res.status(201).json(result.rows[0]);
   } catch (error) {
-    return res.status(500).json({ message: 'Unable to create MCP app', error: error.message });
+    return res.status(500).json({ message: 'Unable to create MCP app', ...safeError(error) });
   }
 });
 
@@ -3041,7 +3076,7 @@ app.get('/api/mcp/apps/:appId', async (req, res) => {
     if (!result.rowCount) return res.status(404).json({ message: 'MCP app not found' });
     return res.json(result.rows[0]);
   } catch (error) {
-    return res.status(500).json({ message: 'Unable to get MCP app', error: error.message });
+    return res.status(500).json({ message: 'Unable to get MCP app', ...safeError(error) });
   }
 });
 
@@ -3073,7 +3108,7 @@ app.patch('/api/mcp/apps/:appId', async (req, res) => {
     if (!result.rowCount) return res.status(404).json({ message: 'MCP app not found' });
     return res.json(result.rows[0]);
   } catch (error) {
-    return res.status(500).json({ message: 'Unable to update MCP app', error: error.message });
+    return res.status(500).json({ message: 'Unable to update MCP app', ...safeError(error) });
   }
 });
 
@@ -3136,7 +3171,7 @@ Se não houver jornadas disponíveis mas a intenção for clara, retorne o inten
       },
     });
   } catch (error) {
-    return res.status(500).json({ message: 'Failed to generate prompt preview', error: error.message });
+    return res.status(500).json({ message: 'Failed to generate prompt preview', ...safeError(error) });
   }
 });
 
@@ -3222,7 +3257,7 @@ Gere a configuração otimizada para este app MCP.`;
 
     return res.json(generated);
   } catch (error) {
-    return res.status(500).json({ message: 'Failed to generate MCP app config', error: error.message });
+    return res.status(500).json({ message: 'Failed to generate MCP app config', ...safeError(error) });
   }
 });
 
@@ -3247,7 +3282,7 @@ app.delete('/api/mcp/apps/:appId', async (req, res) => {
     await pool.query('DELETE FROM mcp_apps WHERE id = $1', [req.params.appId]);
     return res.json({ deleted: true });
   } catch (error) {
-    return res.status(500).json({ message: 'Unable to delete MCP app', error: error.message });
+    return res.status(500).json({ message: 'Unable to delete MCP app', ...safeError(error) });
   }
 });
 
@@ -3263,7 +3298,7 @@ app.get('/api/mcp/apps/:appId/sessions', async (req, res) => {
     );
     return res.json({ items: result.rows });
   } catch (error) {
-    return res.status(500).json({ message: 'Unable to list sessions', error: error.message });
+    return res.status(500).json({ message: 'Unable to list sessions', ...safeError(error) });
   }
 });
 
@@ -3277,7 +3312,7 @@ app.post('/api/mcp/apps/:appId/sessions', async (req, res) => {
     );
     return res.status(201).json(result.rows[0]);
   } catch (error) {
-    return res.status(500).json({ message: 'Unable to create session', error: error.message });
+    return res.status(500).json({ message: 'Unable to create session', ...safeError(error) });
   }
 });
 
@@ -3291,7 +3326,7 @@ app.get('/api/mcp/apps/:appId/sessions/:sessionId', async (req, res) => {
     if (!result.rowCount) return res.status(404).json({ message: 'Session not found' });
     return res.json(result.rows[0]);
   } catch (error) {
-    return res.status(500).json({ message: 'Unable to get session', error: error.message });
+    return res.status(500).json({ message: 'Unable to get session', ...safeError(error) });
   }
 });
 
@@ -3660,7 +3695,7 @@ Retorne JSON: { "message": "string", "suggestedActions": ["string"] }`
       memory: memoryMeta
     });
   } catch (error) {
-    return res.status(500).json({ message: 'MCP processing failed', error: error.message });
+    return res.status(500).json({ message: 'MCP processing failed', ...safeError(error) });
   }
 });
 
@@ -3716,7 +3751,7 @@ app.post('/api/mcp/apps/:appId/sessions/:sessionId/action', async (req, res) => 
 
     return res.json({ sessionId: session.id, capability: capResult });
   } catch (error) {
-    return res.status(500).json({ message: 'Action execution failed', error: error.message });
+    return res.status(500).json({ message: 'Action execution failed', ...safeError(error) });
   }
 });
 
@@ -3734,7 +3769,7 @@ app.get('/api/mcp/apps/:appId/sessions/:sessionId/memory', async (req, res) => {
     const data = await memory.getSessionMemory(req.params.sessionId);
     return res.json(data);
   } catch (error) {
-    return res.status(500).json({ message: 'Failed to load session memory', error: error.message });
+    return res.status(500).json({ message: 'Failed to load session memory', ...safeError(error) });
   }
 });
 
@@ -3747,7 +3782,7 @@ app.get('/api/mcp/customers/:cpf/memory', async (req, res) => {
     const data = await memory.getCustomerMemory(req.params.cpf);
     return res.json(data);
   } catch (error) {
-    return res.status(500).json({ message: 'Failed to load customer memory', error: error.message });
+    return res.status(500).json({ message: 'Failed to load customer memory', ...safeError(error) });
   }
 });
 
@@ -3957,7 +3992,7 @@ app.post('/api/v2/mcp-apps/:appId/sessions', async (req, res) => {
 
     return res.json({ session_id: session.id, status: session.status, resumed: false, journey_state: null });
   } catch (error) {
-    return res.status(500).json({ message: 'Unable to create V2 session', error: error.message });
+    return res.status(500).json({ message: 'Unable to create V2 session', ...safeError(error) });
   }
 });
 
@@ -4128,7 +4163,7 @@ app.post('/api/v2/mcp-apps/:appId/sessions/:sessionId/message', llmLimiter, asyn
           toolSchemas,
           async (toolName, toolArgs) => {
             const callStart = Date.now();
-            console.log(`[V2 tool-driven] Tool call: ${toolName}`, JSON.stringify(toolArgs).slice(0, 200));
+            console.log(`[V2 tool-driven] Tool call: ${toolName}`, JSON.stringify(redactSensitive(toolArgs)).slice(0, 200));
             try {
               const result = await executeTool(toolName, toolArgs, toolContext);
               console.log(`[V2 tool-driven] Tool result: ${toolName} success`, JSON.stringify(result).slice(0, 300));
@@ -5002,7 +5037,7 @@ Se não houver jornadas disponíveis mas a intenção for clara, retorne o inten
       }
     });
   } catch (error) {
-    return res.status(500).json({ message: 'V2 message processing failed', error: error.message });
+    return res.status(500).json({ message: 'V2 message processing failed', ...safeError(error) });
   }
 });
 
@@ -5160,7 +5195,7 @@ app.post('/api/v2/mcp-apps/:appId/sessions/:sessionId/actions/:actionKey', async
       }
     });
   } catch (error) {
-    return res.status(500).json({ message: 'V2 action execution failed', error: error.message });
+    return res.status(500).json({ message: 'V2 action execution failed', ...safeError(error) });
   }
 });
 
@@ -5207,7 +5242,7 @@ app.get('/api/v2/mcp-apps/:appId/sessions/:sessionId/state', async (req, res) =>
       events: eventsResult.rows.reverse()
     });
   } catch (error) {
-    return res.status(500).json({ message: 'Unable to load session state', error: error.message });
+    return res.status(500).json({ message: 'Unable to load session state', ...safeError(error) });
   }
 });
 
@@ -5298,7 +5333,7 @@ app.get('/api/knowledge-bases', async (req, res) => {
 
     return res.json({ items: rows, total: rows.length });
   } catch (error) {
-    return res.status(500).json({ message: 'Failed to list knowledge bases', error: error.message });
+    return res.status(500).json({ message: 'Failed to list knowledge bases', ...safeError(error) });
   }
 });
 
@@ -5317,7 +5352,7 @@ app.post('/api/knowledge-bases', async (req, res) => {
     logKbAudit(req, 'CREATE', 'knowledge_base', rows[0].id, name, null, rows[0]);
     return res.status(201).json(rows[0]);
   } catch (error) {
-    return res.status(500).json({ message: 'Failed to create knowledge base', error: error.message });
+    return res.status(500).json({ message: 'Failed to create knowledge base', ...safeError(error) });
   }
 });
 
@@ -5343,7 +5378,7 @@ app.get('/api/knowledge-bases/:kbId', async (req, res) => {
 
     return res.json({ ...rows[0], stats: statMap, documents: docs.rows });
   } catch (error) {
-    return res.status(500).json({ message: 'Failed to load knowledge base', error: error.message });
+    return res.status(500).json({ message: 'Failed to load knowledge base', ...safeError(error) });
   }
 });
 
@@ -5381,7 +5416,7 @@ app.put('/api/knowledge-bases/:kbId', async (req, res) => {
     logKbAudit(req, 'UPDATE', 'knowledge_base', req.params.kbId, rows[0].name, beforeRows[0], rows[0]);
     return res.json(rows[0]);
   } catch (error) {
-    return res.status(500).json({ message: 'Failed to update knowledge base', error: error.message });
+    return res.status(500).json({ message: 'Failed to update knowledge base', ...safeError(error) });
   }
 });
 
@@ -5395,7 +5430,7 @@ app.delete('/api/knowledge-bases/:kbId', async (req, res) => {
     logKbAudit(req, 'DELETE', 'knowledge_base', req.params.kbId, beforeRows[0].name, beforeRows[0], null);
     return res.json({ message: 'Knowledge base deleted' });
   } catch (error) {
-    return res.status(500).json({ message: 'Failed to delete knowledge base', error: error.message });
+    return res.status(500).json({ message: 'Failed to delete knowledge base', ...safeError(error) });
   }
 });
 
@@ -5425,7 +5460,7 @@ app.get('/api/knowledge-bases/:kbId/documents/:docId', async (req, res) => {
 
     return res.json({ ...doc, chunks });
   } catch (error) {
-    return res.status(500).json({ message: 'Failed to load document', error: error.message });
+    return res.status(500).json({ message: 'Failed to load document', ...safeError(error) });
   }
 });
 
@@ -5477,7 +5512,7 @@ app.post('/api/knowledge-bases/:kbId/documents', express.json({ limit: '2mb' }),
     logKbAudit(req, 'ADD_DOCUMENT', 'kb_document', insertedIds[0], title, null, { kb_id: req.params.kbId, title, source_type: sourceType, chunks: chunks.length });
     return res.status(201).json({ message: `Document added: ${chunks.length} chunk(s)`, chunks: chunks.length, ids: insertedIds });
   } catch (error) {
-    return res.status(500).json({ message: 'Failed to add document', error: error.message });
+    return res.status(500).json({ message: 'Failed to add document', ...safeError(error) });
   }
 });
 
@@ -5523,7 +5558,7 @@ app.post('/api/knowledge-bases/:kbId/documents/:docId/index', async (req, res) =
 
     return res.json({ message: `Indexed ${indexed} chunk(s), ${failed} failed`, indexed, failed, total: chunks.length });
   } catch (error) {
-    return res.status(500).json({ message: 'Failed to index document', error: error.message });
+    return res.status(500).json({ message: 'Failed to index document', ...safeError(error) });
   }
 });
 
@@ -5566,7 +5601,7 @@ app.post('/api/knowledge-bases/:kbId/index-all', async (req, res) => {
 
     return res.json({ message: `Indexed ${indexed} chunk(s), ${failed} failed`, indexed, failed, total: pending.length });
   } catch (error) {
-    return res.status(500).json({ message: 'Failed to index documents', error: error.message });
+    return res.status(500).json({ message: 'Failed to index documents', ...safeError(error) });
   }
 });
 
@@ -5601,7 +5636,7 @@ app.post('/api/knowledge-bases/:kbId/search', async (req, res) => {
 
     return res.json({ query, results: rows, total: rows.length });
   } catch (error) {
-    return res.status(500).json({ message: 'Failed to search knowledge base', error: error.message });
+    return res.status(500).json({ message: 'Failed to search knowledge base', ...safeError(error) });
   }
 });
 
@@ -5627,7 +5662,7 @@ app.delete('/api/knowledge-bases/:kbId/documents/:docId', async (req, res) => {
     logKbAudit(req, 'DELETE_DOCUMENT', 'kb_document', req.params.docId, doc[0].title, { kb_id: req.params.kbId, title: doc[0].title }, null);
     return res.json({ message: `Deleted ${rowCount} chunk(s)` });
   } catch (error) {
-    return res.status(500).json({ message: 'Failed to delete document', error: error.message });
+    return res.status(500).json({ message: 'Failed to delete document', ...safeError(error) });
   }
 });
 
@@ -5655,7 +5690,7 @@ app.get('/api/kb-audit', async (req, res) => {
 
     return res.json({ items: rows, total: rows.length });
   } catch (error) {
-    return res.status(500).json({ message: 'Failed to list KB audit events', error: error.message });
+    return res.status(500).json({ message: 'Failed to list KB audit events', ...safeError(error) });
   }
 });
 
@@ -5716,7 +5751,7 @@ app.get('/api/api-catalog/services', async (req, res) => {
 
     return res.json({ items: rows, total: rows.length });
   } catch (error) {
-    return res.status(500).json({ message: 'Failed to list services', error: error.message });
+    return res.status(500).json({ message: 'Failed to list services', ...safeError(error) });
   }
 });
 
@@ -5734,7 +5769,7 @@ app.post('/api/api-catalog/services', async (req, res) => {
     );
     return res.status(201).json(rows[0]);
   } catch (error) {
-    return res.status(500).json({ message: 'Failed to create service', error: error.message });
+    return res.status(500).json({ message: 'Failed to create service', ...safeError(error) });
   }
 });
 
@@ -5752,7 +5787,7 @@ app.get('/api/api-catalog/services/:id', async (req, res) => {
 
     return res.json({ ...rows[0], endpoints });
   } catch (error) {
-    return res.status(500).json({ message: 'Failed to load service', error: error.message });
+    return res.status(500).json({ message: 'Failed to load service', ...safeError(error) });
   }
 });
 
@@ -5785,7 +5820,7 @@ app.put('/api/api-catalog/services/:id', async (req, res) => {
     if (!rows[0]) return res.status(404).json({ message: 'Service not found' });
     return res.json(rows[0]);
   } catch (error) {
-    return res.status(500).json({ message: 'Failed to update service', error: error.message });
+    return res.status(500).json({ message: 'Failed to update service', ...safeError(error) });
   }
 });
 
@@ -5797,7 +5832,7 @@ app.delete('/api/api-catalog/services/:id', async (req, res) => {
     if (!rowCount) return res.status(404).json({ message: 'Service not found' });
     return res.json({ message: 'Service deleted' });
   } catch (error) {
-    return res.status(500).json({ message: 'Failed to delete service', error: error.message });
+    return res.status(500).json({ message: 'Failed to delete service', ...safeError(error) });
   }
 });
 
@@ -5815,7 +5850,7 @@ app.post('/api/api-catalog/services/:id/endpoints', async (req, res) => {
     );
     return res.status(201).json(rows[0]);
   } catch (error) {
-    return res.status(500).json({ message: 'Failed to add endpoint', error: error.message });
+    return res.status(500).json({ message: 'Failed to add endpoint', ...safeError(error) });
   }
 });
 
@@ -5845,7 +5880,7 @@ app.put('/api/api-catalog/endpoints/:epId', async (req, res) => {
     if (!rows[0]) return res.status(404).json({ message: 'Endpoint not found' });
     return res.json(rows[0]);
   } catch (error) {
-    return res.status(500).json({ message: 'Failed to update endpoint', error: error.message });
+    return res.status(500).json({ message: 'Failed to update endpoint', ...safeError(error) });
   }
 });
 
@@ -5857,7 +5892,7 @@ app.delete('/api/api-catalog/endpoints/:epId', async (req, res) => {
     if (!rowCount) return res.status(404).json({ message: 'Endpoint not found' });
     return res.json({ message: 'Endpoint deleted' });
   } catch (error) {
-    return res.status(500).json({ message: 'Failed to delete endpoint', error: error.message });
+    return res.status(500).json({ message: 'Failed to delete endpoint', ...safeError(error) });
   }
 });
 
@@ -5946,7 +5981,7 @@ app.post('/api/api-catalog/discover', async (req, res) => {
       total_endpoints: endpoints.length,
     });
   } catch (error) {
-    return res.status(500).json({ message: 'Discovery failed', error: error.message });
+    return res.status(500).json({ message: 'Discovery failed', ...safeError(error) });
   }
 });
 
@@ -5982,7 +6017,7 @@ app.get('/api/component-app-links/:componentId', async (req, res) => {
     );
     return res.json({ items: rows });
   } catch (error) {
-    return res.status(500).json({ message: error.message });
+    return res.status(500).json({ message: 'Internal server error', ...safeError(error) });
   }
 });
 
@@ -6001,7 +6036,7 @@ app.post('/api/component-app-links/:componentId', async (req, res) => {
     if (rows.length === 0) return res.json({ message: 'Already linked' });
     return res.status(201).json(rows[0]);
   } catch (error) {
-    return res.status(500).json({ message: error.message });
+    return res.status(500).json({ message: 'Internal server error', ...safeError(error) });
   }
 });
 
@@ -6015,7 +6050,7 @@ app.delete('/api/component-app-links/:componentId/:appId', async (req, res) => {
     );
     return res.json({ message: 'Unlinked' });
   } catch (error) {
-    return res.status(500).json({ message: error.message });
+    return res.status(500).json({ message: 'Internal server error', ...safeError(error) });
   }
 });
 
@@ -6085,7 +6120,7 @@ app.get('/eoiw/sessions', async (req, res) => {
 
     return res.json({ items, total: Number(countResult.rows[0].total) });
   } catch (error) {
-    return res.status(500).json({ message: 'Failed to list sessions', error: error.message });
+    return res.status(500).json({ message: 'Failed to list sessions', ...safeError(error) });
   }
 });
 
@@ -6121,7 +6156,7 @@ app.post('/eoiw/sessions', async (req, res) => {
 
     return res.status(201).json({ ...session, sla_risk: 'OK', duration_display: '0s' });
   } catch (error) {
-    return res.status(500).json({ message: 'Failed to create session', error: error.message });
+    return res.status(500).json({ message: 'Failed to create session', ...safeError(error) });
   }
 });
 
@@ -6172,7 +6207,7 @@ app.get('/eoiw/sessions/:id', async (req, res) => {
       customer
     });
   } catch (error) {
-    return res.status(500).json({ message: 'Failed to get session', error: error.message });
+    return res.status(500).json({ message: 'Failed to get session', ...safeError(error) });
   }
 });
 
@@ -6208,7 +6243,7 @@ app.patch('/eoiw/sessions/:id', async (req, res) => {
 
     return res.json({ ...rows[0], sla_risk: computeSlaRisk(rows[0]), duration_display: formatDuration(rows[0]) });
   } catch (error) {
-    return res.status(500).json({ message: 'Failed to update session', error: error.message });
+    return res.status(500).json({ message: 'Failed to update session', ...safeError(error) });
   }
 });
 
@@ -6227,7 +6262,7 @@ app.get('/eoiw/sessions/:id/messages', async (req, res) => {
     );
     return res.json({ items: rows });
   } catch (error) {
-    return res.status(500).json({ message: 'Failed to list messages', error: error.message });
+    return res.status(500).json({ message: 'Failed to list messages', ...safeError(error) });
   }
 });
 
@@ -6248,7 +6283,7 @@ app.post('/eoiw/sessions/:id/messages', async (req, res) => {
     );
     return res.status(201).json(rows[0]);
   } catch (error) {
-    return res.status(500).json({ message: 'Failed to create message', error: error.message });
+    return res.status(500).json({ message: 'Failed to create message', ...safeError(error) });
   }
 });
 
@@ -6267,7 +6302,7 @@ app.get('/eoiw/sessions/:id/events', async (req, res) => {
     );
     return res.json({ items: rows });
   } catch (error) {
-    return res.status(500).json({ message: 'Failed to list events', error: error.message });
+    return res.status(500).json({ message: 'Failed to list events', ...safeError(error) });
   }
 });
 
@@ -6327,7 +6362,7 @@ app.delete('/eoiw/sessions/cleanup', async (req, res) => {
       message: `${deletedEoiw} sessao(oes) removida(s) com mais de ${days} dias.`
     });
   } catch (error) {
-    return res.status(500).json({ message: 'Failed to cleanup sessions', error: error.message });
+    return res.status(500).json({ message: 'Failed to cleanup sessions', ...safeError(error) });
   }
 });
 
@@ -6395,7 +6430,7 @@ app.get('/eoiw/sessions/:id/memory-view', async (req, res) => {
 
     return res.json({ flags, summary, journeyPath, lastCapabilities });
   } catch (error) {
-    return res.status(500).json({ message: 'Failed to load memory view', error: error.message });
+    return res.status(500).json({ message: 'Failed to load memory view', ...safeError(error) });
   }
 });
 
@@ -6453,7 +6488,7 @@ app.get('/eoiw/sessions/:id/timeline', async (req, res) => {
 
     return res.json({ items, total: countResult.rows[0]?.total || 0 });
   } catch (error) {
-    return res.status(500).json({ message: 'Failed to load timeline', error: error.message });
+    return res.status(500).json({ message: 'Failed to load timeline', ...safeError(error) });
   }
 });
 
@@ -6506,7 +6541,7 @@ app.post('/eoiw/sessions/:id/notes', async (req, res) => {
 
     return res.status(201).json({ message: 'Note saved', category: noteCategory });
   } catch (error) {
-    return res.status(500).json({ message: 'Failed to save note', error: error.message });
+    return res.status(500).json({ message: 'Failed to save note', ...safeError(error) });
   }
 });
 
@@ -6542,7 +6577,7 @@ app.get('/eoiw/sessions/:id/notes', async (req, res) => {
 
     return res.json({ items });
   } catch (error) {
-    return res.status(500).json({ message: 'Failed to list notes', error: error.message });
+    return res.status(500).json({ message: 'Failed to list notes', ...safeError(error) });
   }
 });
 
@@ -6596,7 +6631,7 @@ app.get('/eoiw/customers/:cpf/memory-flags', async (req, res) => {
       }
     });
   } catch (error) {
-    return res.status(500).json({ message: 'Failed to load customer flags', error: error.message });
+    return res.status(500).json({ message: 'Failed to load customer flags', ...safeError(error) });
   }
 });
 
@@ -6611,7 +6646,7 @@ app.get('/eoiw/config', async (req, res) => {
       mcp_app_name: rows[0]?.name || null
     });
   } catch (error) {
-    return res.status(500).json({ message: 'Failed to get config', error: error.message });
+    return res.status(500).json({ message: 'Failed to get config', ...safeError(error) });
   }
 });
 
@@ -6696,7 +6731,7 @@ app.post('/eoiw/sessions/:id/mcp-link', async (req, res) => {
 
     return res.json({ mcp_session_id: mcpSessionId, mcp_app_id: mcpAppId });
   } catch (error) {
-    return res.status(500).json({ message: 'Failed to link MCP session', error: error.message });
+    return res.status(500).json({ message: 'Failed to link MCP session', ...safeError(error) });
   }
 });
 
@@ -6729,7 +6764,7 @@ app.get('/api/users', async (req, res) => {
     );
     return res.json({ items: rows });
   } catch (error) {
-    return res.status(500).json({ message: 'Failed to list users', error: error.message });
+    return res.status(500).json({ message: 'Failed to list users', ...safeError(error) });
   }
 });
 
@@ -6752,7 +6787,7 @@ app.post('/api/users', async (req, res) => {
     return res.status(201).json(rows[0]);
   } catch (error) {
     if (error.code === '23505') return res.status(409).json({ message: 'Email already exists' });
-    return res.status(500).json({ message: 'Failed to create user', error: error.message });
+    return res.status(500).json({ message: 'Failed to create user', ...safeError(error) });
   }
 });
 
@@ -6769,7 +6804,7 @@ app.get('/api/users/:id', async (req, res) => {
     if (rows.length === 0) return res.status(404).json({ message: 'User not found' });
     return res.json(rows[0]);
   } catch (error) {
-    return res.status(500).json({ message: 'Failed to get user', error: error.message });
+    return res.status(500).json({ message: 'Failed to get user', ...safeError(error) });
   }
 });
 
@@ -6804,7 +6839,7 @@ app.put('/api/users/:id', async (req, res) => {
     if (rows.length === 0) return res.status(404).json({ message: 'User not found' });
     return res.json(rows[0]);
   } catch (error) {
-    return res.status(500).json({ message: 'Failed to update user', error: error.message });
+    return res.status(500).json({ message: 'Failed to update user', ...safeError(error) });
   }
 });
 
@@ -6818,7 +6853,7 @@ app.delete('/api/users/:id', async (req, res) => {
     if (rowCount === 0) return res.status(404).json({ message: 'User not found' });
     return res.json({ ok: true });
   } catch (error) {
-    return res.status(500).json({ message: 'Failed to delete user', error: error.message });
+    return res.status(500).json({ message: 'Failed to delete user', ...safeError(error) });
   }
 });
 
@@ -6849,12 +6884,13 @@ app.post('/auth/login', authLimiter, async (req, res) => {
       await pool.query('DELETE FROM eoiw_sessions WHERE id = ANY($1)', [toDelete]);
     }
 
-    // Create refresh token + session
+    // Create refresh token + session — store only the SHA-256 hash, return plaintext to client
     const refreshToken = randomUUID();
+    const refreshTokenHash = hashRefreshToken(refreshToken);
     const expiresAt = new Date(Date.now() + REFRESH_TOKEN_DAYS * 24 * 60 * 60 * 1000);
     await pool.query(
       'INSERT INTO eoiw_sessions (user_id, refresh_token, expires_at) VALUES ($1, $2, $3)',
-      [user.id, refreshToken, expiresAt]
+      [user.id, refreshTokenHash, expiresAt]
     );
 
     // Create access token (JWT) — includes both EOIW and Studio role info
@@ -6872,7 +6908,7 @@ app.post('/auth/login', authLimiter, async (req, res) => {
               studio_role: user.studio_role || null, app_profiles: user.app_profiles || {}, tenant: user.tenant || 'default' }
     });
   } catch (error) {
-    return res.status(500).json({ message: 'Login failed', error: error.message });
+    return res.status(500).json({ message: 'Login failed', ...safeError(error) });
   }
 });
 
@@ -6894,7 +6930,7 @@ app.get('/auth/me', async (req, res) => {
   } catch (error) {
     if (error.name === 'TokenExpiredError') return res.status(401).json({ message: 'Token expired' });
     if (error.name === 'JsonWebTokenError') return res.status(401).json({ message: 'Invalid token' });
-    return res.status(500).json({ message: 'Auth check failed', error: error.message });
+    return res.status(500).json({ message: 'Auth check failed', ...safeError(error) });
   }
 });
 
@@ -6904,18 +6940,19 @@ app.post('/auth/refresh', async (req, res) => {
   try {
     const refreshToken = req.body.refresh_token;
     if (!refreshToken) return res.status(400).json({ message: 'refresh_token is required' });
+    const refreshTokenHash = hashRefreshToken(refreshToken);
 
     const { rows } = await pool.query(
       `SELECT s.*, u.id AS uid, u.name, u.email, u.role, u.studio_role, u.app_profiles, u.tenant, u.is_active
        FROM eoiw_sessions s JOIN eoiw_users u ON s.user_id = u.id
        WHERE s.refresh_token = $1`,
-      [refreshToken]
+      [refreshTokenHash]
     );
     const session = rows[0];
     if (!session) return res.status(401).json({ message: 'Invalid refresh token' });
     if (!session.is_active) return res.status(401).json({ message: 'User inactive' });
     if (new Date(session.expires_at) < new Date()) {
-      await pool.query('DELETE FROM eoiw_sessions WHERE refresh_token = $1', [refreshToken]);
+      await pool.query('DELETE FROM eoiw_sessions WHERE refresh_token = $1', [refreshTokenHash]);
       return res.status(401).json({ message: 'Refresh token expired' });
     }
 
@@ -6932,7 +6969,7 @@ app.post('/auth/refresh', async (req, res) => {
               studio_role: session.studio_role || null, app_profiles: session.app_profiles || {}, tenant: session.tenant || 'default' }
     });
   } catch (error) {
-    return res.status(500).json({ message: 'Refresh failed', error: error.message });
+    return res.status(500).json({ message: 'Refresh failed', ...safeError(error) });
   }
 });
 
@@ -6942,11 +6979,12 @@ app.post('/auth/logout', async (req, res) => {
   try {
     const refreshToken = req.body.refresh_token;
     if (refreshToken) {
-      await pool.query('DELETE FROM eoiw_sessions WHERE refresh_token = $1', [refreshToken]);
+      const refreshTokenHash = hashRefreshToken(refreshToken);
+      await pool.query('DELETE FROM eoiw_sessions WHERE refresh_token = $1', [refreshTokenHash]);
     }
     return res.json({ ok: true });
   } catch (error) {
-    return res.status(500).json({ message: 'Logout failed', error: error.message });
+    return res.status(500).json({ message: 'Logout failed', ...safeError(error) });
   }
 });
 
