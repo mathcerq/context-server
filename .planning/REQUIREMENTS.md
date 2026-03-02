@@ -1,98 +1,113 @@
-# Requirements: Buddy Platform — Core Tools Architecture
+# Requirements: Buddy Platform — Security Hardening
 
-**Defined:** 2026-02-27
-**Core Value:** O LLM opera com consciência do contexto e capacidade de agir via tool-calling, sem texto hardcoded no prompt.
+**Defined:** 2026-03-01
+**Core Value:** Sistema seguro — endpoints autenticados, serviços isolados, inputs validados, dados protegidos.
 
-## v1 Requirements
+## v1.1 Requirements
 
-### Tool Infrastructure
+### Network Isolation
 
-- [ ] **INFRA-01**: Backend exposes `callLLMWithTools()` function that sends tools to OpenAI and handles the agentic loop (call → tool_calls → execute → re-call → stop)
-- [ ] **INFRA-02**: Agentic loop has hard iteration cap (max 10) with loop detection (repeated tool+args hashing)
-- [ ] **INFRA-03**: Tool registry module that defines all tool schemas in OpenAI format with `strict: true`
-- [ ] **INFRA-04**: Tool executor module that dispatches tool calls to handler functions and returns structured results
-- [ ] **INFRA-05**: All tool results follow a normalized response format with `success`, `data`, and `error` fields
+- [ ] **NET-01**: Serviços internos (capability-registry, journey-designer, orchestrator, resource-registry, ui-component-registry, bff, ops-mock, whisper) não expõem portas para o host no docker-compose
+- [ ] **NET-02**: Apenas serviços front-facing (eng-multi-agent-mcp:3100, eoiw:3200, backend:4600) têm port mappings públicos
 
-### Core Tools
+### Authentication
 
-- [ ] **TOOL-01**: `get_app_context` tool — LLM queries MCP App config (domain, description, available tools, app context)
-- [ ] **TOOL-02**: `list_journeys` tool — LLM lists available journeys for the current app with name, description, domain
-- [ ] **TOOL-03**: `get_journey` tool — LLM gets journey details including stages, capabilities per stage, transition rules
-- [ ] **TOOL-04**: `execute_capability` tool — LLM executes a capability with input parameters and receives structured result
-- [ ] **TOOL-05**: `advance_stage` tool — LLM navigates to next stage in a journey, receives new stage context
-- [ ] **TOOL-06**: `get_session_context` tool — LLM queries session state (current journey, stage, memory, customer info if identified)
+- [ ] **AUTH-01**: Backend tem auth middleware global — todos endpoints CRUD requerem JWT válido (exceto /auth/login, /auth/refresh, /health)
+- [ ] **AUTH-02**: JWT_SECRET não tem fallback hardcoded — servidor falha ao iniciar se env var não estiver setada
+- [ ] **AUTH-03**: Seed users são desabilitados em produção ou exigem troca de senha no primeiro login
+- [ ] **AUTH-04**: authenticateApiKey rejeita requests sem x-api-key em endpoints públicos (não retorna null como "success")
+- [ ] **AUTH-05**: Next.js API routes (branding, domains, upload) verificam session cookie antes de proxiar para backend
+- [ ] **AUTH-06**: Next.js middleware verifica session em rotas /api/proxy/* (não pula todas as /api/*)
 
-### Handler Refactor
+### Authorization
 
-- [ ] **REFAC-01**: V2 message handler uses `callLLMWithTools` instead of prompt injection for intent classification
-- [ ] **REFAC-02**: System prompt is dynamic per MCP App — describes available tools and agent behavior, no hardcoded data
-- [ ] **REFAC-03**: Greeting/fallback behavior driven by LLM using tools (no hardcoded "Olá! Sou o assistente MCP...")
-- [ ] **REFAC-04**: Feature flag to switch between old prompt-driven handler and new tool-driven handler
-- [ ] **REFAC-05**: Remove all hardcoded entity knowledge (CPF format, product references, domain-specific text) from handler
+- [ ] **AUTHZ-01**: Proxy Next.js usa role do JWT (não aceita x-role do cliente) — `headers.set('x-role', userRole)` sem fallback para header do request
+- [ ] **AUTHZ-02**: Tool handlers passam o role real do usuário nos headers inter-serviço (não hardcodam x-role: admin)
+- [ ] **AUTHZ-03**: Endpoints de session (MCP e EOIW) verificam que o usuário autenticado é dono da session
 
-### Quality & Safety
+### SSRF Prevention
 
-- [ ] **QUAL-01**: Tool call input validation before execution — invalid args return structured error to LLM
-- [ ] **QUAL-02**: Tool results sanitize user-provided content to prevent prompt injection
-- [ ] **QUAL-03**: Tool call audit trail persisted to session memory (which tools called, with what args, what results)
-- [ ] **QUAL-04**: Regression test fixtures: (user message, expected tool call sequence) for critical journey paths
+- [ ] **SSRF-01**: /api/test-connection valida URL contra allowlist — bloqueia IPs privados (10.x, 172.16-31.x, 192.168.x, 127.x, 169.254.x) e hostnames internos Docker
+- [ ] **SSRF-02**: /api/api-catalog/discover aplica a mesma validação de URL
+- [ ] **SSRF-03**: CapabilityRegistry /execute valida execution_config_json.endpoint — bloqueia URLs para IPs privados e metadata endpoints
+
+### HTTP Security
+
+- [ ] **HTTP-01**: Backend usa helmet middleware com configuração padrão (X-Content-Type-Options, X-Frame-Options, HSTS, etc.)
+- [ ] **HTTP-02**: CORS configurado com allowlist de origens (não wildcard *) nos endpoints V2 e API
+- [ ] **HTTP-03**: Rate limiting em endpoints críticos — /auth/login (max 5/min), endpoints LLM (max 20/min), CRUD (max 100/min)
+- [ ] **HTTP-04**: express.json() configurado com limit explícito (100KB padrão, 2MB para knowledge-base uploads)
+
+### Tool Hardening
+
+- [ ] **TOOL-01**: Fuzzy matching no execute_capability tem score mínimo (>=3), filtro por domínio do app atual, exclui capabilities DRAFT
+- [ ] **TOOL-02**: Schemas AJV dos tools incluem pattern constraints — journey_id e session_id validam formato UUID, capability_key valida alphanumeric-dash
+- [ ] **TOOL-03**: Custom system_prompt (mcpApp.system_prompt) recebe guardrails de segurança appended (não retorna verbatim sem proteção)
+
+### Data Protection
+
+- [ ] **DATA-01**: Refresh tokens hashados com SHA-256 antes de armazenar no banco (mesmo padrão dos API keys)
+- [ ] **DATA-02**: Error responses em produção usam mensagens genéricas — error.message não é retornado ao cliente
+- [ ] **DATA-03**: Cookies de sessão (gi_session, gi_refresh) incluem flag secure: true
+- [ ] **DATA-04**: Console.log de tool calls redacta campos sensíveis (CPF, input_json com dados de cliente)
 
 ## v2 Requirements
 
-### Enhanced Tools
+### Enhanced Security
 
-- **TOOL-07**: `search_journeys` tool — semantic search across journeys by description/keywords
-- **TOOL-08**: `get_customer_context` tool — LLM queries customer data after identification (products, financial, tickets)
-- **TOOL-09**: `render_ui_component` tool — LLM explicitly requests UI component rendering
-
-### Advanced Features
-
-- **ADV-01**: Per-app tool scoping — MCP App config defines which tools are enabled
-- **ADV-02**: Tool result caching with TTL for read-only tools (list_journeys, get_app_context)
-- **ADV-03**: Shadow mode — run both handlers in parallel, compare results, log differences
-- **ADV-04**: Token budget monitoring — measure and alert on context window usage per conversation
+- **SEC-01**: Segregação de rede Docker com networks separadas (frontend, backend, data)
+- **SEC-02**: Validação de UUID em todos os parâmetros de rota antes de chegar ao SQL
+- **SEC-03**: Audit logging para operações destrutivas (DELETE, cleanup, user management)
+- **SEC-04**: Prompt injection sanitization expandida (ChatML, Unicode homoglyphs, base64)
+- **SEC-05**: Rate limiting per-user (não apenas per-endpoint)
+- **SEC-06**: CPF movido de URL path para request body nas rotas de customer
 
 ## Out of Scope
 
 | Feature | Reason |
 |---------|--------|
-| Rewrite microservices (journey-designer, capability-registry) | Already working, tools bridge to existing APIs |
-| Custom LLM provider support | Stick with OpenAI API for now, abstract later |
-| Vector search for tool discovery | Unnecessary at <20 tools, revisit at >50 |
-| Streaming partial tool results | Tool results must be complete before agent decides next action |
-| Multi-agent orchestration | Single agent with tools is sufficient for v1 |
-| Frontend EOIW changes | Backend-only change, frontend stays as-is |
+| WAF / Web Application Firewall | Infraestrutura separada, não código |
+| mTLS entre microserviços | Complexidade excessiva para Docker compose local |
+| OAuth / OIDC provider externo | JWT atual é suficiente, adicionar depois |
+| Encryption at rest no PostgreSQL | Handled pela infraestrutura Docker volume |
+| Penetration testing automatizado | Escopo é hardening de código |
+| CSP (Content Security Policy) avançado | Frontend-specific, não neste milestone |
 
 ## Traceability
 
 | Requirement | Phase | Status |
 |-------------|-------|--------|
-| INFRA-01 | Phase 1 | Complete |
-| INFRA-02 | Phase 1 | Complete |
-| INFRA-03 | Phase 1 | Complete |
-| INFRA-04 | Phase 1 | Complete |
-| INFRA-05 | Phase 1 | Complete |
-| TOOL-01 | Phase 2 | Complete |
-| TOOL-02 | Phase 2 | Complete |
-| TOOL-03 | Phase 2 | Complete |
-| TOOL-04 | Phase 2 | Complete |
-| TOOL-05 | Phase 2 | Complete |
-| TOOL-06 | Phase 2 | Complete |
-| REFAC-01 | Phase 3 | Complete |
-| REFAC-02 | Phase 3 | Complete |
-| REFAC-03 | Phase 3 | Complete |
-| REFAC-04 | Phase 3 | Complete |
-| REFAC-05 | Phase 3 | Complete |
-| QUAL-01 | Phase 4 | Complete |
-| QUAL-02 | Phase 4 | Complete |
-| QUAL-03 | Phase 4 | Complete |
-| QUAL-04 | Phase 4 | Complete |
+| NET-01 | — | Pending |
+| NET-02 | — | Pending |
+| AUTH-01 | — | Pending |
+| AUTH-02 | — | Pending |
+| AUTH-03 | — | Pending |
+| AUTH-04 | — | Pending |
+| AUTH-05 | — | Pending |
+| AUTH-06 | — | Pending |
+| AUTHZ-01 | — | Pending |
+| AUTHZ-02 | — | Pending |
+| AUTHZ-03 | — | Pending |
+| SSRF-01 | — | Pending |
+| SSRF-02 | — | Pending |
+| SSRF-03 | — | Pending |
+| HTTP-01 | — | Pending |
+| HTTP-02 | — | Pending |
+| HTTP-03 | — | Pending |
+| HTTP-04 | — | Pending |
+| TOOL-01 | — | Pending |
+| TOOL-02 | — | Pending |
+| TOOL-03 | — | Pending |
+| DATA-01 | — | Pending |
+| DATA-02 | — | Pending |
+| DATA-03 | — | Pending |
+| DATA-04 | — | Pending |
 
 **Coverage:**
-- v1 requirements: 20 total
-- Mapped to phases: 20
-- Unmapped: 0 ✓
+- v1.1 requirements: 25 total
+- Mapped to phases: 0
+- Unmapped: 25
 
 ---
-*Requirements defined: 2026-02-27*
-*Last updated: 2026-02-27 — QUAL-01..04 marked Complete after Phase 4 verification*
+*Requirements defined: 2026-03-01*
+*Last updated: 2026-03-01 after initial definition*

@@ -1,52 +1,49 @@
-# Buddy Platform — Core Tools Architecture
+# Buddy Platform
 
 ## What This Is
 
-Transformar o pipeline V2 do EOIW (Employee Operational Interactive Workspace) de uma arquitetura prompt-driven (onde jornadas, capabilities e contexto são injetados como texto estático no prompt do LLM) para uma arquitetura tool-driven (onde o LLM descobre, consulta e age dinamicamente via function-calling/tool-use). O sistema se torna genérico — não sabe sobre entidades de negócio — e inteligente — descobre o que pode fazer e conduz interações usando tools.
+Plataforma de assistentes AI operacionais (EOIW) com arquitetura tool-driven: o LLM descobre, consulta e age via function-calling contra microserviços (journey-designer, capability-registry, etc.). O backend orquestra sessões, memória e execução de capabilities. O frontend Governance Console gerencia apps, jornadas e configurações.
 
 ## Core Value
 
-O LLM opera com consciência do contexto e capacidade de agir: consulta MCP Apps, descobre jornadas disponíveis, entra em jornadas, descobre capabilities com suas instruções, e executa ações — tudo via tool-calling, sem texto hardcoded no prompt.
+O LLM opera com consciência do contexto e capacidade de agir via tool-calling, sem texto hardcoded — e o sistema é seguro: endpoints autenticados, serviços isolados, inputs validados.
+
+## Current Milestone: v1.1 Security Hardening
+
+**Goal:** Resolver vulnerabilidades identificadas na análise de segurança — autenticação, isolamento de rede, prevenção SSRF, hardening HTTP e proteção de dados.
+
+**Target features:**
+- Autenticação global em todos os endpoints do backend
+- Isolamento de rede Docker (serviços internos não expostos)
+- Prevenção de SSRF em endpoints que fazem fetch de URLs externas
+- Middleware de segurança HTTP (helmet, CORS, rate limiting)
+- Hardening de tools (fuzzy matching, input validation, prompt injection)
+- Proteção de dados (PII, tokens, error messages)
 
 ## Requirements
 
 ### Validated
 
-- ✓ Pipeline V2 de mensagens com 11 etapas — existing
-- ✓ Intent classification via LLM com JSON response — existing (prompt-driven, será substituído)
-- ✓ Journey resolution via Journey Designer API — existing
-- ✓ Capability execution via Capability Registry API — existing
-- ✓ Memory system com 4 tabelas (conversational, journey_state, operational_events, customer) — existing
-- ✓ Stage transitions (auto-advance + LLM-assisted) — existing
-- ✓ UI Component resolution via UIComponentRegistry — existing
-- ✓ Session management (create, load, state persistence) — existing
-- ✓ Customer identification via CPF binding — existing
-- ✓ Cross-session memory via CPF — existing
-- ✓ MCP Apps V2 com configuração de domínio, threshold, fallback — existing
-- ✓ Microservices: backend, journey-designer, capability-registry, ui-component-registry, orchestrator — existing
-- ✓ EOIW workspace com chat, side panels (insights, timeline, notes) — existing
+- ✓ Pipeline V2 de mensagens com 11 etapas — v1.0
+- ✓ Tool-driven pipeline com 6 tools (get_app_context, list_journeys, get_journey, execute_capability, advance_stage, get_session_context) — v1.0
+- ✓ Agentic loop com iteration cap e loop detection — v1.0
+- ✓ Feature flag USE_TOOL_LOOP para migração segura — v1.0
+- ✓ System prompt dinâmico por MCP App — v1.0
+- ✓ AJV input validation nos tools — v1.0
+- ✓ Sanitização de prompt injection (denylist) — v1.0
+- ✓ Audit trail de tool calls em session memory — v1.0
+- ✓ Regression test fixtures com node:test — v1.0
 
 ### Active
 
-- [ ] Tool `get_app_context` — LLM consulta o MCP App atual (domínio, configurações, contexto do app)
-- [ ] Tool `list_journeys` — LLM lista jornadas disponíveis no app com descrição e stages
-- [ ] Tool `get_journey` — LLM consulta detalhes de uma jornada (stages, capabilities, instruções)
-- [ ] Tool `list_capabilities` — LLM lista capabilities de um stage com instruções e parâmetros
-- [ ] Tool `execute_capability` — LLM executa uma capability com input e recebe resultado
-- [ ] Tool `advance_stage` — LLM navega entre stages de uma jornada
-- [ ] Tool `get_session_context` — LLM consulta contexto da sessão (memória, estado da jornada, histórico)
-- [ ] Refatorar handler V2 para usar tool-calling em vez de prompt injection
-- [ ] Remover hardcoded: greeting message, intent classification prompt, fallback behavior
-- [ ] Remover conhecimento de entidades de negócio do sistema base (CPF, produtos, etc.)
-- [ ] System prompt dinâmico que instrui o LLM sobre as tools disponíveis
-- [ ] Backend tool registry que registra e resolve tools disponíveis por app/contexto
+See `.planning/REQUIREMENTS.md` for v1.1 Security Hardening requirements.
 
 ### Out of Scope
 
-- Reescrever microserviços existentes (journey-designer, capability-registry) — já funcionam, tools fazem bridge
-- Mudar frontend EOIW — mantém chat/panels, só muda o que backend retorna
-- Implementar novo LLM provider — mantém OpenAI/callLLM existente, adiciona tool-calling
 - Multi-tenancy / isolamento por organização — não é o foco desta iteração
+- Reescrever microserviços — tools fazem bridge para APIs existentes
+- WAF / firewall aplicacional — usar solução de infraestrutura separada
+- Penetration testing automatizado — escopo é hardening de código, não pentest
 
 ## Context
 
@@ -97,11 +94,11 @@ O handler V2 (server.js linhas ~3084-3619) funciona assim:
 
 | Decision | Rationale | Outcome |
 |----------|-----------|---------|
-| Tool-driven em vez de prompt-driven | Escalabilidade, genericidade, LLM com autonomia real | — Pending |
-| Tools no backend V2 handler | Centralizar tool execution no handler que já tem contexto | — Pending |
-| Bridge para microserviços existentes | Tools chamam APIs existentes — não reescrever serviços | — Pending |
-| Remover todo hardcoded do handler | Greeting, fallback, entity knowledge — tudo via tools | — Pending |
-| System prompt dinâmico por app | Cada MCP App define quais tools estão disponíveis | — Pending |
+| Tool-driven em vez de prompt-driven | Escalabilidade, genericidade, LLM com autonomia real | ✓ Good — v1.0 |
+| Tools no backend V2 handler | Centralizar tool execution no handler que já tem contexto | ✓ Good — v1.0 |
+| Bridge para microserviços existentes | Tools chamam APIs existentes — não reescrever serviços | ✓ Good — v1.0 |
+| Remover todo hardcoded do handler | Greeting, fallback, entity knowledge — tudo via tools | ✓ Good — v1.0 |
+| System prompt dinâmico por app | Cada MCP App define quais tools estão disponíveis | ✓ Good — v1.0 |
 
 ---
-*Last updated: 2026-02-27 after initialization*
+*Last updated: 2026-03-01 after milestone v1.1 start*
