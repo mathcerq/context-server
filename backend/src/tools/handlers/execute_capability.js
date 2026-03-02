@@ -8,7 +8,7 @@
  */
 
 export async function executeCapability(args, context) {
-  const { services, sessionId, pool } = context;
+  const { services, sessionId, pool, domainCode } = context;
 
   let inputJson;
   try {
@@ -31,8 +31,11 @@ export async function executeCapability(args, context) {
       if (!exactCheck.rowCount) {
         // Fuzzy match: find best matching capability
         console.log(`[execute_capability] Key "${capabilityKey}" not found, fuzzy matching...`);
+        const domainFilter = domainCode ? 'AND domain = $1' : '';
+        const params = domainCode ? [domainCode] : [];
         const allCaps = await pool.query(
-          `SELECT capability_key, display_name FROM capabilities WHERE status IN ('ACTIVE', 'DRAFT')`
+          `SELECT capability_key, display_name FROM capabilities WHERE status = 'ACTIVE' ${domainFilter}`,
+          params
         );
 
         // Build search terms from capability key + input field names for better matching
@@ -55,9 +58,11 @@ export async function executeCapability(args, context) {
           if (score > bestScore) { bestScore = score; bestMatch = row.capability_key; }
         }
 
-        if (bestMatch) {
+        if (bestMatch && bestScore >= 3) {
           console.log(`[execute_capability] Fuzzy: "${capabilityKey}" → "${bestMatch}" (score: ${bestScore})`);
           capabilityKey = bestMatch;
+        } else if (bestMatch) {
+          console.log(`[execute_capability] Fuzzy: "${capabilityKey}" best="${bestMatch}" score=${bestScore} — below threshold, keeping original key`);
         }
       }
     } catch {}
