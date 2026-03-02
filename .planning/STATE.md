@@ -5,16 +5,16 @@
 See: .planning/PROJECT.md (updated 2026-03-01)
 
 **Core value:** Sistema seguro — endpoints autenticados, serviços isolados, inputs validados, dados protegidos.
-**Current focus:** Milestone v1.1 Security Hardening — Phase 6 complete, ready for Phase 7 SSRF+HTTP.
+**Current focus:** Milestone v1.1 Security Hardening — Phase 7 in progress (SSRF guard done, HTTP hardening next).
 
 ## Current Position
 
-Phase: 6 of 8 (Auth+Authz) — COMPLETE
-Plan: 02 of 02 in current phase — COMPLETE
-Status: Phase complete — next: Phase 7 (SSRF+HTTP hardening)
-Last activity: 2026-03-02 — Completed 06-02-PLAN.md (middleware, proxy, API guards, tool handler AUTHZ-02)
+Phase: 7 of 8 (SSRF+HTTP hardening) — In progress
+Plan: 01 of 02 in current phase — COMPLETE
+Status: In progress — next: Phase 7 Plan 02 (HTTP security headers, CORS, rate limiting, body limits)
+Last activity: 2026-03-02 — Completed 07-01-PLAN.md (SSRF validator, three endpoint guards)
 
-Progress: [████░░░░░░] 40%
+Progress: [█████░░░░░] 50%
 
 ## Performance Metrics
 
@@ -48,6 +48,10 @@ Recent decisions affecting current work:
 - [06-02]: requireSession() helper inlined in each API route file (not shared module -- 5 lines, 4 files)
 - [06-02]: Middleware returns 401 JSON (not redirect) for unauthenticated /api/* requests
 - [06-02]: fetchJourney(url, headers) -- headers injected via parameter to fix module-scope hardcoding in get_journey.js
+- [07-01]: ipaddr.js chosen over ip package due to CVE-2023-42282 (SSRF bypass via octal/hex encoding)
+- [07-01]: new URL().hostname returns [::1] with brackets for IPv6 literals -- must strip before ipaddr.parse()
+- [07-01]: Relative URLs (starting with /) bypass SSRF validation in /execute -- resolve to server-controlled EXECUTION_BASE_URL
+- [07-01]: SSRF validator fails closed on DNS error -- unresolvable hostnames return 400, not 200
 
 ### Key Artifacts from v1.0
 
@@ -73,5 +77,5 @@ None.
 ## Session Continuity
 
 Last session: 2026-03-02
-Stopped at: Completed 06-02-PLAN.md — Phase 6 complete; middleware, proxy, API guards, AUTHZ-02 done
+Stopped at: Completed 07-01-PLAN.md — SSRF validator created; three endpoints guarded (test-connection, api-catalog/discover, /execute)
 Resume file: None
