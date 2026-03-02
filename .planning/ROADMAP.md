@@ -122,11 +122,11 @@ Plans:
   3. Every backend response includes security headers — `X-Content-Type-Options`, `X-Frame-Options`, `Strict-Transport-Security`
   4. The CORS header on `/api/v2/message` and other endpoints reflects a specific origin allowlist, not `*`
   5. Sending 6 login attempts in one minute from the same IP is blocked on the 6th request with 429
-**Plans**: TBD
+**Plans**: 2 plans in 2 waves
 
 Plans:
-- [ ] 07-01: SSRF URL validator utility + apply to test-connection, api-catalog/discover, and CapabilityRegistry /execute
-- [ ] 07-02: helmet + CORS allowlist + rate limiting + express.json size limits on backend
+- [ ] 07-01-PLAN.md — SSRF URL validator utility (ipaddr.js + DNS) applied to /api/test-connection, /api/api-catalog/discover, and CapabilityRegistry /execute (Wave 1)
+- [ ] 07-02-PLAN.md — helmet security headers + CORS origin allowlist + per-endpoint rate limiting + express.json body size limits (Wave 2)
 
 #### Phase 8: Tool Hardening & Data Protection
 **Goal**: Agentic tool inputs are constrained by format patterns, custom prompts cannot override safety guardrails, and sensitive data is hashed, redacted, and kept out of error responses
@@ -160,5 +160,5 @@ v1.1: 5 → 6 → 7 → 8
 | 4. Quality & Safety | v1.0 | 2/2 | Complete | 2026-02-27 |
 | 5. Network Isolation | v1.1 | 1/1 | Complete | 2026-03-02 |
 | 6. Authentication & Authorization | v1.1 | 2/2 | Complete | 2026-03-02 |
-| 7. SSRF Prevention & HTTP Security | v1.1 | 0/TBD | Not started | — |
+| 7. SSRF Prevention & HTTP Security | v1.1 | 0/2 | Not started | — |
 | 8. Tool Hardening & Data Protection | v1.1 | 0/TBD | Not started | — |
