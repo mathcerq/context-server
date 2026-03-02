@@ -53,6 +53,7 @@ export const toolSchemas = [
         properties: {
           journey_id: {
             type: 'string',
+            pattern: '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$',
             description:
               'The UUID of the journey to inspect. Use list_journeys to get valid journey IDs.'
           }
@@ -74,6 +75,7 @@ export const toolSchemas = [
         properties: {
           capability_key: {
             type: 'string',
+            pattern: '^[a-z0-9][a-z0-9-]*[a-z0-9]$',
             description:
               'The capability key to execute (e.g. "consultar-cliente").'
           },
