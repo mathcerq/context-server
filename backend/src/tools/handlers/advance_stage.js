@@ -48,8 +48,8 @@ export async function advanceStage(args, context) {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
-      'x-role': 'admin',
-      'x-actor-id': 'mcp-tool'
+      'x-role': context.userRole || 'operator',
+      'x-actor-id': context.userId || 'mcp-tool'
     },
     body: JSON.stringify({
       domain: domainCode,

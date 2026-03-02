@@ -25,8 +25,8 @@ export async function listJourneys(args, context) {
 
   const response = await fetch(url, {
     headers: {
-      'x-role': 'admin',
-      'x-actor-id': 'mcp-tool'
+      'x-role': context.userRole || 'operator',
+      'x-actor-id': context.userId || 'mcp-tool'
     },
     signal: AbortSignal.timeout(10000)
   });

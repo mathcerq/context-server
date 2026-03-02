@@ -17,12 +17,9 @@
  * @param {string} url
  * @returns {Promise<any>} Parsed JSON body
  */
-async function fetchJourney(url) {
+async function fetchJourney(url, headers) {
   const response = await fetch(url, {
-    headers: {
-      'x-role': 'admin',
-      'x-actor-id': 'mcp-tool'
-    },
+    headers,
     signal: AbortSignal.timeout(10000)
   });
 
@@ -51,11 +48,16 @@ export async function getJourney(args, context) {
   const base = services.journey;
   const { journey_id } = args;
 
+  const headers = {
+    'x-role': context.userRole || 'operator',
+    'x-actor-id': context.userId || 'mcp-tool'
+  };
+
   // Call 1: journey metadata
-  const journey = await fetchJourney(`${base}/api/journeys/${journey_id}`);
+  const journey = await fetchJourney(`${base}/api/journeys/${journey_id}`, headers);
 
   // Call 2: versions list — find the ACTIVE version or fall back to first
-  const versionsData = await fetchJourney(`${base}/api/journeys/${journey_id}/versions`);
+  const versionsData = await fetchJourney(`${base}/api/journeys/${journey_id}/versions`, headers);
   const versions = versionsData.items ?? versionsData;
 
   if (!versions || !versions.length) {
@@ -67,7 +69,7 @@ export async function getJourney(args, context) {
 
   // Call 3: full graph for the active version
   const versionDetail = await fetchJourney(
-    `${base}/api/journeys/${journey_id}/versions/${activeVersion.id}`
+    `${base}/api/journeys/${journey_id}/versions/${activeVersion.id}`, headers
   );
 
   // graph_json may be a string or already parsed
