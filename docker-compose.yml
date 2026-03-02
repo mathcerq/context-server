@@ -166,6 +166,7 @@ services:
       DB_NAME: ${DB_NAME:-buddy}
       DB_USER: ${DB_USER:-buddy}
       DB_PASSWORD: ${DB_PASSWORD}
+      ALLOWED_ORIGINS: "http://localhost:3100,http://localhost:3200"
     ports:
       - "4600:4000"
     depends_on:

@@ -4,6 +4,9 @@ import { randomUUID, randomBytes, createHash } from 'crypto';
 import pg from 'pg';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
+import helmet from 'helmet';
+import cors from 'cors';
+import { rateLimit } from 'express-rate-limit';
 import { createMemoryModule } from './memory.js';
 import { agenticLoop } from './tools/loop.js';
 import { toolSchemas } from './tools/registry.js';
@@ -343,7 +346,30 @@ if (pool) {
 const memory = pool ? createMemoryModule(pool) : null;
 if (memory) memory.ensureTables();
 
-app.use(express.json());
+// ─── Security headers ────────────────────────────────────────────────
+app.use(helmet());
+
+// ─── CORS origin allowlist ───────────────────────────────────────────
+// ALLOWED_ORIGINS: comma-separated list of browser origins, e.g. "http://localhost:3100,http://localhost:3200"
+const ALLOWED_ORIGINS = (process.env.ALLOWED_ORIGINS || '')
+  .split(',')
+  .map(o => o.trim())
+  .filter(Boolean);
+
+app.use(cors({
+  origin: function (origin, callback) {
+    // Allow requests with no Origin header (server-to-server, curl, health checks)
+    if (!origin) return callback(null, true);
+    if (ALLOWED_ORIGINS.includes(origin)) return callback(null, true);
+    callback(new Error('Not allowed by CORS'));
+  },
+  credentials: true,
+  methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+  allowedHeaders: ['Content-Type', 'Authorization', 'x-api-key'],
+}));
+
+// ─── Body size limit (default 100KB) ─────────────────────────────────
+app.use(express.json({ limit: '100kb' }));
 
 // ─── Global JWT authentication ────────────────────────────────────────
 const PUBLIC_PATHS = new Set([
@@ -2737,22 +2763,6 @@ async function authenticateApiKey(req) {
   return { appId: key.app_id, keyId: key.id, keyName: key.name };
 }
 
-function setCorsIfApiKey(req, res) {
-  if (req.headers['x-api-key']) {
-    res.setHeader('Access-Control-Allow-Origin', '*');
-    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, x-api-key');
-    res.setHeader('Access-Control-Allow-Methods', 'POST, GET, OPTIONS');
-  }
-}
-
-// CORS preflight for V2 endpoints (external access via API keys)
-app.options('/api/v2/*', (req, res) => {
-  res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, x-api-key');
-  res.setHeader('Access-Control-Allow-Methods', 'POST, GET, OPTIONS');
-  res.sendStatus(204);
-});
-
 // List API keys
 app.get('/api/v2/api-keys', async (req, res) => {
   const err = ensureDb(res); if (err) return err;
@@ -3852,7 +3862,6 @@ function buildUIBlock(uiResult, capabilityOutputs, actions) {
 
 app.post('/api/v2/mcp-apps/:appId/sessions', async (req, res) => {
   const err = ensureDb(res); if (err) return err;
-  setCorsIfApiKey(req, res);
   try {
     // API key auth for external access
     const auth = await authenticateApiKey(req);
@@ -3930,7 +3939,6 @@ app.post('/api/v2/mcp-apps/:appId/sessions', async (req, res) => {
 
 app.post('/api/v2/mcp-apps/:appId/sessions/:sessionId/message', async (req, res) => {
   const err = ensureDb(res); if (err) return err;
-  setCorsIfApiKey(req, res);
   try {
     // API key auth for external access
     const auth = await authenticateApiKey(req);
@@ -4976,7 +4984,6 @@ Se não houver jornadas disponíveis mas a intenção for clara, retorne o inten
 
 app.post('/api/v2/mcp-apps/:appId/sessions/:sessionId/actions/:actionKey', async (req, res) => {
   const err = ensureDb(res); if (err) return err;
-  setCorsIfApiKey(req, res);
   try {
     // API key auth for external access
     const authCheck = await authenticateApiKey(req);
@@ -5397,7 +5404,7 @@ app.get('/api/knowledge-bases/:kbId/documents/:docId', async (req, res) => {
 });
 
 // POST /api/knowledge-bases/:kbId/documents — add document (text or file upload)
-app.post('/api/knowledge-bases/:kbId/documents', async (req, res) => {
+app.post('/api/knowledge-bases/:kbId/documents', express.json({ limit: '2mb' }), async (req, res) => {
   const err = ensureDb(res); if (err) return err;
   try {
     const { rows: kbRows } = await pool.query('SELECT * FROM knowledge_bases WHERE id = $1', [req.params.kbId]);
