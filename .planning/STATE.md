@@ -9,12 +9,12 @@ See: .planning/PROJECT.md (updated 2026-03-01)
 
 ## Current Position
 
-Phase: 7 of 8 (SSRF+HTTP hardening) — COMPLETE
-Plan: 02 of 02 in current phase — COMPLETE
-Status: Phase 7 complete — next: Phase 8 (Tool+Data hardening)
-Last activity: 2026-03-02 — Completed 07-02-PLAN.md (helmet, CORS allowlist, rate limiting, body limits)
+Phase: 8 of 8 (Tool+Data hardening) — In progress
+Plan: 01 of 02 in current phase — COMPLETE
+Status: In progress — next: Phase 08-02 (DATA hardening: refresh token hash, error sanitization, PII redaction)
+Last activity: 2026-03-02 — Completed 08-01-PLAN.md (AJV pattern constraints, fuzzy match hardening, safety guardrails)
 
-Progress: [████████░░] 75%
+Progress: [█████████░] 87%
 
 ## Performance Metrics
 
@@ -57,6 +57,10 @@ Recent decisions affecting current work:
 - [07-02]: helmet() defaults kept -- CSP headers harmless on pure JSON API server; no config overrides needed
 - [07-02]: crudLimiter on /api/ prefix via app.use('/api/', crudLimiter) after requireJwt; llmLimiter (20/min) takes precedence over crudLimiter (100/min) on message endpoint
 - [07-02]: express-rate-limit v8 uses `limit` field; standardHeaders: 'draft-7' for RateLimit-* headers
+- [08-01]: UUID pattern uses [0-9a-fA-F] (case-insensitive) — RFC 4122 allows both cases; Postgres generates lowercase but some clients may send uppercase
+- [08-01]: Domain filter in fuzzy match is conditional (only applied when domainCode non-null) — NULL comparison in SQL would match zero rows
+- [08-01]: Fuzzy match score threshold = 3 — requires >=1 key-term match (2pts) + 1 display-name match (1pt), preventing single-term accidental redirects
+- [08-01]: SAFETY_GUARDRAILS uses ID:b7f3a1c2 tag — prevents social-engineering of the separator by operators with malicious system_prompt
 
 ### Key Artifacts from v1.0
 
@@ -82,6 +86,6 @@ None.
 
 ## Session Continuity
 
-Last session: 2026-03-02
-Stopped at: Completed 07-02-PLAN.md — helmet, cors allowlist, rate limiting (auth/LLM/CRUD), body size limits; Phase 7 fully complete
+Last session: 2026-03-02T13:41:58Z
+Stopped at: Completed 08-01-PLAN.md — AJV pattern constraints (TOOL-02), fuzzy match hardening (TOOL-01), safety guardrails (TOOL-03)
 Resume file: None
