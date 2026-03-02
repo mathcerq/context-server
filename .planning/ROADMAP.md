@@ -3,7 +3,7 @@
 ## Milestones
 
 - ✅ **v1.0 Core Tools Architecture** — Phases 1-4 (shipped 2026-02-27)
-- 🚧 **v1.1 Security Hardening** — Phases 5-8 (in progress)
+- ✅ **v1.1 Security Hardening** — Phases 5-8 (shipped 2026-03-02)
 
 ## Phases
 
@@ -78,7 +78,7 @@ Plans:
 
 ---
 
-### v1.1 Security Hardening (In Progress)
+### v1.1 Security Hardening (Complete)
 
 **Milestone Goal:** Harden the platform against the critical and high findings from the security audit — authenticated endpoints, isolated services, validated inputs, and protected data.
 
@@ -141,8 +141,8 @@ Plans:
 **Plans**: 2 plans in 2 waves
 
 Plans:
-- [ ] 08-01-PLAN.md — AJV UUID/key pattern constraints + fuzzy match hardening (score threshold, domain filter, ACTIVE-only) + system_prompt safety guardrails (Wave 1)
-- [ ] 08-02-PLAN.md — SHA-256 refresh token hashing + production error sanitization + secure cookie flags + PII log redaction (Wave 2)
+- [x] 08-01-PLAN.md — AJV UUID/key pattern constraints + fuzzy match hardening (score threshold, domain filter, ACTIVE-only) + system_prompt safety guardrails (Wave 1)
+- [x] 08-02-PLAN.md — SHA-256 refresh token hashing + production error sanitization + secure cookie flags + PII log redaction (Wave 2)
 
 ---
 
@@ -161,4 +161,4 @@ v1.1: 5 → 6 → 7 → 8
 | 5. Network Isolation | v1.1 | 1/1 | Complete | 2026-03-02 |
 | 6. Authentication & Authorization | v1.1 | 2/2 | Complete | 2026-03-02 |
 | 7. SSRF Prevention & HTTP Security | v1.1 | 2/2 | Complete | 2026-03-02 |
-| 8. Tool Hardening & Data Protection | v1.1 | 0/2 | Not started | — |
+| 8. Tool Hardening & Data Protection | v1.1 | 2/2 | Complete | 2026-03-02 |

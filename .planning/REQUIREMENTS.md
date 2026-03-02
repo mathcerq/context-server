@@ -40,16 +40,16 @@
 
 ### Tool Hardening
 
-- [ ] **TOOL-01**: Fuzzy matching no execute_capability tem score mínimo (>=3), filtro por domínio do app atual, exclui capabilities DRAFT
-- [ ] **TOOL-02**: Schemas AJV dos tools incluem pattern constraints — journey_id e session_id validam formato UUID, capability_key valida alphanumeric-dash
-- [ ] **TOOL-03**: Custom system_prompt (mcpApp.system_prompt) recebe guardrails de segurança appended (não retorna verbatim sem proteção)
+- [x] **TOOL-01**: Fuzzy matching no execute_capability tem score mínimo (>=3), filtro por domínio do app atual, exclui capabilities DRAFT
+- [x] **TOOL-02**: Schemas AJV dos tools incluem pattern constraints — journey_id e session_id validam formato UUID, capability_key valida alphanumeric-dash
+- [x] **TOOL-03**: Custom system_prompt (mcpApp.system_prompt) recebe guardrails de segurança appended (não retorna verbatim sem proteção)
 
 ### Data Protection
 
-- [ ] **DATA-01**: Refresh tokens hashados com SHA-256 antes de armazenar no banco (mesmo padrão dos API keys)
-- [ ] **DATA-02**: Error responses em produção usam mensagens genéricas — error.message não é retornado ao cliente
-- [ ] **DATA-03**: Cookies de sessão (gi_session, gi_refresh) incluem flag secure: true
-- [ ] **DATA-04**: Console.log de tool calls redacta campos sensíveis (CPF, input_json com dados de cliente)
+- [x] **DATA-01**: Refresh tokens hashados com SHA-256 antes de armazenar no banco (mesmo padrão dos API keys)
+- [x] **DATA-02**: Error responses em produção usam mensagens genéricas — error.message não é retornado ao cliente
+- [x] **DATA-03**: Cookies de sessão (gi_session, gi_refresh) incluem flag secure: true
+- [x] **DATA-04**: Console.log de tool calls redacta campos sensíveis (CPF, input_json com dados de cliente)
 
 ## v2 Requirements
 
@@ -95,13 +95,13 @@
 | HTTP-02 | Phase 7 | Complete |
 | HTTP-03 | Phase 7 | Complete |
 | HTTP-04 | Phase 7 | Complete |
-| TOOL-01 | Phase 8 | Pending |
-| TOOL-02 | Phase 8 | Pending |
-| TOOL-03 | Phase 8 | Pending |
-| DATA-01 | Phase 8 | Pending |
-| DATA-02 | Phase 8 | Pending |
-| DATA-03 | Phase 8 | Pending |
-| DATA-04 | Phase 8 | Pending |
+| TOOL-01 | Phase 8 | Complete |
+| TOOL-02 | Phase 8 | Complete |
+| TOOL-03 | Phase 8 | Complete |
+| DATA-01 | Phase 8 | Complete |
+| DATA-02 | Phase 8 | Complete |
+| DATA-03 | Phase 8 | Complete |
+| DATA-04 | Phase 8 | Complete |
 
 **Coverage:**
 - v1.1 requirements: 25 total
@@ -110,4 +110,4 @@
 
 ---
 *Requirements defined: 2026-03-01*
-*Last updated: 2026-03-02 — Phase 7 complete (SSRF-01..03, HTTP-01..04)*
+*Last updated: 2026-03-02 — Phase 8 complete (TOOL-01..03, DATA-01..04) — All v1.1 requirements complete*

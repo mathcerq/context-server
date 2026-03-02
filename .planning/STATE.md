@@ -18,12 +18,11 @@ Progress: [██████████] 100%
 
 ## Performance Metrics
 
-**Velocity (from v1.0):**
-- Total plans completed: 8
-- Average duration: 2.6 min
-- Total execution time: ~20 min
-
-*Will be updated during v1.1 execution*
+**Velocity:**
+- v1.0 plans: 8 completed
+- v1.1 plans: 7 completed (05-01, 06-01, 06-02, 07-01, 07-02, 08-01, 08-02)
+- Total plans: 15
+- v1.1 total execution time: ~25 min across 4 phases
 
 ## Accumulated Context
 
