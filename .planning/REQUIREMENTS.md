@@ -27,16 +27,16 @@
 
 ### SSRF Prevention
 
-- [ ] **SSRF-01**: /api/test-connection valida URL contra allowlist — bloqueia IPs privados (10.x, 172.16-31.x, 192.168.x, 127.x, 169.254.x) e hostnames internos Docker
-- [ ] **SSRF-02**: /api/api-catalog/discover aplica a mesma validação de URL
-- [ ] **SSRF-03**: CapabilityRegistry /execute valida execution_config_json.endpoint — bloqueia URLs para IPs privados e metadata endpoints
+- [x] **SSRF-01**: /api/test-connection valida URL contra allowlist — bloqueia IPs privados (10.x, 172.16-31.x, 192.168.x, 127.x, 169.254.x) e hostnames internos Docker
+- [x] **SSRF-02**: /api/api-catalog/discover aplica a mesma validação de URL
+- [x] **SSRF-03**: CapabilityRegistry /execute valida execution_config_json.endpoint — bloqueia URLs para IPs privados e metadata endpoints
 
 ### HTTP Security
 
-- [ ] **HTTP-01**: Backend usa helmet middleware com configuração padrão (X-Content-Type-Options, X-Frame-Options, HSTS, etc.)
-- [ ] **HTTP-02**: CORS configurado com allowlist de origens (não wildcard *) nos endpoints V2 e API
-- [ ] **HTTP-03**: Rate limiting em endpoints críticos — /auth/login (max 5/min), endpoints LLM (max 20/min), CRUD (max 100/min)
-- [ ] **HTTP-04**: express.json() configurado com limit explícito (100KB padrão, 2MB para knowledge-base uploads)
+- [x] **HTTP-01**: Backend usa helmet middleware com configuração padrão (X-Content-Type-Options, X-Frame-Options, HSTS, etc.)
+- [x] **HTTP-02**: CORS configurado com allowlist de origens (não wildcard *) nos endpoints V2 e API
+- [x] **HTTP-03**: Rate limiting em endpoints críticos — /auth/login (max 5/min), endpoints LLM (max 20/min), CRUD (max 100/min)
+- [x] **HTTP-04**: express.json() configurado com limit explícito (100KB padrão, 2MB para knowledge-base uploads)
 
 ### Tool Hardening
 
@@ -88,13 +88,13 @@
 | AUTHZ-01 | Phase 6 | Complete |
 | AUTHZ-02 | Phase 6 | Complete |
 | AUTHZ-03 | Phase 6 | Complete |
-| SSRF-01 | Phase 7 | Pending |
-| SSRF-02 | Phase 7 | Pending |
-| SSRF-03 | Phase 7 | Pending |
-| HTTP-01 | Phase 7 | Pending |
-| HTTP-02 | Phase 7 | Pending |
-| HTTP-03 | Phase 7 | Pending |
-| HTTP-04 | Phase 7 | Pending |
+| SSRF-01 | Phase 7 | Complete |
+| SSRF-02 | Phase 7 | Complete |
+| SSRF-03 | Phase 7 | Complete |
+| HTTP-01 | Phase 7 | Complete |
+| HTTP-02 | Phase 7 | Complete |
+| HTTP-03 | Phase 7 | Complete |
+| HTTP-04 | Phase 7 | Complete |
 | TOOL-01 | Phase 8 | Pending |
 | TOOL-02 | Phase 8 | Pending |
 | TOOL-03 | Phase 8 | Pending |
@@ -110,4 +110,4 @@
 
 ---
 *Requirements defined: 2026-03-01*
-*Last updated: 2026-03-02 — Phase 6 complete (AUTH-01..06, AUTHZ-01..03)*
+*Last updated: 2026-03-02 — Phase 7 complete (SSRF-01..03, HTTP-01..04)*

@@ -14,7 +14,7 @@ Plan: 02 of 02 in current phase — COMPLETE
 Status: Phase 7 complete — next: Phase 8 (Tool+Data hardening)
 Last activity: 2026-03-02 — Completed 07-02-PLAN.md (helmet, CORS allowlist, rate limiting, body limits)
 
-Progress: [██████░░░░] 60%
+Progress: [████████░░] 75%
 
 ## Performance Metrics
 
