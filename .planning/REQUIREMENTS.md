@@ -7,8 +7,8 @@
 
 ### Network Isolation
 
-- [ ] **NET-01**: Serviços internos (capability-registry, journey-designer, orchestrator, resource-registry, ui-component-registry, bff, ops-mock, whisper) não expõem portas para o host no docker-compose
-- [ ] **NET-02**: Apenas serviços front-facing (eng-multi-agent-mcp:3100, eoiw:3200, backend:4600) têm port mappings públicos
+- [x] **NET-01**: Serviços internos (capability-registry, journey-designer, orchestrator, resource-registry, ui-component-registry, bff, ops-mock, whisper) não expõem portas para o host no docker-compose
+- [x] **NET-02**: Apenas serviços front-facing (eng-multi-agent-mcp:3100, eoiw:3200, backend:4600) têm port mappings públicos
 
 ### Authentication
 
@@ -77,8 +77,8 @@
 
 | Requirement | Phase | Status |
 |-------------|-------|--------|
-| NET-01 | Phase 5 | Pending |
-| NET-02 | Phase 5 | Pending |
+| NET-01 | Phase 5 | Complete |
+| NET-02 | Phase 5 | Complete |
 | AUTH-01 | Phase 6 | Pending |
 | AUTH-02 | Phase 6 | Pending |
 | AUTH-03 | Phase 6 | Pending |
@@ -110,4 +110,4 @@
 
 ---
 *Requirements defined: 2026-03-01*
-*Last updated: 2026-03-01 — all 25 requirements mapped to phases 5-8*
+*Last updated: 2026-03-02 — Phase 5 complete (NET-01, NET-02)*

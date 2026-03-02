@@ -94,7 +94,7 @@ Plans:
 **Plans**: 1 plan in 1 wave
 
 Plans:
-- [ ] 05-01-PLAN.md — Remove host port mappings from 8 internal services, keep 3 public bindings (Wave 1)
+- [x] 05-01-PLAN.md — Remove host port mappings from 8 internal services, keep 3 public bindings (Wave 1)
 
 #### Phase 6: Authentication & Authorization
 **Goal**: Every CRUD endpoint on the backend requires a valid JWT, roles are derived from the token (not client headers), and sessions are verified to belong to the requesting user
@@ -158,7 +158,7 @@ v1.1: 5 → 6 → 7 → 8
 | 2. Core Tools | v1.0 | 2/2 | Complete | 2026-02-27 |
 | 3. Handler Refactor | v1.0 | 2/2 | Complete | 2026-02-27 |
 | 4. Quality & Safety | v1.0 | 2/2 | Complete | 2026-02-27 |
-| 5. Network Isolation | v1.1 | 0/1 | Not started | — |
+| 5. Network Isolation | v1.1 | 1/1 | Complete | 2026-03-02 |
 | 6. Authentication & Authorization | v1.1 | 0/TBD | Not started | — |
 | 7. SSRF Prevention & HTTP Security | v1.1 | 0/TBD | Not started | — |
 | 8. Tool Hardening & Data Protection | v1.1 | 0/TBD | Not started | — |
