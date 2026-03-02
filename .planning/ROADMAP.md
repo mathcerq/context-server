@@ -78,7 +78,7 @@ Plans:
 
 ---
 
-### 🚧 v1.1 Security Hardening (In Progress)
+### v1.1 Security Hardening (In Progress)
 
 **Milestone Goal:** Harden the platform against the critical and high findings from the security audit — authenticated endpoints, isolated services, validated inputs, and protected data.
 
@@ -138,11 +138,11 @@ Plans:
   3. A custom `system_prompt` set in an MCP App cannot be used to override safety guardrails — the guardrail text is always appended
   4. Refresh tokens stored in the database are SHA-256 hashes — not plaintext values
   5. A 500 error response in production returns a generic message — the raw `error.message` or stack trace is not visible to the client
-**Plans**: TBD
+**Plans**: 2 plans in 2 waves
 
 Plans:
-- [ ] 08-01: Tool hardening — fuzzy match thresholds, AJV UUID/key patterns, system_prompt guardrails
-- [ ] 08-02: Data protection — refresh token hashing, production error sanitization, secure cookie flag, log redaction
+- [ ] 08-01-PLAN.md — AJV UUID/key pattern constraints + fuzzy match hardening (score threshold, domain filter, ACTIVE-only) + system_prompt safety guardrails (Wave 1)
+- [ ] 08-02-PLAN.md — SHA-256 refresh token hashing + production error sanitization + secure cookie flags + PII log redaction (Wave 2)
 
 ---
 
@@ -161,4 +161,4 @@ v1.1: 5 → 6 → 7 → 8
 | 5. Network Isolation | v1.1 | 1/1 | Complete | 2026-03-02 |
 | 6. Authentication & Authorization | v1.1 | 2/2 | Complete | 2026-03-02 |
 | 7. SSRF Prevention & HTTP Security | v1.1 | 2/2 | Complete | 2026-03-02 |
-| 8. Tool Hardening & Data Protection | v1.1 | 0/TBD | Not started | — |
+| 8. Tool Hardening & Data Protection | v1.1 | 0/2 | Not started | — |
