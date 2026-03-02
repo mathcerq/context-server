@@ -106,11 +106,11 @@ Plans:
   3. A client that sends `x-role: admin` in a request cannot elevate their role above what their JWT claims
   4. Tool handlers forwarding requests to microservices include the user's actual JWT-derived role, not a hardcoded "admin" string
   5. Accessing a session that belongs to a different user returns 403
-**Plans**: TBD
+**Plans**: 2 plans in 2 waves
 
 Plans:
-- [ ] 06-01: Global auth middleware on backend + JWT_SECRET startup guard + seed user enforcement
-- [ ] 06-02: Next.js session verification on API routes and proxy middleware + AUTHZ header hardening in tool handlers + session ownership check
+- [ ] 06-01-PLAN.md — Global JWT middleware + JWT_SECRET fail-fast + seed user guard + V2 auth-04 fix + EOIW session ownership (Wave 1)
+- [ ] 06-02-PLAN.md — Next.js middleware/proxy/API route session guards + tool handler AUTHZ-02 role fix (Wave 2)
 
 #### Phase 7: SSRF Prevention & HTTP Security
 **Goal**: The server cannot be weaponized to probe internal infrastructure, and all HTTP responses carry security headers with sane defaults for body size, CORS, and rate limits
@@ -159,6 +159,6 @@ v1.1: 5 → 6 → 7 → 8
 | 3. Handler Refactor | v1.0 | 2/2 | Complete | 2026-02-27 |
 | 4. Quality & Safety | v1.0 | 2/2 | Complete | 2026-02-27 |
 | 5. Network Isolation | v1.1 | 1/1 | Complete | 2026-03-02 |
-| 6. Authentication & Authorization | v1.1 | 0/TBD | Not started | — |
+| 6. Authentication & Authorization | v1.1 | 0/2 | Not started | — |
 | 7. SSRF Prevention & HTTP Security | v1.1 | 0/TBD | Not started | — |
 | 8. Tool Hardening & Data Protection | v1.1 | 0/TBD | Not started | — |
