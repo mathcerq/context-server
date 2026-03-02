@@ -12,6 +12,7 @@
     "bcryptjs": "^2.4.3",
     "dotenv": "^16.4.7",
     "express": "^4.21.2",
+    "ipaddr.js": "^2.3.0",
     "jsonwebtoken": "^9.0.2",
     "pg": "^8.18.0"
   }
