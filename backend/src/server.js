@@ -3852,6 +3852,18 @@ app.post('/api/v2/mcp-apps/:appId/sessions', async (req, res) => {
     if (auth?.error) return res.status(auth.status).json({ message: auth.error });
     if (auth && auth.appId !== req.params.appId) return res.status(403).json({ message: 'API key not authorized for this app' });
 
+    // If no API key, try Bearer JWT (internal proxy calls)
+    if (!auth) {
+      const authHeader = req.headers.authorization || '';
+      const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7) : null;
+      if (!token) return res.status(401).json({ message: 'Authentication required' });
+      try {
+        req.user = jwt.verify(token, JWT_SECRET);
+      } catch (err) {
+        return res.status(401).json({ message: 'Invalid token' });
+      }
+    }
+
     const { customer_cpf, channel, product_key, journey_code } = req.body;
 
     // Validate app exists
@@ -3918,6 +3930,18 @@ app.post('/api/v2/mcp-apps/:appId/sessions/:sessionId/message', async (req, res)
     if (auth?.error) return res.status(auth.status).json({ message: auth.error });
     if (auth && auth.appId !== req.params.appId) return res.status(403).json({ message: 'API key not authorized for this app' });
 
+    // If no API key, try Bearer JWT (internal proxy calls)
+    if (!auth) {
+      const authHeader = req.headers.authorization || '';
+      const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7) : null;
+      if (!token) return res.status(401).json({ message: 'Authentication required' });
+      try {
+        req.user = jwt.verify(token, JWT_SECRET);
+      } catch (err) {
+        return res.status(401).json({ message: 'Invalid token' });
+      }
+    }
+
     const { message, customerCpf } = req.body;
     if (!message) return res.status(400).json({ message: 'message is required' });
 
@@ -3953,6 +3977,8 @@ app.post('/api/v2/mcp-apps/:appId/sessions/:sessionId/message', async (req, res)
         domainCode: mcpApp.default_domain_code || mcpApp.domain,
         channel: session.channel || 'web',
         productKey: session.context_json?._last_product_key || mcpApp.product_key || 'ALL',
+        userRole: req.user?.studio_role || req.user?.role || 'operator',
+        userId: req.user?.sub || 'mcp-system',
       };
 
       const sessionHints = {};
@@ -4949,6 +4975,18 @@ app.post('/api/v2/mcp-apps/:appId/sessions/:sessionId/actions/:actionKey', async
     const authCheck = await authenticateApiKey(req);
     if (authCheck?.error) return res.status(authCheck.status).json({ message: authCheck.error });
     if (authCheck && authCheck.appId !== req.params.appId) return res.status(403).json({ message: 'API key not authorized for this app' });
+
+    // If no API key, try Bearer JWT (internal proxy calls)
+    if (!authCheck) {
+      const authHeader = req.headers.authorization || '';
+      const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7) : null;
+      if (!token) return res.status(401).json({ message: 'Authentication required' });
+      try {
+        req.user = jwt.verify(token, JWT_SECRET);
+      } catch (err) {
+        return res.status(401).json({ message: 'Invalid token' });
+      }
+    }
 
     const { input } = req.body;
     const { appId, sessionId, actionKey } = req.params;
@@ -5957,6 +5995,17 @@ function formatDuration(session) {
   return m > 0 ? `${m}m ${s}s` : `${s}s`;
 }
 
+// ─── EOIW session ownership check (AUTHZ-03) ──────────────────────────
+function checkSessionOwnership(req, session) {
+  const requestingUserId = req.user?.sub;
+  const requestingRole = req.user?.role || req.user?.studio_role || '';
+  const isPrivileged = ['ADMIN', 'admin', 'SUPERVISOR', 'ops_lead'].includes(requestingRole);
+  if (!isPrivileged && session.agent_id && session.agent_id !== requestingUserId) {
+    return { forbidden: true };
+  }
+  return { forbidden: false };
+}
+
 app.get('/eoiw/sessions', async (req, res) => {
   if (!pool) return res.status(503).json({ message: 'Database not configured' });
   try {
@@ -6037,6 +6086,9 @@ app.get('/eoiw/sessions/:id', async (req, res) => {
     if (!rows[0]) return res.status(404).json({ message: 'Session not found' });
 
     const session = rows[0];
+    const ownership = checkSessionOwnership(req, session);
+    if (ownership.forbidden) return res.status(403).json({ message: 'Access denied: session belongs to another agent' });
+
     const msgCount = await pool.query('SELECT COUNT(*) AS c FROM eoiw_session_messages WHERE session_id = $1', [req.params.id]);
 
     // Enrich with customer details if customer_id exists
@@ -6081,6 +6133,11 @@ app.get('/eoiw/sessions/:id', async (req, res) => {
 app.patch('/eoiw/sessions/:id', async (req, res) => {
   if (!pool) return res.status(503).json({ message: 'Database not configured' });
   try {
+    const sessCheck = await pool.query('SELECT agent_id FROM eoiw_service_sessions WHERE id = $1', [req.params.id]);
+    if (!sessCheck.rows[0]) return res.status(404).json({ message: 'Session not found' });
+    const ownership = checkSessionOwnership(req, sessCheck.rows[0]);
+    if (ownership.forbidden) return res.status(403).json({ message: 'Access denied: session belongs to another agent' });
+
     const fields = [];
     const params = [];
     let idx = 1;
@@ -6112,6 +6169,11 @@ app.patch('/eoiw/sessions/:id', async (req, res) => {
 app.get('/eoiw/sessions/:id/messages', async (req, res) => {
   if (!pool) return res.status(503).json({ message: 'Database not configured' });
   try {
+    const sessCheck = await pool.query('SELECT agent_id FROM eoiw_service_sessions WHERE id = $1', [req.params.id]);
+    if (!sessCheck.rows[0]) return res.status(404).json({ message: 'Session not found' });
+    const ownership = checkSessionOwnership(req, sessCheck.rows[0]);
+    if (ownership.forbidden) return res.status(403).json({ message: 'Access denied: session belongs to another agent' });
+
     const limit = Math.min(Number(req.query.limit) || 100, 500);
     const { rows } = await pool.query(
       'SELECT * FROM eoiw_session_messages WHERE session_id = $1 ORDER BY created_at DESC LIMIT $2',
@@ -6126,6 +6188,11 @@ app.get('/eoiw/sessions/:id/messages', async (req, res) => {
 app.post('/eoiw/sessions/:id/messages', async (req, res) => {
   if (!pool) return res.status(503).json({ message: 'Database not configured' });
   try {
+    const sessCheck = await pool.query('SELECT agent_id FROM eoiw_service_sessions WHERE id = $1', [req.params.id]);
+    if (!sessCheck.rows[0]) return res.status(404).json({ message: 'Session not found' });
+    const ownership = checkSessionOwnership(req, sessCheck.rows[0]);
+    if (ownership.forbidden) return res.status(403).json({ message: 'Access denied: session belongs to another agent' });
+
     const { sender, content, metadata } = req.body;
     if (!sender || !content) return res.status(400).json({ message: 'sender and content are required' });
 
@@ -6142,6 +6209,11 @@ app.post('/eoiw/sessions/:id/messages', async (req, res) => {
 app.get('/eoiw/sessions/:id/events', async (req, res) => {
   if (!pool) return res.status(503).json({ message: 'Database not configured' });
   try {
+    const sessCheck = await pool.query('SELECT agent_id FROM eoiw_service_sessions WHERE id = $1', [req.params.id]);
+    if (!sessCheck.rows[0]) return res.status(404).json({ message: 'Session not found' });
+    const ownership = checkSessionOwnership(req, sessCheck.rows[0]);
+    if (ownership.forbidden) return res.status(403).json({ message: 'Access denied: session belongs to another agent' });
+
     const limit = Math.min(Number(req.query.limit) || 100, 500);
     const { rows } = await pool.query(
       'SELECT * FROM eoiw_session_events WHERE session_id = $1 ORDER BY created_at DESC LIMIT $2',
@@ -6226,6 +6298,8 @@ app.get('/eoiw/sessions/:id/memory-view', async (req, res) => {
     );
     if (!sessRows[0]) return res.status(404).json({ message: 'Session not found' });
     const session = sessRows[0];
+    const ownership = checkSessionOwnership(req, session);
+    if (ownership.forbidden) return res.status(403).json({ message: 'Access denied: session belongs to another agent' });
 
     if (!session.mcp_session_id) {
       return res.json({ flags: [], summary: null, journeyPath: [], lastCapabilities: [] });
@@ -6284,9 +6358,11 @@ app.get('/eoiw/sessions/:id/timeline', async (req, res) => {
   if (!pool) return res.status(503).json({ message: 'Database not configured' });
   try {
     const { rows: sessRows } = await pool.query(
-      'SELECT mcp_session_id FROM eoiw_service_sessions WHERE id = $1', [req.params.id]
+      'SELECT agent_id, mcp_session_id FROM eoiw_service_sessions WHERE id = $1', [req.params.id]
     );
     if (!sessRows[0]) return res.status(404).json({ message: 'Session not found' });
+    const ownership = checkSessionOwnership(req, sessRows[0]);
+    if (ownership.forbidden) return res.status(403).json({ message: 'Access denied: session belongs to another agent' });
 
     if (!sessRows[0].mcp_session_id) {
       return res.json({ items: [], total: 0 });
@@ -6340,9 +6416,11 @@ app.post('/eoiw/sessions/:id/notes', async (req, res) => {
   if (!pool) return res.status(503).json({ message: 'Database not configured' });
   try {
     const { rows: sessRows } = await pool.query(
-      'SELECT mcp_session_id, customer_id FROM eoiw_service_sessions WHERE id = $1', [req.params.id]
+      'SELECT agent_id, mcp_session_id, customer_id FROM eoiw_service_sessions WHERE id = $1', [req.params.id]
     );
     if (!sessRows[0]) return res.status(404).json({ message: 'Session not found' });
+    const ownership = checkSessionOwnership(req, sessRows[0]);
+    if (ownership.forbidden) return res.status(403).json({ message: 'Access denied: session belongs to another agent' });
 
     const { content, category } = req.body;
     if (!content || !content.trim()) return res.status(400).json({ message: 'content is required' });
@@ -6391,9 +6469,11 @@ app.get('/eoiw/sessions/:id/notes', async (req, res) => {
   if (!pool) return res.status(503).json({ message: 'Database not configured' });
   try {
     const { rows: sessRows } = await pool.query(
-      'SELECT mcp_session_id FROM eoiw_service_sessions WHERE id = $1', [req.params.id]
+      'SELECT agent_id, mcp_session_id FROM eoiw_service_sessions WHERE id = $1', [req.params.id]
     );
     if (!sessRows[0]) return res.status(404).json({ message: 'Session not found' });
+    const ownership = checkSessionOwnership(req, sessRows[0]);
+    if (ownership.forbidden) return res.status(403).json({ message: 'Access denied: session belongs to another agent' });
 
     // Get notes from operational events
     const mcpSessionId = sessRows[0].mcp_session_id;
@@ -6496,6 +6576,8 @@ app.post('/eoiw/sessions/:id/mcp-link', async (req, res) => {
     const { rows: sessRows } = await pool.query('SELECT * FROM eoiw_service_sessions WHERE id = $1', [req.params.id]);
     if (!sessRows[0]) return res.status(404).json({ message: 'Session not found' });
     const session = sessRows[0];
+    const ownership = checkSessionOwnership(req, session);
+    if (ownership.forbidden) return res.status(403).json({ message: 'Access denied: session belongs to another agent' });
 
     // Already linked? Check if journey needs to be auto-linked, then return
     if (session.mcp_session_id && session.mcp_app_id) {
