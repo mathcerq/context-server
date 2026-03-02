@@ -5,16 +5,16 @@
 See: .planning/PROJECT.md (updated 2026-03-01)
 
 **Core value:** Sistema seguro — endpoints autenticados, serviços isolados, inputs validados, dados protegidos.
-**Current focus:** Milestone v1.1 Security Hardening — Phase 7 in progress (SSRF guard done, HTTP hardening next).
+**Current focus:** Milestone v1.1 Security Hardening — Phase 7 COMPLETE; next Phase 8 (Tool+Data hardening).
 
 ## Current Position
 
-Phase: 7 of 8 (SSRF+HTTP hardening) — In progress
-Plan: 01 of 02 in current phase — COMPLETE
-Status: In progress — next: Phase 7 Plan 02 (HTTP security headers, CORS, rate limiting, body limits)
-Last activity: 2026-03-02 — Completed 07-01-PLAN.md (SSRF validator, three endpoint guards)
+Phase: 7 of 8 (SSRF+HTTP hardening) — COMPLETE
+Plan: 02 of 02 in current phase — COMPLETE
+Status: Phase 7 complete — next: Phase 8 (Tool+Data hardening)
+Last activity: 2026-03-02 — Completed 07-02-PLAN.md (helmet, CORS allowlist, rate limiting, body limits)
 
-Progress: [█████░░░░░] 50%
+Progress: [██████░░░░] 60%
 
 ## Performance Metrics
 
@@ -52,6 +52,11 @@ Recent decisions affecting current work:
 - [07-01]: new URL().hostname returns [::1] with brackets for IPv6 literals -- must strip before ipaddr.parse()
 - [07-01]: Relative URLs (starting with /) bypass SSRF validation in /execute -- resolve to server-controlled EXECUTION_BASE_URL
 - [07-01]: SSRF validator fails closed on DNS error -- unresolvable hostnames return 400, not 200
+- [07-02]: cors() allowlist not wildcard -- ALLOWED_ORIGINS env var; absent = deny all browser Origins (fails closed)
+- [07-02]: No trust proxy -- backend has no reverse proxy; rate limiter counts by req.ip directly from socket
+- [07-02]: helmet() defaults kept -- CSP headers harmless on pure JSON API server; no config overrides needed
+- [07-02]: crudLimiter on /api/ prefix via app.use('/api/', crudLimiter) after requireJwt; llmLimiter (20/min) takes precedence over crudLimiter (100/min) on message endpoint
+- [07-02]: express-rate-limit v8 uses `limit` field; standardHeaders: 'draft-7' for RateLimit-* headers
 
 ### Key Artifacts from v1.0
 
@@ -71,11 +76,12 @@ None.
 
 - [VPS-deploy]: Backend will refuse to start unless JWT_SECRET is set in /opt/context-server/.env on VPS
 - [VPS-deploy]: Next.js (eng-multi-agent-mcp) also requires JWT_SECRET in /opt/context-server/.env on VPS (added by 06-02)
+- [VPS-deploy]: ALLOWED_ORIGINS must be set in /opt/context-server/.env on VPS with production origins (added by 07-02); without it, cors() denies ALL browser requests and both UIs break
 - [VPS-cleanup]: PM2 eoiw process still running on VPS (port 3200) — conflicts with Docker container on redeploy; should be permanently removed
 - [Next.js-CVE]: CVE-2025-29927 (x-middleware-subrequest bypass) still present on Next.js 14.2.15 -- middleware is defense-in-depth only; real gate is backend requireJwt; upgrade to 14.2.25+ deferred
 
 ## Session Continuity
 
 Last session: 2026-03-02
-Stopped at: Completed 07-01-PLAN.md — SSRF validator created; three endpoints guarded (test-connection, api-catalog/discover, /execute)
+Stopped at: Completed 07-02-PLAN.md — helmet, cors allowlist, rate limiting (auth/LLM/CRUD), body size limits; Phase 7 fully complete
 Resume file: None
