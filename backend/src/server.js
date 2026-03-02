@@ -371,6 +371,31 @@ app.use(cors({
 // ─── Body size limit (default 100KB) ─────────────────────────────────
 app.use(express.json({ limit: '100kb' }));
 
+// ─── Rate limiting ───────────────────────────────────────────────────
+const authLimiter = rateLimit({
+  windowMs: 60 * 1000,        // 1 minute
+  limit: 5,                    // max 5 per window
+  standardHeaders: 'draft-7',  // RateLimit-* headers
+  legacyHeaders: false,
+  message: { message: 'Too many login attempts, please try again in 1 minute' },
+});
+
+const llmLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  limit: 20,
+  standardHeaders: 'draft-7',
+  legacyHeaders: false,
+  message: { message: 'Rate limit exceeded for message endpoint' },
+});
+
+const crudLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  limit: 100,
+  standardHeaders: 'draft-7',
+  legacyHeaders: false,
+  message: { message: 'Rate limit exceeded' },
+});
+
 // ─── Global JWT authentication ────────────────────────────────────────
 const PUBLIC_PATHS = new Set([
   '/auth/login',
@@ -412,6 +437,7 @@ function requireJwt(req, res, next) {
 }
 
 app.use(requireJwt);
+app.use('/api/', crudLimiter);
 
 // ─── Proxy external service paths to ops-mock ────────────────────────────
 // The capability-registry calls http://backend:4000/api/crm/... etc.
@@ -3937,7 +3963,7 @@ app.post('/api/v2/mcp-apps/:appId/sessions', async (req, res) => {
 
 // ─── V2 Message: intent → journey → capabilities → UI resolve → response ────
 
-app.post('/api/v2/mcp-apps/:appId/sessions/:sessionId/message', async (req, res) => {
+app.post('/api/v2/mcp-apps/:appId/sessions/:sessionId/message', llmLimiter, async (req, res) => {
   const err = ensureDb(res); if (err) return err;
   try {
     // API key auth for external access
@@ -6798,7 +6824,7 @@ app.delete('/api/users/:id', async (req, res) => {
 
 // ─── EOIW Auth Routes ───────────────────────────────────────────────────────
 
-app.post('/auth/login', async (req, res) => {
+app.post('/auth/login', authLimiter, async (req, res) => {
   if (!pool) return res.status(503).json({ message: 'Database not configured' });
 
   try {
