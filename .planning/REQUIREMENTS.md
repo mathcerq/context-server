@@ -12,18 +12,18 @@
 
 ### Authentication
 
-- [ ] **AUTH-01**: Backend tem auth middleware global — todos endpoints CRUD requerem JWT válido (exceto /auth/login, /auth/refresh, /health)
-- [ ] **AUTH-02**: JWT_SECRET não tem fallback hardcoded — servidor falha ao iniciar se env var não estiver setada
-- [ ] **AUTH-03**: Seed users são desabilitados em produção ou exigem troca de senha no primeiro login
-- [ ] **AUTH-04**: authenticateApiKey rejeita requests sem x-api-key em endpoints públicos (não retorna null como "success")
-- [ ] **AUTH-05**: Next.js API routes (branding, domains, upload) verificam session cookie antes de proxiar para backend
-- [ ] **AUTH-06**: Next.js middleware verifica session em rotas /api/proxy/* (não pula todas as /api/*)
+- [x] **AUTH-01**: Backend tem auth middleware global — todos endpoints CRUD requerem JWT válido (exceto /auth/login, /auth/refresh, /health)
+- [x] **AUTH-02**: JWT_SECRET não tem fallback hardcoded — servidor falha ao iniciar se env var não estiver setada
+- [x] **AUTH-03**: Seed users são desabilitados em produção ou exigem troca de senha no primeiro login
+- [x] **AUTH-04**: authenticateApiKey rejeita requests sem x-api-key em endpoints públicos (não retorna null como "success")
+- [x] **AUTH-05**: Next.js API routes (branding, domains, upload) verificam session cookie antes de proxiar para backend
+- [x] **AUTH-06**: Next.js middleware verifica session em rotas /api/proxy/* (não pula todas as /api/*)
 
 ### Authorization
 
-- [ ] **AUTHZ-01**: Proxy Next.js usa role do JWT (não aceita x-role do cliente) — `headers.set('x-role', userRole)` sem fallback para header do request
-- [ ] **AUTHZ-02**: Tool handlers passam o role real do usuário nos headers inter-serviço (não hardcodam x-role: admin)
-- [ ] **AUTHZ-03**: Endpoints de session (MCP e EOIW) verificam que o usuário autenticado é dono da session
+- [x] **AUTHZ-01**: Proxy Next.js usa role do JWT (não aceita x-role do cliente) — `headers.set('x-role', userRole)` sem fallback para header do request
+- [x] **AUTHZ-02**: Tool handlers passam o role real do usuário nos headers inter-serviço (não hardcodam x-role: admin)
+- [x] **AUTHZ-03**: Endpoints de session (MCP e EOIW) verificam que o usuário autenticado é dono da session
 
 ### SSRF Prevention
 
@@ -79,15 +79,15 @@
 |-------------|-------|--------|
 | NET-01 | Phase 5 | Complete |
 | NET-02 | Phase 5 | Complete |
-| AUTH-01 | Phase 6 | Pending |
-| AUTH-02 | Phase 6 | Pending |
-| AUTH-03 | Phase 6 | Pending |
-| AUTH-04 | Phase 6 | Pending |
-| AUTH-05 | Phase 6 | Pending |
-| AUTH-06 | Phase 6 | Pending |
-| AUTHZ-01 | Phase 6 | Pending |
-| AUTHZ-02 | Phase 6 | Pending |
-| AUTHZ-03 | Phase 6 | Pending |
+| AUTH-01 | Phase 6 | Complete |
+| AUTH-02 | Phase 6 | Complete |
+| AUTH-03 | Phase 6 | Complete |
+| AUTH-04 | Phase 6 | Complete |
+| AUTH-05 | Phase 6 | Complete |
+| AUTH-06 | Phase 6 | Complete |
+| AUTHZ-01 | Phase 6 | Complete |
+| AUTHZ-02 | Phase 6 | Complete |
+| AUTHZ-03 | Phase 6 | Complete |
 | SSRF-01 | Phase 7 | Pending |
 | SSRF-02 | Phase 7 | Pending |
 | SSRF-03 | Phase 7 | Pending |
@@ -110,4 +110,4 @@
 
 ---
 *Requirements defined: 2026-03-01*
-*Last updated: 2026-03-02 — Phase 5 complete (NET-01, NET-02)*
+*Last updated: 2026-03-02 — Phase 6 complete (AUTH-01..06, AUTHZ-01..03)*
