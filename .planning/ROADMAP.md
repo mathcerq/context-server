@@ -1,17 +1,14 @@
-# Roadmap: Buddy Platform — Core Tools Architecture
+# Roadmap: Buddy Platform
 
-## Overview
+## Milestones
 
-Transform the EOIW V2 message pipeline from prompt-driven to tool-driven by building the agentic infrastructure bottom-up: foundation first (callLLMWithTools + registry + executor), then the six discovery/action tools the LLM will call, then the handler refactor that replaces static prompt injection with live tool-calling, and finally quality and safety hardening. Each phase delivers a verifiable capability before the next depends on it.
+- ✅ **v1.0 Core Tools Architecture** — Phases 1-4 (shipped 2026-02-27)
+- 🚧 **v1.1 Security Hardening** — Phases 5-8 (in progress)
 
 ## Phases
 
-- [x] **Phase 1: Foundation** - Build callLLMWithTools, agentic loop, tool registry, and tool executor
-- [x] **Phase 2: Core Tools** - Implement all six LLM-callable tools backed by existing microservice APIs
-- [x] **Phase 3: Handler Refactor** - Replace prompt-driven V2 handler with tool-driven pipeline using feature flag
-- [x] **Phase 4: Quality & Safety** - Add input validation, prompt injection sanitization, audit trail, and regression fixtures
-
-## Phase Details
+<details>
+<summary>✅ v1.0 Core Tools Architecture (Phases 1-4) — SHIPPED 2026-02-27</summary>
 
 ### Phase 1: Foundation
 **Goal**: The agentic infrastructure exists and the LLM can make tool calls through a safe loop
@@ -77,14 +74,91 @@ Plans:
 - [x] 04-01-PLAN.md — AJV input validation in executor.js + prompt injection sanitization in loop.js (Wave 1)
 - [x] 04-02-PLAN.md — Tool call audit trail in server.js + regression test suite with node:test (Wave 2)
 
+</details>
+
+---
+
+### 🚧 v1.1 Security Hardening (In Progress)
+
+**Milestone Goal:** Harden the platform against the critical and high findings from the security audit — authenticated endpoints, isolated services, validated inputs, and protected data.
+
+#### Phase 5: Network Isolation
+**Goal**: Internal microservices are unreachable from the host and the public internet — only the three front-facing services have exposed ports
+**Depends on**: Phase 4
+**Requirements**: NET-01, NET-02
+**Success Criteria** (what must be TRUE):
+  1. Running `docker compose ps` shows no published ports for capability-registry, journey-designer, orchestrator, resource-registry, ui-component-registry, bff, ops-mock, or whisper
+  2. Attempting to connect to an internal service port from the host machine (e.g., `curl localhost:3300`) is refused
+  3. The three public services (eng-multi-agent-mcp:3100, eoiw:3200, backend:4600) remain reachable from the host
+  4. Inter-service communication within Docker compose continues to work (backend can still call capability-registry, etc.)
+**Plans**: TBD
+
+Plans:
+- [ ] 05-01: Remove host port mappings from internal services in docker-compose.yml
+
+#### Phase 6: Authentication & Authorization
+**Goal**: Every CRUD endpoint on the backend requires a valid JWT, roles are derived from the token (not client headers), and sessions are verified to belong to the requesting user
+**Depends on**: Phase 5
+**Requirements**: AUTH-01, AUTH-02, AUTH-03, AUTH-04, AUTH-05, AUTH-06, AUTHZ-01, AUTHZ-02, AUTHZ-03
+**Success Criteria** (what must be TRUE):
+  1. Calling any CRUD endpoint without a JWT (or with an invalid token) returns 401 — not a 200 or unhandled error
+  2. Starting the backend server without JWT_SECRET set in the environment causes the process to exit with a clear error before accepting any requests
+  3. A client that sends `x-role: admin` in a request cannot elevate their role above what their JWT claims
+  4. Tool handlers forwarding requests to microservices include the user's actual JWT-derived role, not a hardcoded "admin" string
+  5. Accessing a session that belongs to a different user returns 403
+**Plans**: TBD
+
+Plans:
+- [ ] 06-01: Global auth middleware on backend + JWT_SECRET startup guard + seed user enforcement
+- [ ] 06-02: Next.js session verification on API routes and proxy middleware + AUTHZ header hardening in tool handlers + session ownership check
+
+#### Phase 7: SSRF Prevention & HTTP Security
+**Goal**: The server cannot be weaponized to probe internal infrastructure, and all HTTP responses carry security headers with sane defaults for body size, CORS, and rate limits
+**Depends on**: Phase 6
+**Requirements**: SSRF-01, SSRF-02, SSRF-03, HTTP-01, HTTP-02, HTTP-03, HTTP-04
+**Success Criteria** (what must be TRUE):
+  1. Submitting a private IP (e.g., `http://10.0.0.1`, `http://192.168.1.1`) or Docker hostname to `/api/test-connection` returns a validation error, not a connection attempt
+  2. The same URL validation applies to `/api/api-catalog/discover` and CapabilityRegistry `/execute` endpoints
+  3. Every backend response includes security headers — `X-Content-Type-Options`, `X-Frame-Options`, `Strict-Transport-Security`
+  4. The CORS header on `/api/v2/message` and other endpoints reflects a specific origin allowlist, not `*`
+  5. Sending 6 login attempts in one minute from the same IP is blocked on the 6th request with 429
+**Plans**: TBD
+
+Plans:
+- [ ] 07-01: SSRF URL validator utility + apply to test-connection, api-catalog/discover, and CapabilityRegistry /execute
+- [ ] 07-02: helmet + CORS allowlist + rate limiting + express.json size limits on backend
+
+#### Phase 8: Tool Hardening & Data Protection
+**Goal**: Agentic tool inputs are constrained by format patterns, custom prompts cannot override safety guardrails, and sensitive data is hashed, redacted, and kept out of error responses
+**Depends on**: Phase 7
+**Requirements**: TOOL-01, TOOL-02, TOOL-03, DATA-01, DATA-02, DATA-03, DATA-04
+**Success Criteria** (what must be TRUE):
+  1. Fuzzy-matching a capability key with a score below 3, from the wrong app domain, or against a DRAFT capability returns no match — not a wrong capability execution
+  2. Passing a malformed UUID as `journey_id` or `session_id` to a tool is rejected by AJV validation before the handler runs
+  3. A custom `system_prompt` set in an MCP App cannot be used to override safety guardrails — the guardrail text is always appended
+  4. Refresh tokens stored in the database are SHA-256 hashes — not plaintext values
+  5. A 500 error response in production returns a generic message — the raw `error.message` or stack trace is not visible to the client
+**Plans**: TBD
+
+Plans:
+- [ ] 08-01: Tool hardening — fuzzy match thresholds, AJV UUID/key patterns, system_prompt guardrails
+- [ ] 08-02: Data protection — refresh token hashing, production error sanitization, secure cookie flag, log redaction
+
+---
+
 ## Progress
 
 **Execution Order:**
-Phases execute in numeric order: 1 -> 2 -> 3 -> 4
+v1.0: 1 → 2 → 3 → 4 (complete)
+v1.1: 5 → 6 → 7 → 8
 
-| Phase | Plans Complete | Status | Completed |
-|-------|----------------|--------|-----------|
-| 1. Foundation | 2/2 | Complete | 2026-02-27 |
-| 2. Core Tools | 2/2 | Complete | 2026-02-27 |
-| 3. Handler Refactor | 2/2 | Complete | 2026-02-27 |
-| 4. Quality & Safety | 2/2 | Complete | 2026-02-27 |
+| Phase | Milestone | Plans Complete | Status | Completed |
+|-------|-----------|----------------|--------|-----------|
+| 1. Foundation | v1.0 | 2/2 | Complete | 2026-02-27 |
+| 2. Core Tools | v1.0 | 2/2 | Complete | 2026-02-27 |
+| 3. Handler Refactor | v1.0 | 2/2 | Complete | 2026-02-27 |
+| 4. Quality & Safety | v1.0 | 2/2 | Complete | 2026-02-27 |
+| 5. Network Isolation | v1.1 | 0/TBD | Not started | — |
+| 6. Authentication & Authorization | v1.1 | 0/TBD | Not started | — |
+| 7. SSRF Prevention & HTTP Security | v1.1 | 0/TBD | Not started | — |
+| 8. Tool Hardening & Data Protection | v1.1 | 0/TBD | Not started | — |
