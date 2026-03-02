@@ -5,16 +5,16 @@
 See: .planning/PROJECT.md (updated 2026-03-01)
 
 **Core value:** Sistema seguro — endpoints autenticados, serviços isolados, inputs validados, dados protegidos.
-**Current focus:** Milestone v1.1 Security Hardening — Phase 7 COMPLETE; next Phase 8 (Tool+Data hardening).
+**Current focus:** Milestone v1.1 Security Hardening — ALL PHASES COMPLETE.
 
 ## Current Position
 
-Phase: 8 of 8 (Tool+Data hardening) — In progress
-Plan: 01 of 02 in current phase — COMPLETE
-Status: In progress — next: Phase 08-02 (DATA hardening: refresh token hash, error sanitization, PII redaction)
-Last activity: 2026-03-02 — Completed 08-01-PLAN.md (AJV pattern constraints, fuzzy match hardening, safety guardrails)
+Phase: 8 of 8 (Tool+Data hardening) — COMPLETE
+Plan: 02 of 02 in current phase — COMPLETE
+Status: Milestone v1.1 COMPLETE — all 8 phases executed
+Last activity: 2026-03-02 — Completed 08-02-PLAN.md (SHA-256 refresh token hashing, safeError production error sanitization, secure cookie flags, PII redaction)
 
-Progress: [█████████░] 87%
+Progress: [██████████] 100%
 
 ## Performance Metrics
 
@@ -61,6 +61,10 @@ Recent decisions affecting current work:
 - [08-01]: Domain filter in fuzzy match is conditional (only applied when domainCode non-null) — NULL comparison in SQL would match zero rows
 - [08-01]: Fuzzy match score threshold = 3 — requires >=1 key-term match (2pts) + 1 display-name match (1pt), preventing single-term accidental redirects
 - [08-01]: SAFETY_GUARDRAILS uses ID:b7f3a1c2 tag — prevents social-engineering of the separator by operators with malicious system_prompt
+- [08-02]: Existing plaintext sessions invalidated on deploy — forces re-login, acceptable for a security fix
+- [08-02]: safeError() uses NODE_ENV=production gate — Docker must set this env var; defaults to development behavior if absent (does NOT fail closed)
+- [08-02]: redactSensitive() duplicated in server.js and execute_capability.js — avoids import complexity in monolithic server.js
+- [08-02]: NODE_ENV=production must be added to /opt/context-server/.env on VPS for safeError() protection to take effect
 
 ### Key Artifacts from v1.0
 
@@ -81,11 +85,12 @@ None.
 - [VPS-deploy]: Backend will refuse to start unless JWT_SECRET is set in /opt/context-server/.env on VPS
 - [VPS-deploy]: Next.js (eng-multi-agent-mcp) also requires JWT_SECRET in /opt/context-server/.env on VPS (added by 06-02)
 - [VPS-deploy]: ALLOWED_ORIGINS must be set in /opt/context-server/.env on VPS with production origins (added by 07-02); without it, cors() denies ALL browser requests and both UIs break
+- [VPS-deploy]: NODE_ENV=production must be set in /opt/context-server/.env on VPS (added by 08-02); without it, safeError() will leak error.message in production responses
 - [VPS-cleanup]: PM2 eoiw process still running on VPS (port 3200) — conflicts with Docker container on redeploy; should be permanently removed
 - [Next.js-CVE]: CVE-2025-29927 (x-middleware-subrequest bypass) still present on Next.js 14.2.15 -- middleware is defense-in-depth only; real gate is backend requireJwt; upgrade to 14.2.25+ deferred
 
 ## Session Continuity
 
-Last session: 2026-03-02T13:41:58Z
-Stopped at: Completed 08-01-PLAN.md — AJV pattern constraints (TOOL-02), fuzzy match hardening (TOOL-01), safety guardrails (TOOL-03)
+Last session: 2026-03-02T13:50:13Z
+Stopped at: Completed 08-02-PLAN.md — SHA-256 refresh token hashing (DATA-01), safeError production error sanitization (DATA-02), secure cookie flags (DATA-03), PII redaction (DATA-04)
 Resume file: None
