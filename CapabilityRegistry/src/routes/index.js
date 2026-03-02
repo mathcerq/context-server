@@ -1,6 +1,7 @@
 import express from 'express';
 import pool from '../db.js';
 import { headerActor, headerRole, maskByPolicy, parsePagination } from '../helpers.js';
+import { validateSsrfUrl } from '../lib/ssrf-validator.js';
 
 const router = express.Router();
 
@@ -419,6 +420,43 @@ async function publishVersionHandler(req, res) {
 router.post('/capabilities/:capabilityKey/versions/:version/publish', publishVersionHandler);
 router.post('/capabilities/:capabilityKey/versions/:version\\:publish', publishVersionHandler);
 
+// Unpublish (revert to DRAFT)
+async function unpublishVersionHandler(req, res) {
+  if (!(await requirePermission(req, res, 'capability:publish'))) return;
+
+  const target = await pool.query(
+    `
+      SELECT cv.capability_version_id, cv.capability_id, cv.status, cv.version
+      FROM capability_versions cv
+      JOIN capabilities c ON c.capability_id = cv.capability_id
+      WHERE c.capability_key = $1 AND cv.version = $2
+    `,
+    [req.params.capabilityKey, req.params.version]
+  );
+
+  if (!target.rowCount) return res.status(404).json({ message: 'Capability version not found' });
+
+  const row = target.rows[0];
+  if (row.status !== 'ACTIVE') return res.status(400).json({ message: 'Only ACTIVE versions can be unpublished' });
+
+  await pool.query('UPDATE capability_versions SET status = $2 WHERE capability_version_id = $1', [row.capability_version_id, 'DRAFT']);
+  await pool.query('DELETE FROM capability_active_version WHERE capability_version_id = $1', [row.capability_version_id]);
+
+  const actor = headerActor(req);
+  await logAudit({
+    ...actor,
+    action: 'version.unpublish',
+    entityType: 'capability_version',
+    entityId: row.capability_version_id,
+    metadata: { capability_key: req.params.capabilityKey, version: req.params.version }
+  });
+
+  return res.json({ message: 'Version reverted to DRAFT', capability_key: req.params.capabilityKey, version: req.params.version, status: 'DRAFT' });
+}
+
+router.post('/capabilities/:capabilityKey/versions/:version/unpublish', unpublishVersionHandler);
+router.post('/capabilities/:capabilityKey/versions/:version\\:unpublish', unpublishVersionHandler);
+
 router.post('/execute', async (req, res) => {
   try {
     if (!(await requirePermission(req, res, 'capability:execute'))) return;
@@ -452,6 +490,16 @@ router.post('/execute', async (req, res) => {
          JOIN capabilities c ON c.capability_id = cv.capability_id
          JOIN capability_active_version cav ON cav.capability_version_id = cv.capability_version_id
          WHERE c.capability_key = $1`,
+        [capability_key]
+      );
+    }
+    // Fallback: if no active version, try the latest DRAFT (allows testing before publishing)
+    if (!capabilityVersion || !capabilityVersion.rowCount) {
+      capabilityVersion = await pool.query(
+        `SELECT cv.* FROM capability_versions cv
+         JOIN capabilities c ON c.capability_id = cv.capability_id
+         WHERE c.capability_key = $1
+         ORDER BY cv.created_at DESC LIMIT 1`,
         [capability_key]
       );
     }
@@ -500,6 +548,20 @@ router.post('/execute', async (req, res) => {
         let endpoint = row.execution_config_json?.endpoint;
         const method = (row.execution_config_json?.method || 'POST').toUpperCase();
         if (!endpoint) throw new Error('execution_config_json.endpoint is required for HTTP execution');
+
+        // SSRF validation — only for absolute URLs; relative paths (/) resolve to
+        // EXECUTION_BASE_URL which is a server-controlled env var, so they are safe.
+        if (!endpoint.startsWith('/')) {
+          try {
+            await validateSsrfUrl(endpoint);
+          } catch (ssrfErr) {
+            return res.status(ssrfErr.status || 400).json({
+              message: `SSRF validation failed for endpoint: ${ssrfErr.message}`,
+              execution_id: executionId,
+              status: 'FAILED'
+            });
+          }
+        }
 
         // Interpolate :param and {param} placeholders with values from input_json
         const usedKeys = new Set();

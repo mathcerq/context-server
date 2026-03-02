@@ -9,6 +9,7 @@ import { agenticLoop } from './tools/loop.js';
 import { toolSchemas } from './tools/registry.js';
 import { executeTool } from './tools/executor.js';
 import { buildToolDrivenSystemPrompt } from './tools/prompt-builder.js';
+import { validateSsrfUrl } from './lib/ssrf-validator.js';
 
 dotenv.config();
 
@@ -2638,6 +2639,12 @@ app.post('/api/test-connection', async (req, res) => {
   try {
     const { url, method = 'GET', authType, authRef, resourceType, connection } = req.body;
     if (!url) return res.status(400).json({ message: 'url is required' });
+
+    try {
+      await validateSsrfUrl(url);
+    } catch (e) {
+      return res.status(e.status || 400).json({ message: e.message });
+    }
 
     const headers = {};
     if (authType === 'JWT' && authRef) headers['Authorization'] = `Bearer ${authRef}`;
@@ -5827,6 +5834,12 @@ app.post('/api/api-catalog/discover', async (req, res) => {
   try {
     const { url } = req.body;
     if (!url) return res.status(400).json({ message: 'url is required' });
+
+    try {
+      await validateSsrfUrl(url);
+    } catch (e) {
+      return res.status(e.status || 400).json({ message: e.message });
+    }
 
     const baseUrl = url.replace(/\/+$/, '');
     const specPaths = ['/openapi.json', '/swagger.json', '/api-docs', '/docs/openapi.json', '/v3/api-docs'];
