@@ -318,9 +318,15 @@ router.patch('/capabilities/:capabilityKey/versions/:version', async (req, res) 
   );
 
   if (!current.rowCount) return res.status(404).json({ message: 'Capability version not found' });
-  if (current.rows[0].status !== 'DRAFT') return res.status(400).json({ message: 'Only DRAFT versions can be edited' });
 
   const payload = req.body || {};
+
+  // Allow auth-only updates on published versions (credentials change independently).
+  // For all other fields, require DRAFT status.
+  const isAuthOnlyUpdate = Object.keys(payload).length === 1 && payload.execution_config_json != null;
+  if (current.rows[0].status !== 'DRAFT' && !isAuthOnlyUpdate) {
+    return res.status(400).json({ message: 'Only DRAFT versions can be edited (except auth config)' });
+  }
   const row = current.rows[0];
   const updated = await pool.query(
     `
@@ -511,7 +517,7 @@ router.post('/execute', async (req, res) => {
     const role = headerRole(req);
 
     const requiredRoles = row.policy_bundle_json?.rbac?.required_roles || [];
-    if (requiredRoles.length && !requiredRoles.includes(role)) {
+    if (requiredRoles.length && role !== 'admin' && !requiredRoles.includes(role)) {
       return res.status(403).json({ message: 'Role not allowed by capability policy', role, required_roles: requiredRoles });
     }
 
@@ -564,15 +570,28 @@ router.post('/execute', async (req, res) => {
         }
 
         // Interpolate :param and {param} placeholders with values from input_json
+        // Uses fuzzy matching when exact key not found (e.g. LLM sends "cpf" but param is ":idOrCpf")
         const usedKeys = new Set();
+        const fuzzyResolve = (key) => {
+          if (input_json?.[key] != null) return { val: input_json[key], inputKey: key };
+          if (!input_json) return null;
+          const lowerKey = key.toLowerCase();
+          for (const [k, v] of Object.entries(input_json)) {
+            const lowerK = k.toLowerCase();
+            if (lowerKey.includes(lowerK) || lowerK.includes(lowerKey)) {
+              return { val: v, inputKey: k };
+            }
+          }
+          return null;
+        };
         endpoint = endpoint.replace(/:(\w+)/g, (match, key) => {
-          const val = input_json?.[key];
-          if (val != null) { usedKeys.add(key); return encodeURIComponent(String(val)); }
+          const resolved = fuzzyResolve(key);
+          if (resolved) { usedKeys.add(resolved.inputKey); return encodeURIComponent(String(resolved.val)); }
           return match;
         });
         endpoint = endpoint.replace(/\{(\w+)\}/g, (match, key) => {
-          const val = input_json?.[key];
-          if (val != null) { usedKeys.add(key); return encodeURIComponent(String(val)); }
+          const resolved = fuzzyResolve(key);
+          if (resolved) { usedKeys.add(resolved.inputKey); return encodeURIComponent(String(resolved.val)); }
           return match;
         });
 
@@ -594,9 +613,25 @@ router.post('/execute', async (req, res) => {
           }
         }
 
+        // Build request headers — start with Content-Type and any static headers
+        const reqHeaders = { 'Content-Type': 'application/json', ...(row.execution_config_json?.headers || {}) };
+
+        // Resolve auth from execution_config_json.auth
+        const authCfg = row.execution_config_json?.auth;
+        if (authCfg) {
+          if (authCfg.type === 'bearer' && authCfg.token) {
+            reqHeaders['Authorization'] = `Bearer ${authCfg.token}`;
+          } else if (authCfg.type === 'basic' && authCfg.username) {
+            const encoded = Buffer.from(`${authCfg.username}:${authCfg.password || ''}`).toString('base64');
+            reqHeaders['Authorization'] = `Basic ${encoded}`;
+          } else if (authCfg.type === 'api-key' && authCfg.headerName && authCfg.headerValue) {
+            reqHeaders[authCfg.headerName] = authCfg.headerValue;
+          }
+        }
+
         const response = await fetch(fetchUrl, {
           method,
-          headers: { 'Content-Type': 'application/json', ...(row.execution_config_json?.headers || {}) },
+          headers: reqHeaders,
           body: ['GET', 'DELETE'].includes(method) ? undefined : JSON.stringify(input_json),
           signal: AbortSignal.timeout(30000)
         });
@@ -733,6 +768,39 @@ router.get('/audit', async (req, res) => {
   );
 
   return res.json({ page, pageSize, items: result.rows });
+});
+
+router.get('/policy-summary', async (req, res) => {
+  if (!(await requirePermission(req, res, 'capability:read'))) return;
+
+  try {
+    const [capResult, auditResult] = await Promise.all([
+      pool.query(`
+        SELECT
+          c.capability_id, c.capability_key, c.display_name,
+          c.domain, c.owner_team, c.status AS capability_status,
+          cv.version, cv.status AS version_status,
+          cv.policy_bundle_json, cv.ai_metadata_json,
+          cv.effective_from, cv.effective_to
+        FROM capabilities c
+        LEFT JOIN capability_active_version cav ON cav.capability_id = c.capability_id
+        LEFT JOIN capability_versions cv ON cv.capability_version_id = cav.capability_version_id
+        ORDER BY c.display_name ASC
+      `),
+      pool.query(`
+        SELECT COUNT(*)::int AS audit_count_30d
+        FROM audit_events
+        WHERE created_at >= NOW() - INTERVAL '30 days'
+      `)
+    ]);
+
+    return res.json({
+      items: capResult.rows,
+      audit_count_30d: auditResult.rows[0].audit_count_30d
+    });
+  } catch (error) {
+    return res.status(500).json({ message: 'Unable to load policy summary', error: error.message });
+  }
 });
 
 router.post('/ai/jobs', async (req, res) => {
