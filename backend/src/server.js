@@ -6502,45 +6502,105 @@ app.post('/api/api-catalog/discover', async (req, res) => {
       return res.status(e.status || 400).json({ message: e.message });
     }
 
-    const baseUrl = url.replace(/\/+$/, '');
+    const inputUrl = url.replace(/\/+$/, '');
+
+    // Parse URL to extract origin and path separately
+    let parsedUrl;
+    try { parsedUrl = new URL(inputUrl); } catch { return res.status(400).json({ message: 'Invalid URL format' }); }
+    const origin = parsedUrl.origin; // e.g. https://api.correios.com.br
+    const inputPath = parsedUrl.pathname; // e.g. /cep/v1/ufs/AC
+
+    // Try spec discovery on multiple base URLs: full input, origin, and intermediate paths
+    const baseCandidates = [inputUrl, origin];
+    // Add intermediate paths: /cep/v1, /cep
+    const pathParts = inputPath.split('/').filter(Boolean);
+    for (let i = pathParts.length - 1; i >= 1; i--) {
+      baseCandidates.push(`${origin}/${pathParts.slice(0, i).join('/')}`);
+    }
+    // Deduplicate
+    const uniqueBases = [...new Set(baseCandidates)];
+
     const specPaths = ['/openapi.json', '/swagger.json', '/api-docs', '/docs/openapi.json', '/v3/api-docs'];
 
     let spec = null;
     let specUrl = '';
 
-    for (const p of specPaths) {
-      try {
-        const controller = new AbortController();
-        const timeout = setTimeout(() => controller.abort(), 5000);
-        const r = await fetch(`${baseUrl}${p}`, { signal: controller.signal });
-        clearTimeout(timeout);
-        if (r.ok) {
-          const contentType = r.headers.get('content-type') || '';
-          if (contentType.includes('json') || p.endsWith('.json')) {
-            spec = await r.json();
-            specUrl = `${baseUrl}${p}`;
-            break;
+    for (const base of uniqueBases) {
+      for (const p of specPaths) {
+        try {
+          const r = await fetch(`${base}${p}`, { signal: AbortSignal.timeout(5000) });
+          if (r.ok) {
+            const contentType = r.headers.get('content-type') || '';
+            if (contentType.includes('json') || p.endsWith('.json')) {
+              spec = await r.json();
+              specUrl = `${base}${p}`;
+              break;
+            }
           }
-        }
-      } catch { /* continue */ }
+        } catch { /* continue */ }
+      }
+      if (spec) break;
     }
 
     if (!spec) {
-      // Try health check to confirm service exists
+      // No spec found — try probing the input URL directly to check reachability
+      let probeOk = false;
+      let probeStatus = 0;
+      let probeContentType = '';
+      let probeSample = null;
+
+      try {
+        const r = await fetch(inputUrl, {
+          signal: AbortSignal.timeout(8000),
+          headers: { 'Accept': 'application/json' }
+        });
+        probeStatus = r.status;
+        probeContentType = r.headers.get('content-type') || '';
+        probeOk = r.status < 500; // 2xx, 3xx, even 401/403 mean the service is reachable
+        if (probeOk && probeContentType.includes('json')) {
+          try {
+            const body = await r.json();
+            // Capture a small sample for display
+            probeSample = JSON.stringify(body).substring(0, 500);
+          } catch { /* ignore */ }
+        }
+      } catch { /* unreachable */ }
+
+      // Also try health on the origin
       let healthOk = false;
       try {
-        const controller = new AbortController();
-        const timeout = setTimeout(() => controller.abort(), 5000);
-        const r = await fetch(`${baseUrl}/health`, { signal: controller.signal });
-        clearTimeout(timeout);
+        const r = await fetch(`${origin}/health`, { signal: AbortSignal.timeout(5000) });
         healthOk = r.ok;
       } catch { /* ignore */ }
 
+      const reachable = probeOk || healthOk;
+
+      // If reachable, infer a basic endpoint from the input URL
+      const inferredEndpoints = [];
+      if (probeOk && inputPath && inputPath !== '/') {
+        inferredEndpoints.push({
+          method: 'GET',
+          path: inputPath,
+          description: `Endpoint detectado (HTTP ${probeStatus})`,
+        });
+      }
+
       return res.json({
         discovered: false,
-        service_reachable: healthOk,
-        message: healthOk ? 'Service is reachable but no OpenAPI spec found' : 'Service not reachable',
-        url: baseUrl,
+        service_reachable: reachable,
+        probe_status: probeStatus || null,
+        probe_content_type: probeContentType || null,
+        probe_sample: probeSample,
+        inferred_service: reachable ? {
+          name: parsedUrl.hostname.replace(/^api\./, '').split('.')[0],
+          description: `API em ${parsedUrl.hostname}`,
+          base_url: origin,
+        } : null,
+        inferred_endpoints: inferredEndpoints,
+        message: reachable
+          ? `Serviço acessível (HTTP ${probeStatus}) mas sem spec OpenAPI. ${probeStatus === 401 || probeStatus === 403 ? 'Requer autenticação.' : ''} Você pode salvar manualmente.`
+          : 'Service not reachable',
+        url: inputUrl,
       });
     }
 
@@ -6548,7 +6608,7 @@ app.post('/api/api-catalog/discover', async (req, res) => {
     const service = {
       name: spec.info?.title || 'Unknown Service',
       description: spec.info?.description || '',
-      base_url: baseUrl,
+      base_url: origin,
     };
 
     const endpoints = [];
