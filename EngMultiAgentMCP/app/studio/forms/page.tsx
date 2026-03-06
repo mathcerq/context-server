@@ -56,7 +56,7 @@ export default function FormsListPage() {
 
   // Filtered forms
   const forms = query.data || [];
-  const allDomains = useMemo(() => [...new Set(forms.map((f: any) => f.domain).filter(Boolean))].sort(), [forms]);
+  const allDomains = useMemo(() => [...new Set(forms.map((f: any) => f.domain as string).filter(Boolean))].sort(), [forms]);
 
   const filteredForms = useMemo(() => {
     let list = forms;
