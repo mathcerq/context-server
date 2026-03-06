@@ -69,7 +69,8 @@ export async function agenticLoop({
   messages,
   tools,
   maxIterations = 10,
-  executeToolCall
+  executeToolCall,
+  onLLMCall
 }) {
   console.log(`[agenticLoop] Starting with ${tools.length} tools, max ${maxIterations} iterations`);
 
@@ -100,6 +101,12 @@ export async function agenticLoop({
     }
 
     const data = await res.json();
+
+    // Token usage tracking callback
+    if (onLLMCall && data.usage) {
+      try { onLLMCall({ usage: data.usage, model, iteration: i }); } catch (_) {}
+    }
+
     const choice = data.choices?.[0];
     if (!choice) {
       throw new Error('LLM returned no choices');

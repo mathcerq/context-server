@@ -34,6 +34,8 @@ import {
   Plug,
   Coins,
   ClipboardList,
+  Radio,
+  ListChecks,
   type LucideIcon
 } from 'lucide-react';
 
@@ -65,7 +67,9 @@ const sections: SectionDef[] = [
     items: [
       { label: 'API Catalog', route: '/tech/apis', icon: Globe },
       { label: 'Recursos', route: '/tech/resources', icon: Database },
-      { label: 'API Keys', route: '/integrations/api-keys', icon: KeyRound }
+      { label: 'API Keys', route: '/integrations/api-keys', icon: KeyRound },
+      { label: 'A2A Agents', route: '/integrations/a2a-agents', icon: Radio },
+      { label: 'A2A Tasks', route: '/integrations/a2a-tasks', icon: ListChecks }
     ]
   },
   {

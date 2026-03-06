@@ -31,6 +31,7 @@ import { startJourney } from './handlers/start_journey.js';
 import { renderUiComponent } from './handlers/render_ui_component.js';
 import { summarizeSession } from './handlers/summarize_session.js';
 import { transferSession } from './handlers/transfer_session.js';
+import { callA2aAgent } from './handlers/call_a2a_agent.js';
 
 // QUAL-01: AJV instance and validator cache — compiled per tool name on first use
 const ajv = new Ajv({ allErrors: true });
@@ -69,7 +70,8 @@ const handlers = {
   start_journey: startJourney,
   render_ui_component: renderUiComponent,
   summarize_session: summarizeSession,
-  transfer_session: transferSession
+  transfer_session: transferSession,
+  call_a2a_agent: callA2aAgent
 };
 
 /**

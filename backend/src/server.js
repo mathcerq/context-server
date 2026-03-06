@@ -2271,7 +2271,7 @@ Return ONLY the JSON object matching the schema. No markdown, no explanation.`;
 
 const UI_CATEGORY_GUIDANCE = {
   FORM: 'Gere um formulário com campos de entrada. Layout: seções FORM + ACTION_BAR. Ações: submit e cancel.',
-  TABLE: 'Gere uma tabela de dados. Schema: propriedades representando colunas. Layout: seção TABLE. Ações: visualizar detalhes.',
+  TABLE: 'Gere uma tabela de dados. Schema: propriedades representando colunas. Layout: seção TABLE. NÃO gere actions a menos que o usuário peça explicitamente.',
   KPI_DASHBOARD: 'Gere um dashboard de KPIs. Schema: campos numéricos para indicadores e períodos. Layout: seções KPI agrupando métricas + HEADER para contexto.',
   DETAIL_VIEW: 'Gere uma tela de detalhe (somente leitura). Schema: campos de exibição. Layout: seções DETAIL.',
   WIZARD: 'Gere um wizard multi-etapa. Schema: campos para cada etapa. Layout: múltiplas seções ordenadas + ACTION_BAR.',
@@ -2422,13 +2422,14 @@ Para seções comuns (HEADER, KPI, TABLE, DETAIL, FORM), se "campos" foi especif
 
 app.post('/api/forms/generate', async (req, res) => {
   try {
-    const { domain, prompt, llmResourceKey } = req.body;
+    const { domain, prompt, llmResourceKey, capabilityKey } = req.body;
     if (!domain || !prompt || !llmResourceKey) {
       return res.status(400).json({ message: 'domain, prompt and llmResourceKey are required' });
     }
 
     // Fetch domain capabilities for context
     let domainCaps = [];
+    let targetCapSchema = null;
     try {
       const capsRes = await fetch(
         `${INTERNAL_SERVICE_MAP.registry}/capabilities?domain=${encodeURIComponent(domain)}&page=1&pageSize=50`,
@@ -2443,6 +2444,24 @@ app.post('/api/forms/generate', async (req, res) => {
         }));
       }
     } catch {}
+
+    // If a specific capability was provided, fetch its input schema
+    if (capabilityKey) {
+      try {
+        const schemaRes = await pool.query(
+          `SELECT cv.input_schema_json, cv.output_schema_json, c.display_name, c.description
+           FROM capabilities c
+           JOIN capability_versions cv ON cv.capability_id = c.capability_id
+           LEFT JOIN capability_active_version cav ON cav.capability_id = c.capability_id AND cav.capability_version_id = cv.capability_version_id
+           WHERE c.capability_key = $1
+           ORDER BY cav.activated_at DESC NULLS LAST, cv.created_at DESC LIMIT 1`,
+          [capabilityKey]
+        );
+        if (schemaRes.rows.length > 0) {
+          targetCapSchema = schemaRes.rows[0];
+        }
+      } catch {}
+    }
 
     const systemPrompt = `Você é um designer de formulários para uma plataforma de atendimento ao cliente.
 Gere a definição completa de um formulário com base no domínio e na descrição fornecida.
@@ -2471,9 +2490,21 @@ Retorne APENAS JSON:
       ? `\n\nCapabilities disponíveis no domínio "${domain}":\n${domainCaps.map(c => `- ${c.key}: ${c.name} — ${c.description || ''}`).join('\n')}`
       : '';
 
+    let capSchemaContext = '';
+    if (targetCapSchema) {
+      const inputProps = targetCapSchema.input_schema_json?.properties;
+      if (inputProps && Object.keys(inputProps).length > 0) {
+        capSchemaContext = `\n\nIMPORTANTE: O formulário DEVE mapear os campos do input_schema da capability "${capabilityKey}" (${targetCapSchema.display_name || ''}).
+Input Schema:
+${JSON.stringify(targetCapSchema.input_schema_json, null, 2)}
+Gere um campo de formulário para CADA propriedade do input_schema. Use o "key" do campo igual ao nome da propriedade no schema.
+Vincule a action principal com capabilityKey: "${capabilityKey}".`;
+      }
+    }
+
     const userPrompt = `Gere um formulário para o domínio "${domain}".
 
-Descrição do usuário: ${prompt}${capsContext}`;
+Descrição do usuário: ${prompt}${capsContext}${capSchemaContext}`;
 
     const result = await callLLM(llmResourceKey, [
       { role: 'system', content: systemPrompt },
@@ -4068,7 +4099,7 @@ async function resolveUIComponent({ domainCode, journeyCode, stageCode, capabili
       if (detailRes.ok) {
         const detail = await detailRes.json();
         actions = (detail.actions || []).map(a => ({
-          actionKey: a.action_key,
+          action_key: a.action_key,
           label: a.label,
           style: a.style || 'primary',
           capability_code: a.capability_key,
@@ -4410,8 +4441,30 @@ app.post('/api/v2/mcp-apps/:appId/sessions/:sessionId/message', llmLimiter, asyn
         console.error('[V2 tool-driven] Failed to load capabilities:', capErr.message);
       }
 
+      // Load available A2A agents from Resource Registry
+      try {
+        const a2aRes = await fetch(`${INTERNAL_SERVICE_MAP.resource}/api/resources?type=A2A_AGENT&status=ACTIVE`, {
+          headers: { 'x-role': 'admin', 'x-actor-id': 'mcp-engine' },
+          signal: AbortSignal.timeout(3000)
+        });
+        if (a2aRes.ok) {
+          const a2aData = await a2aRes.json();
+          const agents = (a2aData.items || a2aData).filter(r => r.type === 'A2A_AGENT');
+          if (agents.length > 0) {
+            sessionHints.a2aAgents = agents.map(a => ({
+              resource_key: a.resourceKey || a.resource_key,
+              name: a.name,
+              description: a.description
+            }));
+          }
+        }
+      } catch (a2aErr) {
+        console.error('[V2 tool-driven] Failed to load A2A agents:', a2aErr.message);
+      }
+
       const systemPrompt = buildToolDrivenSystemPrompt(mcpApp, toolSchemas, sessionHints);
       console.log('[V2 tool-driven] System prompt capabilities:', sessionHints.capabilities?.map(c => c.capability_key));
+      console.log('[V2 tool-driven] A2A agents:', sessionHints.a2aAgents?.map(a => a.resource_key) || 'none');
 
       // Pre-inject session + journey context so the LLM doesn't need to discover them
       const contextMessages = [];
@@ -4835,6 +4888,14 @@ app.post('/api/v2/mcp-apps/:appId/sessions/:sessionId/message', llmLimiter, asyn
           } catch (uiErr) {
             console.error('[V2 tool-driven] UI resolve error:', uiErr.message);
           }
+        }
+
+        // Persist last_ui_json so action execution endpoint can find actions
+        if (uiBlock) {
+          await pool.query(
+            'UPDATE mcp_sessions SET last_ui_json = $2::jsonb, updated_at = NOW() WHERE id = $1',
+            [session.id, JSON.stringify(uiBlock)]
+          ).catch(e => console.error('[V2 tool-driven] last_ui_json persist error:', e.message));
         }
 
         return res.json({
@@ -5390,10 +5451,11 @@ Se não houver jornadas disponíveis mas a intenção for clara, retorne o inten
     const firstCapability = capabilities.length > 0 ? capabilities[0].capabilityKey : null;
 
     // Build actions from execution blueprint transitions + manual gates
+    // Skip transitions to END stages — they don't need user interaction
     const uiActions = [];
     if (journeyResult?.executionBlueprint?.transitionCandidates) {
       for (const t of journeyResult.executionBlueprint.transitionCandidates) {
-        if (t.conditionPass) {
+        if (t.conditionPass && t.toType !== 'END') {
           uiActions.push({
             action_key: `transition_${t.to}`,
             label: t.description || t.to,

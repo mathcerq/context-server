@@ -172,6 +172,7 @@ services:
       OPS_BASE_URL: http://ops-mock:4100
       RESOURCE_REGISTRY_URL: http://resource-registry:4500
       JWT_SECRET: ${JWT_SECRET:-buddy-eoiw-dev-secret-change-in-prod}
+      USE_TOOL_LOOP: "true"
       DB_HOST: db
       DB_PORT: 5432
       DB_NAME: ${DB_NAME:-buddy}
@@ -219,6 +220,33 @@ services:
       WHISPER_LANGUAGE: pt
     ports:
       - "4700:4700"
+
+  a2a-gateway:
+    build:
+      context: ./A2AGateway
+    container_name: buddy-a2a-gateway
+    restart: unless-stopped
+    environment:
+      PORT: 4900
+      DB_HOST: db
+      DB_PORT: 5432
+      DB_NAME: ${DB_NAME:-buddy}
+      DB_USER: ${DB_USER:-buddy}
+      DB_PASSWORD: ${DB_PASSWORD}
+      BACKEND_BASE_URL: http://backend:4000
+      CAPABILITY_REGISTRY_BASE_URL: http://capability-registry:4200
+      JWT_SECRET: ${JWT_SECRET:-buddy-eoiw-dev-secret-change-in-prod}
+      A2A_BASE_URL: ${A2A_BASE_URL:-http://localhost:4900}
+      PLATFORM_NAME: ${PLATFORM_NAME:-Contex Platform}
+    ports:
+      - "4900:4900"
+    depends_on:
+      db:
+        condition: service_healthy
+      backend:
+        condition: service_started
+      capability-registry:
+        condition: service_started
 
   eoiw:
     build:

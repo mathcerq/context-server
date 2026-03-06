@@ -307,6 +307,37 @@ export const toolSchemas = [
         additionalProperties: false
       }
     }
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'call_a2a_agent',
+      description:
+        'Calls an external AI agent via the A2A (Agent-to-Agent) protocol. Use when the current domain does not have a capability for the request, or when collaboration with another domain/external agent is needed. The agent is identified by its resource key in the Resource Registry (type: A2A_AGENT) or by a direct URL.',
+      strict: true,
+      parameters: {
+        type: 'object',
+        properties: {
+          agent_key: {
+            type: 'string',
+            description:
+              'Resource key of the A2A agent (e.g. "banking-agent", "paypal-payment-agent") or a direct URL (e.g. "https://agent.example.com/a2a/banking"). Use resource keys when available.'
+          },
+          message: {
+            type: 'string',
+            description:
+              'Natural language message to send to the agent. Be specific about what you need.'
+          },
+          task_id: {
+            type: 'string',
+            description:
+              'Existing A2A task ID for multi-turn conversations with the same agent. Use empty string for a new task.'
+          }
+        },
+        required: ['agent_key', 'message', 'task_id'],
+        additionalProperties: false
+      }
+    }
   }
 ];
 
