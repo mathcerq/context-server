@@ -2418,6 +2418,82 @@ Para seções comuns (HEADER, KPI, TABLE, DETAIL, FORM), se "campos" foi especif
   }
 });
 
+// ─── Form Generation by AI ───────────────────────────────────────────────────
+
+app.post('/api/forms/generate', async (req, res) => {
+  try {
+    const { domain, prompt, llmResourceKey } = req.body;
+    if (!domain || !prompt || !llmResourceKey) {
+      return res.status(400).json({ message: 'domain, prompt and llmResourceKey are required' });
+    }
+
+    // Fetch domain capabilities for context
+    let domainCaps = [];
+    try {
+      const capsRes = await fetch(
+        `${INTERNAL_SERVICE_MAP.registry}/capabilities?domain=${encodeURIComponent(domain)}&page=1&pageSize=50`,
+        { headers: { 'x-role': 'admin' } }
+      );
+      if (capsRes.ok) {
+        const capsData = await capsRes.json();
+        domainCaps = (capsData.items || []).map(c => ({
+          key: c.capability_key,
+          name: c.display_name,
+          description: c.description,
+        }));
+      }
+    } catch {}
+
+    const systemPrompt = `Você é um designer de formulários para uma plataforma de atendimento ao cliente.
+Gere a definição completa de um formulário com base no domínio e na descrição fornecida.
+
+REGRAS:
+- schema_json: JSON Schema válido { "type": "object", "properties": {...}, "required": [...] }
+- Cada campo tem type (string, number, boolean, array), title (pt-BR), description
+- ui_contract_json: { "layout": "stacked", "sections": [{ "type": "FORM", "title": "...", "fields": [{ "key": "...", "label": "...", "type": "text|textarea|number|email|phone|date|datetime|checkbox|radio|select|toggle|hidden", "required": true/false, "placeholder": "...", "options": ["..."] }] }] }
+- Use labels em português do Brasil
+- Agrupe campos em seções lógicas (ex: Dados Pessoais, Endereço, Detalhes)
+- Tipos de campo: text, textarea, number, email, phone, date, datetime, checkbox, radio, select, toggle, hidden
+- Para select/radio inclua "options" array
+- actions: array de ações com actionKey, label, capabilityKey (pode ser vazio se não souber), style (primary/secondary/danger)
+- Se houver capabilities do domínio que façam sentido, vincule nos actions
+
+Retorne APENAS JSON:
+{
+  "schema_json": { "type": "object", "properties": {...}, "required": [...] },
+  "ui_contract_json": { "layout": "stacked", "sections": [...] },
+  "actions": [{ "actionKey": "...", "label": "...", "capabilityKey": "...", "style": "primary" }],
+  "suggested_name": "Nome do Formulário",
+  "suggested_code": "codigo-do-formulario"
+}`;
+
+    const capsContext = domainCaps.length > 0
+      ? `\n\nCapabilities disponíveis no domínio "${domain}":\n${domainCaps.map(c => `- ${c.key}: ${c.name} — ${c.description || ''}`).join('\n')}`
+      : '';
+
+    const userPrompt = `Gere um formulário para o domínio "${domain}".
+
+Descrição do usuário: ${prompt}${capsContext}`;
+
+    const result = await callLLM(llmResourceKey, [
+      { role: 'system', content: systemPrompt },
+      { role: 'user', content: userPrompt },
+    ]);
+
+    const generated = {
+      schema_json: result.schema_json || { type: 'object', properties: {}, required: [] },
+      ui_contract_json: result.ui_contract_json || { layout: 'stacked', sections: [] },
+      actions: Array.isArray(result.actions) ? result.actions : [],
+      suggested_name: result.suggested_name || '',
+      suggested_code: result.suggested_code || '',
+    };
+
+    return res.json(generated);
+  } catch (error) {
+    return res.status(500).json({ message: 'Form generation failed', ...safeError(error) });
+  }
+});
+
 // ─── Capabilities: AI Generation & Chat ──────────────────────────────────────
 
 // ── Capability generation prompt builders ─────────────────────────────────────
