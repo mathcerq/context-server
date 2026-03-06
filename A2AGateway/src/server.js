@@ -260,6 +260,42 @@ app.get('/api/stats', async (req, res) => {
   }
 });
 
+// ── Test agent (Governance Console) ─────────────────────────────────────────
+
+app.post('/api/test-agent', async (req, res) => {
+  const { domainCode, message } = req.body || {};
+  if (!domainCode || !message) {
+    return res.status(400).json({ error: 'domainCode and message are required' });
+  }
+
+  try {
+    // Call tasks/send internally via handleSendMessage
+    const sendResult = await handleSendMessage(
+      {
+        message: { role: 'user', parts: [{ type: 'text', text: message }] },
+      },
+      { domainCode }
+    );
+
+    const taskId = sendResult.id;
+    const maxPolls = 30; // 30 * 2s = 60s max
+    let task = sendResult;
+
+    // Poll until terminal status
+    for (let i = 0; i < maxPolls; i++) {
+      if (['completed', 'failed', 'canceled', 'rejected'].includes(task.status)) break;
+      await new Promise(r => setTimeout(r, 2000));
+      task = await handleGetTask({ id: taskId }, { domainCode });
+    }
+
+    res.json({ task });
+  } catch (err) {
+    console.error('[API] /api/test-agent error:', err.message);
+    const status = err.code === -32004 ? 404 : 500;
+    res.status(status).json({ error: err.message, code: err.code });
+  }
+});
+
 // ── Domain helpers ──────────────────────────────────────────────────────────
 
 async function getActiveDomains() {

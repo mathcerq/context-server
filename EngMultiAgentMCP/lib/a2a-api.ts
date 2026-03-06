@@ -34,3 +34,16 @@ export function getTask(taskId: string) {
 export function getStats() {
   return request('/api/stats');
 }
+
+export async function testAgent(domainCode: string, message: string) {
+  const response = await fetch(`${A2A_BASE}/api/test-agent`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ domainCode, message }),
+  });
+  const payload = await response.json();
+  if (!response.ok) {
+    throw new Error(payload.error || `Test failed: ${response.status}`);
+  }
+  return payload;
+}
