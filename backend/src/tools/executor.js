@@ -24,6 +24,13 @@ import { getJourney } from './handlers/get_journey.js';
 import { executeCapability } from './handlers/execute_capability.js';
 import { advanceStage } from './handlers/advance_stage.js';
 import { getSessionContext } from './handlers/get_session_context.js';
+import { searchKnowledgeBase } from './handlers/search_knowledge_base.js';
+import { listCapabilities } from './handlers/list_capabilities.js';
+import { requestStructuredInput } from './handlers/request_structured_input.js';
+import { startJourney } from './handlers/start_journey.js';
+import { renderUiComponent } from './handlers/render_ui_component.js';
+import { summarizeSession } from './handlers/summarize_session.js';
+import { transferSession } from './handlers/transfer_session.js';
 
 // QUAL-01: AJV instance and validator cache — compiled per tool name on first use
 const ajv = new Ajv({ allErrors: true });
@@ -55,7 +62,14 @@ const handlers = {
   get_journey: getJourney,
   execute_capability: executeCapability,
   advance_stage: advanceStage,
-  get_session_context: getSessionContext
+  get_session_context: getSessionContext,
+  search_knowledge_base: searchKnowledgeBase,
+  list_capabilities: listCapabilities,
+  request_structured_input: requestStructuredInput,
+  start_journey: startJourney,
+  render_ui_component: renderUiComponent,
+  summarize_session: summarizeSession,
+  transfer_session: transferSession
 };
 
 /**

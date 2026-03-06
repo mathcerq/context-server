@@ -11,6 +11,8 @@ services:
       DB_NAME: ${DB_NAME:-buddy}
       DB_USER: ${DB_USER:-buddy}
       DB_PASSWORD: ${DB_PASSWORD}
+    ports:
+      - "4500:4500"
     depends_on:
       db:
         condition: service_healthy
@@ -28,6 +30,8 @@ services:
       DB_USER: ${DB_USER:-buddy}
       DB_PASSWORD: ${DB_PASSWORD}
       CAPABILITY_REGISTRY_BASE_URL: http://capability-registry:4200
+    ports:
+      - "4800:4800"
     depends_on:
       db:
         condition: service_healthy
@@ -48,6 +52,7 @@ services:
       BFF_INTERNAL_BASE_URL: http://bff:5000
       WHISPER_INTERNAL_BASE_URL: http://whisper:4700
       UI_COMPONENTS_INTERNAL_BASE_URL: http://ui-component-registry:4800
+      JWT_SECRET: ${JWT_SECRET:-buddy-eoiw-dev-secret-change-in-prod}
     ports:
       - "3100:3100"
     depends_on:
@@ -80,6 +85,8 @@ services:
       DB_PASSWORD: ${DB_PASSWORD}
       CAPABILITY_REGISTRY_BASE_URL: http://capability-registry:4200
       CONTEXT_SERVER_BASE_URL: http://backend:4000
+    ports:
+      - "4400:4400"
     depends_on:
       db:
         condition: service_healthy
@@ -102,6 +109,8 @@ services:
       DB_PASSWORD: ${DB_PASSWORD}
       CAPABILITY_REGISTRY_BASE_URL: http://capability-registry:4200
       CONTEXT_SERVER_BASE_URL: http://backend:4000
+    ports:
+      - "4300:4300"
     depends_on:
       db:
         condition: service_healthy
@@ -122,6 +131,8 @@ services:
       DB_NAME: ${DB_NAME:-buddy}
       DB_USER: ${DB_USER:-buddy}
       DB_PASSWORD: ${DB_PASSWORD}
+    ports:
+      - "4200:4200"
     depends_on:
       db:
         condition: service_healthy
@@ -190,6 +201,8 @@ services:
       DB_NAME: ${DB_NAME:-buddy}
       DB_USER: ${DB_USER:-buddy}
       DB_PASSWORD: ${DB_PASSWORD}
+    ports:
+      - "5000:5000"
     depends_on:
       db:
         condition: service_healthy
@@ -204,6 +217,8 @@ services:
     environment:
       WHISPER_MODEL: base
       WHISPER_LANGUAGE: pt
+    ports:
+      - "4700:4700"
 
   eoiw:
     build:

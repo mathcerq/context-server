@@ -185,11 +185,16 @@ if (pool) {
         governance_logo_url VARCHAR(500) NOT NULL DEFAULT '/eng-logo.png',
         header_color VARCHAR(20) NOT NULL DEFAULT '#10b981',
         header_border_color VARCHAR(20) NOT NULL DEFAULT '#059669',
+        btn_gradient_from VARCHAR(20) NOT NULL DEFAULT '#6366f1',
+        btn_gradient_to VARCHAR(20) NOT NULL DEFAULT '#818cf8',
         updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
       );
       INSERT INTO branding (id) VALUES (1) ON CONFLICT (id) DO NOTHING;
     `)).then(() => pool.query(`
       ALTER TABLE assistants ADD COLUMN IF NOT EXISTS domain TEXT;
+    `).catch(() => {})).then(() => pool.query(`
+      ALTER TABLE branding ADD COLUMN IF NOT EXISTS btn_gradient_from VARCHAR(20) NOT NULL DEFAULT '#6366f1';
+      ALTER TABLE branding ADD COLUMN IF NOT EXISTS btn_gradient_to VARCHAR(20) NOT NULL DEFAULT '#818cf8';
     `).catch(() => {})).catch(e => console.error('MCP tables auto-create:', e.message));
 }
 
@@ -434,6 +439,7 @@ const PUBLIC_PATHS = new Set([
   '/auth/refresh',
   '/auth/logout',
   '/health',
+  '/api/branding',
 ]);
 
 const SKIP_JWT_PREFIXES = [
@@ -1929,9 +1935,38 @@ app.post('/api/journeys/generate', async (req, res) => {
   }
 });
 
+// ─── Assistant Persona Helper ──────────────────────────────────────────────────
+// Loads the assistant persona, tone and guardrails associated with a journey.
+// Returns a context string to append to LLM system prompts, or empty string if
+// no assistant is linked. Safe to call with null journeyId — returns ''.
+
+async function loadAssistantContext(journeyId) {
+  if (!journeyId) return '';
+  try {
+    const aResult = await pool.query(
+      `SELECT a.persona, a.tone, a.guardrails
+       FROM journeys j JOIN assistants a ON a.assistant_id::text = j.assistant_id::text
+       WHERE j.id = $1`,
+      [journeyId]
+    );
+    if (aResult.rows.length === 0) return '';
+    const ast = aResult.rows[0];
+    let ctx = '';
+    if (ast.persona) ctx += `\nPersona: ${ast.persona}`;
+    if (ast.tone) ctx += `\nTom: ${ast.tone}`;
+    if (ast.guardrails) {
+      const rules = Array.isArray(ast.guardrails) ? ast.guardrails : Object.values(ast.guardrails);
+      if (rules.length > 0) ctx += `\nRegras: ${rules.join('; ')}`;
+    }
+    return ctx;
+  } catch {
+    return '';
+  }
+}
+
 // ─── LLM Helper: fetch resource from registry + call LLM ──────────────────────
 
-async function callLLM(resourceKey, messages) {
+async function callLLM(resourceKey, messages, trackOpts) {
   // 1. Fetch resource + active version summary from resource-registry
   const resResource = await fetch(`${resourceRegistryUrl}/api/resources/${encodeURIComponent(resourceKey)}`, {
     headers: { 'x-role': 'admin' }
@@ -1983,11 +2018,26 @@ async function callLLM(resourceKey, messages) {
 
   const llmData = await llmRes.json();
   const content = llmData.choices?.[0]?.message?.content || '{}';
+
+  // Token usage tracking
+  if (trackOpts?.sessionId) {
+    const usage = llmData.usage || {};
+    logAppEvent(trackOpts.sessionId, 'llm_call', {
+      purpose: trackOpts.purpose || 'unknown',
+      model,
+      tokens_in: usage.prompt_tokens || 0,
+      tokens_out: usage.completion_tokens || 0,
+      total_tokens: usage.total_tokens || 0,
+      app_id: trackOpts.appId || null,
+      capability_key: trackOpts.capabilityKey || null
+    });
+  }
+
   return JSON.parse(content);
 }
 
 // ─── LLM Helper: call LLM returning plain text (no JSON format) ──
-async function callLLMText(resourceKey, messages) {
+async function callLLMText(resourceKey, messages, trackOpts) {
   const resResource = await fetch(`${resourceRegistryUrl}/api/resources/${encodeURIComponent(resourceKey)}`, {
     headers: { 'x-role': 'admin' }
   });
@@ -2023,12 +2073,27 @@ async function callLLMText(resourceKey, messages) {
     throw new Error(`LLM text call failed (${llmRes.status}): ${errBody}`);
   }
   const llmData = await llmRes.json();
+
+  // Token usage tracking
+  if (trackOpts?.sessionId) {
+    const usage = llmData.usage || {};
+    logAppEvent(trackOpts.sessionId, 'llm_call', {
+      purpose: trackOpts.purpose || 'unknown',
+      model,
+      tokens_in: usage.prompt_tokens || 0,
+      tokens_out: usage.completion_tokens || 0,
+      total_tokens: usage.total_tokens || 0,
+      app_id: trackOpts.appId || null,
+      capability_key: trackOpts.capabilityKey || null
+    });
+  }
+
   return llmData.choices?.[0]?.message?.content || '';
 }
 
 // ─── LLM Helper: fetch resource from registry + call LLM with tools (agentic loop) ──
 
-async function callLLMWithTools(resourceKey, messages, tools, executeToolCall) {
+async function callLLMWithTools(resourceKey, messages, tools, executeToolCall, trackOpts) {
   // 1. Fetch resource + active version summary from resource-registry
   //    (identical resolution to callLLM above)
   const resResource = await fetch(`${resourceRegistryUrl}/api/resources/${encodeURIComponent(resourceKey)}`, {
@@ -2057,8 +2122,25 @@ async function callLLMWithTools(resourceKey, messages, tools, executeToolCall) {
   const model = connection.model || 'gpt-4o-mini';
   const temperature = connection.temperature ?? 0.7;
 
+  // Build onLLMCall callback for token tracking
+  let onLLMCall;
+  if (trackOpts?.sessionId) {
+    onLLMCall = ({ usage, model: m, iteration }) => {
+      logAppEvent(trackOpts.sessionId, 'llm_call', {
+        purpose: trackOpts.purpose || 'tool_loop',
+        model: m,
+        tokens_in: usage.prompt_tokens || 0,
+        tokens_out: usage.completion_tokens || 0,
+        total_tokens: usage.total_tokens || 0,
+        app_id: trackOpts.appId || null,
+        capability_key: trackOpts.capabilityKey || null,
+        iteration
+      });
+    };
+  }
+
   // 2. Run agentic loop (tools + tool_choice: auto, NO response_format)
-  return agenticLoop({ endpointUrl, authRef, model, temperature, messages, tools, executeToolCall });
+  return agenticLoop({ endpointUrl, authRef, model, temperature, messages, tools, executeToolCall, onLLMCall });
 }
 
 // ─── Embedding helper (reuses Resource Registry resolution from callLLM) ──────
@@ -2196,6 +2278,7 @@ const UI_CATEGORY_GUIDANCE = {
   CONFIRMATION: 'Gere uma tela de confirmação. Schema: campos de resumo. Layout: DETAIL + ACTION_BAR com confirmar/cancelar.',
   SUMMARY: 'Gere uma tela de resumo com dados agregados. Layout: HEADER + KPI + DETAIL.',
   CHAT_CARD: 'Gere um card compacto para chat. Schema minimalista com campos de mensagem/status.',
+  COMPOSITE: 'Gere um componente composto que combina dados de múltiplas capabilities. Cada section deve ter "data_source" indicando a capability_key de onde vêm os dados. Use "layout" no nível raiz: "split-horizontal" (lado a lado), "split-vertical" (empilhado), "tabs", ou "grid". Exemplo: CHART com data_source "consultar-consumo" + FORM com data_source "abrir-chamado". Bindings devem usar capabilityCode null (resolve por contexto).',
   CUSTOM: 'Gere um componente genérico baseado nos dados de saída da capability.',
 };
 
@@ -2258,13 +2341,16 @@ REGRAS:
 - Para CHART: { "type": "CHART", "title": "...", "chart_type": "bar|line|pie|donut|sparkline", "data_key": "campo_array_no_schema", "x_key": "campo_x", "y_key": "campo_y", "y_format": "currency|number|percent", "color": "#06b6d4", "fields": [] }
 - Para CHOICE: { "type": "CHOICE", "title": "...", "choice_type": "radio|card", "value_key": "campo_resultado", "options_key": "campo_array_opcoes", "option_value_key": "campo_id", "option_label_template": "{campo1} - {campo2}", "detail_fields": [{"key":"...","label":"..."}], "fields": [] }
 - Para CONFIRMATION: { "type": "CONFIRMATION", "title": "...", "value_key": "campo_resultado", "message_key": "campo_mensagem", "options": [{"value": true, "label": "Sim", "style": "primary"}, {"value": false, "label": "Não", "style": "secondary"}], "fields": [] }
+- COMPOSITE: componentes que combinam dados de múltiplas capabilities. Cada section deve ter "data_source" com a capability_key de onde vêm os dados.
+  Exemplo: { "type": "CHART", "title": "Consumo", "data_source": "consultar-consumo", "chart_type": "bar", ... } e { "type": "FORM", "title": "Chamado", "data_source": "abrir-chamado", ... }
+- Para componentes COMPOSITE, inclua "layout" no nível raiz do ui_contract_json: "stacked" (padrão), "split-horizontal", "split-vertical", "tabs", ou "grid"
 - actions: array de ações com actionKey (kebab-case), label (pt-BR), capabilityKey, style (primary/secondary/danger), confirmationRequired, displayOrder
-- bindings: array com domainCode, capabilityCode, priority
+- bindings: array com domainCode, capabilityCode (use null para composites que se ligam apenas ao domínio/journey), priority
 
 Retorne APENAS JSON:
 {
   "schema_json": { "type": "object", "properties": {...}, "required": [...] },
-  "ui_contract_json": { "sections": [{ "type": "...", "title": "...", ... }] },
+  "ui_contract_json": { "layout": "stacked|split-horizontal|split-vertical|tabs|grid", "sections": [{ "type": "...", "title": "...", "data_source": "capability-key-ou-null", ... }] },
   "actions": [{ "actionKey": "...", "label": "...", "capabilityKey": "...", "style": "primary", "confirmationRequired": false, "displayOrder": 10 }],
   "bindings": [{ "domainCode": "...", "capabilityCode": "...", "priority": 10 }]
 }`;
@@ -2991,6 +3077,7 @@ app.get('/api/branding', async (req, res) => {
         eoiwTitle: 'OIW - Agent Workspace', eoiwLogoUrl: '/eng-logo.png',
         governanceTitle: 'Eng Context Server', governanceLogoUrl: '/eng-logo.png',
         headerColor: '#10b981', headerBorderColor: '#059669',
+        btnGradientFrom: '#6366f1', btnGradientTo: '#818cf8',
       });
     }
     const row = result.rows[0];
@@ -3001,6 +3088,8 @@ app.get('/api/branding', async (req, res) => {
       governanceLogoUrl: row.governance_logo_url,
       headerColor: row.header_color,
       headerBorderColor: row.header_border_color,
+      btnGradientFrom: row.btn_gradient_from,
+      btnGradientTo: row.btn_gradient_to,
     });
   } catch (error) {
     return res.status(500).json({ message: 'Failed to get branding', ...safeError(error) });
@@ -3010,7 +3099,7 @@ app.get('/api/branding', async (req, res) => {
 app.patch('/api/branding', async (req, res) => {
   const err = ensureDb(res); if (err) return err;
   try {
-    const { eoiwTitle, eoiwLogoUrl, governanceTitle, governanceLogoUrl, headerColor, headerBorderColor } = req.body;
+    const { eoiwTitle, eoiwLogoUrl, governanceTitle, governanceLogoUrl, headerColor, headerBorderColor, btnGradientFrom, btnGradientTo } = req.body;
     const sets = []; const vals = []; let idx = 1;
     if (eoiwTitle !== undefined) { sets.push(`eoiw_title = $${idx++}`); vals.push(eoiwTitle); }
     if (eoiwLogoUrl !== undefined) { sets.push(`eoiw_logo_url = $${idx++}`); vals.push(eoiwLogoUrl); }
@@ -3018,6 +3107,8 @@ app.patch('/api/branding', async (req, res) => {
     if (governanceLogoUrl !== undefined) { sets.push(`governance_logo_url = $${idx++}`); vals.push(governanceLogoUrl); }
     if (headerColor !== undefined) { sets.push(`header_color = $${idx++}`); vals.push(headerColor); }
     if (headerBorderColor !== undefined) { sets.push(`header_border_color = $${idx++}`); vals.push(headerBorderColor); }
+    if (btnGradientFrom !== undefined) { sets.push(`btn_gradient_from = $${idx++}`); vals.push(btnGradientFrom); }
+    if (btnGradientTo !== undefined) { sets.push(`btn_gradient_to = $${idx++}`); vals.push(btnGradientTo); }
     if (sets.length === 0) return res.status(400).json({ message: 'No fields to update' });
     sets.push('updated_at = NOW()');
     const result = await pool.query(`UPDATE branding SET ${sets.join(', ')} WHERE id = 1 RETURNING *`, vals);
@@ -3029,6 +3120,8 @@ app.patch('/api/branding', async (req, res) => {
       governanceLogoUrl: row.governance_logo_url,
       headerColor: row.header_color,
       headerBorderColor: row.header_border_color,
+      btnGradientFrom: row.btn_gradient_from,
+      btnGradientTo: row.btn_gradient_to,
     });
   } catch (error) {
     return res.status(500).json({ message: 'Failed to update branding', ...safeError(error) });
@@ -3127,7 +3220,7 @@ app.get('/api/v2/classification-prompt-preview/:appId', async (req, res) => {
     let availableJourneys = [];
     try {
       const jResult = await pool.query(
-        `SELECT j.name, j.product_key, j.domain FROM journeys j
+        `SELECT j.name, j.domain FROM journeys j
          JOIN journey_versions v ON v.journey_id = j.id
          WHERE j.domain = $1 AND j.deleted_at IS NULL AND v.is_active = true AND v.status = 'ACTIVE'`,
         [domainCode]
@@ -3136,7 +3229,7 @@ app.get('/api/v2/classification-prompt-preview/:appId', async (req, res) => {
     } catch {}
 
     const journeyList = availableJourneys.length > 0
-      ? `\nJORNADAS DISPONÍVEIS (use o product_key correspondente):\n${availableJourneys.map(j => `- ${j.name}: product_key="${j.product_key}"`).join('\n')}`
+      ? `\nJORNADAS DISPONÍVEIS (retorne o nome EXATO em journey_name):\n${availableJourneys.map(j => `- "${j.name}"`).join('\n')}`
       : '';
 
     const appContext = mcpApp.intent_prompt_template || mcpApp.system_prompt || '';
@@ -3144,7 +3237,7 @@ app.get('/api/v2/classification-prompt-preview/:appId', async (req, res) => {
 Analise a mensagem e retorne APENAS JSON com:
 {
   "intent": "string (ex: consultar_dados, listar_produtos, abrir_chamado, verificar_disponibilidade)",
-  "product_key": "string (use um dos product_keys das jornadas disponíveis, ou null se não for possível determinar)",
+  "journey_name": "string (nome EXATO de uma das jornadas disponíveis, ou null se não for possível determinar)",
   "entities": { "chave": "valor extraído da mensagem" },
   "confidence": 0.0-1.0
 }
@@ -3152,7 +3245,7 @@ IMPORTANTE: Extraia TODAS as entidades e identificadores mencionados na mensagem
 Domínio: ${domainCode}.${journeyList}
 ${appContext ? `\nCONTEXTO DO APLICATIVO: ${appContext}` : ''}
 Se a mensagem for uma saudação ou não tiver intenção clara, use intent "greeting" com confidence 0.3.
-Se não houver jornadas disponíveis mas a intenção for clara, retorne o intent com confidence alta e product_key null.`;
+Se não houver jornadas disponíveis mas a intenção for clara, retorne o intent com confidence alta e journey_name null.`;
 
     return res.json({
       resolved_prompt: resolvedPrompt,
@@ -3302,6 +3395,25 @@ app.get('/api/mcp/apps/:appId/sessions', async (req, res) => {
   }
 });
 
+app.delete('/api/mcp/apps/:appId/sessions', async (req, res) => {
+  const err = ensureDb(res); if (err) return err;
+  try {
+    const sessionIds = await pool.query('SELECT id FROM mcp_sessions WHERE app_id = $1', [req.params.appId]);
+    if (sessionIds.rowCount) {
+      const ids = sessionIds.rows.map(r => r.id);
+      await pool.query('DELETE FROM mcp_app_events WHERE session_id = ANY($1)', [ids]);
+      await pool.query('DELETE FROM memory_conversational WHERE session_id = ANY($1)', [ids]);
+      await pool.query('DELETE FROM memory_journey_state WHERE session_id = ANY($1)', [ids]);
+      await pool.query('DELETE FROM memory_operational_events WHERE session_id = ANY($1)', [ids]);
+      await pool.query('DELETE FROM memory_customer WHERE source_session_id = ANY($1)', [ids]);
+    }
+    const result = await pool.query('DELETE FROM mcp_sessions WHERE app_id = $1', [req.params.appId]);
+    return res.json({ deleted: result.rowCount });
+  } catch (error) {
+    return res.status(500).json({ message: 'Unable to clear sessions', ...safeError(error) });
+  }
+});
+
 app.post('/api/mcp/apps/:appId/sessions', async (req, res) => {
   const err = ensureDb(res); if (err) return err;
   try {
@@ -3366,6 +3478,42 @@ function resolveVariableRefs(input, variables) {
     }
   }
   return resolved;
+}
+
+/**
+ * Resolve inputMapping rules at runtime — handles all 5 source types including
+ * STEP_OUTPUT which the JourneyDesigner can't resolve at resolve-time.
+ *
+ * @param {Array} mappings - inputMapping array from stage capability config
+ * @param {Object} ctx - Runtime context
+ * @param {Object} ctx.context   - Session context + request entities
+ * @param {Object} ctx.variables - { session: {}, journey: {} }
+ * @param {Object} ctx.stepOutputs - Previous capability outputs keyed by capabilityKey
+ * @returns {Object} Resolved input object for the capability
+ */
+function resolveInputMapping(mappings, ctx) {
+  const result = {};
+  for (const m of mappings) {
+    let value;
+    if (m.source === 'CONTEXT') {
+      value = getByPath(ctx.context || {}, m.path);
+    } else if (m.source === 'CONSTANT') {
+      value = m.value;
+    } else if (m.source === 'STEP_OUTPUT') {
+      value = getByPath(ctx.stepOutputs || {}, m.path);
+    } else if (m.source === 'SESSION_VAR') {
+      value = getByPath((ctx.variables || {}).session || {}, m.path);
+    } else if (m.source === 'JOURNEY_VAR') {
+      value = getByPath((ctx.variables || {}).journey || {}, m.path);
+    }
+    // Strip "input." prefix from target — matches JourneyDesigner's setByPath behavior
+    const target = (m.target || '').replace(/^input\./, '');
+    if (target) {
+      setByPath(result, target, value);
+      console.log(`[resolveInputMapping] ${m.source}${m.path ? '(' + m.path + ')' : ''} → ${target} = ${JSON.stringify(value)}`);
+    }
+  }
+  return result;
 }
 
 function applyOutputMappings(outputMappings, mergedOutput, variables) {
@@ -3441,7 +3589,7 @@ Analise a mensagem e retorne APENAS JSON com:
   "confidence": 0.0-1.0
 }
 IMPORTANTE: Extraia TODAS as entidades e identificadores mencionados na mensagem como pares chave-valor em "entities". Use nomes descritivos em camelCase. Valores devem ser strings limpas.
-Domínio: ${app.domain}. Produto: ${app.product_key}.
+Domínio: ${app.domain}.
 Se a mensagem for uma saudação ou não tiver intenção clara, use intent "greeting" com confidence 0.3.`;
 
     let intentResult;
@@ -3490,7 +3638,7 @@ Se a mensagem for uma saudação ou não tiver intenção clara, use intent "gre
         headers: { 'Content-Type': 'application/json', 'x-role': 'admin', 'x-actor-id': 'mcp-app' },
         body: JSON.stringify({
           domain: app.domain,
-          productKey: app.product_key,
+          journeyName: intentResult.journey_name || null,
           actorRole: 'agent',
           channel: 'chat',
           intent: intentResult.intent,
@@ -3800,7 +3948,7 @@ async function logAppEvent(sessionId, eventType, eventData, durationMs) {
 }
 
 // Helper: resolve UI component from ui-component-registry by capability_key
-async function resolveUIComponent({ domainCode, productKey, journeyCode, stageCode, capabilityCode }) {
+async function resolveUIComponent({ domainCode, journeyCode, stageCode, capabilityCode }) {
   try {
     // 1. List all components and find one matching the capability_key
     const listUrl = `${INTERNAL_SERVICE_MAP.uicomponents}/api/components`;
@@ -3833,11 +3981,35 @@ async function resolveUIComponent({ domainCode, productKey, journeyCode, stageCo
     const activeVer = versions.find(v => v.status === 'ACTIVE' || v.is_active) || versions[0];
     if (!activeVer) return null;
 
+    // 3. Get version detail (includes actions)
+    let actions = [];
+    try {
+      const detailUrl = `${INTERNAL_SERVICE_MAP.uicomponents}/api/components/${match.id}/versions/${activeVer.id}`;
+      const detailRes = await fetch(detailUrl, {
+        headers: { 'x-role': 'admin', 'x-actor-id': 'mcp-app' },
+        signal: AbortSignal.timeout(3000)
+      });
+      if (detailRes.ok) {
+        const detail = await detailRes.json();
+        actions = (detail.actions || []).map(a => ({
+          actionKey: a.action_key,
+          label: a.label,
+          style: a.style || 'primary',
+          capability_code: a.capability_key,
+          requires_confirmation: a.confirmation_required || false,
+          input_schema: a.input_schema_json || {}
+        }));
+      }
+    } catch (e) {
+      console.error('[resolveUIComponent] Actions fetch error:', e.message);
+    }
+
     return {
       component_code: match.component_code,
       component_version: activeVer.version,
       schema_json: activeVer.schema_json || {},
       ui_contract: activeVer.ui_contract_json || { sections: [] },
+      actions,
       score: 100
     };
   } catch (err) {
@@ -3908,13 +4080,15 @@ function buildUIBlock(uiResult, capabilityOutputs, actions) {
   const comp = uiResult.component || uiResult;
   const schema = comp.schemaJson || comp.schema_json || {};
   const normalizedData = normalizeOutputForSchema(capabilityOutputs || {}, schema);
+  // Merge: explicit actions take priority, then component actions as fallback
+  const resolvedActions = (actions && actions.length > 0) ? actions : (comp.actions || []);
   return {
     component: comp.componentCode || comp.component_code,
     version: comp.componentVersion || comp.component_version || '1.0.0',
     schema,
     contract: comp.contractJson || comp.ui_contract || comp.contract_json || { sections: [] },
     data: normalizedData,
-    actions: actions || [],
+    actions: resolvedActions,
     resolver_score: uiResult.binding?.score || uiResult.score || 0
   };
 }
@@ -3996,6 +4170,81 @@ app.post('/api/v2/mcp-apps/:appId/sessions', async (req, res) => {
   }
 });
 
+// ─── Token Usage Analytics ──────────────────────────────────────────────────
+
+app.get('/api/token-usage', async (req, res) => {
+  const err = ensureDb(res); if (err) return err;
+  try {
+    const days = Math.min(parseInt(req.query.days) || 30, 365);
+    const appId = req.query.app_id || null;
+    const purpose = req.query.purpose || null;
+    const limit = Math.min(parseInt(req.query.limit) || 200, 1000);
+    const offset = parseInt(req.query.offset) || 0;
+
+    // Build dynamic WHERE clauses
+    const conditions = ["event_type = 'llm_call'", `created_at >= NOW() - INTERVAL '${days} days'`];
+    const params = [];
+    let paramIdx = 1;
+    if (appId) { conditions.push(`event_data->>'app_id' = $${paramIdx}`); params.push(appId); paramIdx++; }
+    if (purpose) { conditions.push(`event_data->>'purpose' = $${paramIdx}`); params.push(purpose); paramIdx++; }
+    const where = conditions.join(' AND ');
+
+    // Items (paginated)
+    const itemsQuery = await pool.query(
+      `SELECT id, session_id, event_data, duration_ms, created_at
+       FROM mcp_app_events WHERE ${where}
+       ORDER BY created_at DESC LIMIT $${paramIdx} OFFSET $${paramIdx + 1}`,
+      [...params, limit, offset]
+    );
+
+    // Summary aggregation
+    const summaryQuery = await pool.query(
+      `SELECT
+         COUNT(*)::int AS total_calls,
+         COALESCE(SUM((event_data->>'tokens_in')::int), 0) AS total_in,
+         COALESCE(SUM((event_data->>'tokens_out')::int), 0) AS total_out,
+         COALESCE(SUM((event_data->>'total_tokens')::int), 0) AS total_tokens
+       FROM mcp_app_events WHERE ${where}`,
+      params
+    );
+
+    // Daily aggregation for chart
+    const dailyQuery = await pool.query(
+      `SELECT
+         DATE(created_at) AS date,
+         COUNT(*)::int AS calls,
+         COALESCE(SUM((event_data->>'tokens_in')::int), 0) AS tokens_in,
+         COALESCE(SUM((event_data->>'tokens_out')::int), 0) AS tokens_out
+       FROM mcp_app_events WHERE ${where}
+       GROUP BY DATE(created_at) ORDER BY date`,
+      params
+    );
+
+    const items = itemsQuery.rows.map(r => ({
+      id: r.id,
+      session_id: r.session_id,
+      purpose: r.event_data?.purpose,
+      model: r.event_data?.model,
+      tokens_in: r.event_data?.tokens_in || 0,
+      tokens_out: r.event_data?.tokens_out || 0,
+      total_tokens: r.event_data?.total_tokens || 0,
+      app_id: r.event_data?.app_id,
+      capability_key: r.event_data?.capability_key,
+      created_at: r.created_at
+    }));
+
+    return res.json({
+      items,
+      summary: summaryQuery.rows[0],
+      daily: dailyQuery.rows,
+      pagination: { limit, offset, total: summaryQuery.rows[0]?.total_calls || 0 }
+    });
+  } catch (error) {
+    console.error('[Token Usage] Error:', error.message);
+    return res.status(500).json({ message: 'Failed to fetch token usage', ...safeError(error) });
+  }
+});
+
 // ─── V2 Message: intent → journey → capabilities → UI resolve → response ────
 
 app.post('/api/v2/mcp-apps/:appId/sessions/:sessionId/message', llmLimiter, async (req, res) => {
@@ -4052,9 +4301,10 @@ app.post('/api/v2/mcp-apps/:appId/sessions/:sessionId/message', llmLimiter, asyn
         services: INTERNAL_SERVICE_MAP,
         domainCode: mcpApp.default_domain_code || mcpApp.domain,
         channel: session.channel || 'web',
-        productKey: session.context_json?._last_product_key || mcpApp.product_key || 'ALL',
+        journeyName: session.context_json?._last_journey_name || null,
         userRole: req.user?.studio_role || req.user?.role || 'operator',
         userId: req.user?.sub || 'mcp-system',
+        getEmbedding,
       };
 
       const sessionHints = {};
@@ -4186,7 +4436,8 @@ app.post('/api/v2/mcp-apps/:appId/sessions/:sessionId/message', llmLimiter, asyn
               });
               throw err;
             }
-          }
+          },
+          { sessionId: session.id, appId: mcpApp.id, purpose: 'tool_loop' }
         );
         console.log(`[V2 tool-driven] Final LLM response:`, llmResponse?.slice(0, 300));
 
@@ -4306,6 +4557,7 @@ app.post('/api/v2/mcp-apps/:appId/sessions/:sessionId/message', llmLimiter, asyn
               let currentKey = startKey;
               let steps = 0;
               const maxSteps = 20; // safety limit
+              const capOutputs = {}; // Accumulates outputs keyed by capabilityKey for STEP_OUTPUT resolution
 
               while (currentKey && steps < maxSteps) {
                 steps++;
@@ -4324,7 +4576,14 @@ app.post('/api/v2/mcp-apps/:appId/sessions/:sessionId/message', llmLimiter, asyn
                     if (executedCaps.has(cap.capabilityKey)) continue;
                     console.log(`[V2 engine] Executing stage "${stage.stageName}" → ${cap.capabilityKey}`);
                     try {
-                      const autoInput = await buildCapabilityInput(cap.capabilityKey);
+                      const mappings = cap.inputMapping || [];
+                      let autoInput;
+                      if (mappings.length > 0) {
+                        autoInput = resolveInputMapping(mappings, { context: allContext, variables, stepOutputs: capOutputs });
+                        console.log(`[V2 engine] ${cap.capabilityKey} input via inputMapping:`, JSON.stringify(autoInput));
+                      } else {
+                        autoInput = await buildCapabilityInput(cap.capabilityKey);
+                      }
                       const result = await executeTool('execute_capability', {
                         capability_key: cap.capabilityKey,
                         input_json: JSON.stringify(autoInput)
@@ -4332,6 +4591,7 @@ app.post('/api/v2/mcp-apps/:appId/sessions/:sessionId/message', llmLimiter, asyn
                       console.log(`[V2 engine] ${cap.capabilityKey} result:`, JSON.stringify(result).slice(0, 200));
                       capExecs.push({ toolName: 'execute_capability', success: true, result });
                       executedCaps.add(cap.capabilityKey);
+                      capOutputs[cap.capabilityKey] = result.output || {};
                       Object.assign(mergedOutput, result.output || {});
                       if (result.output?.body && typeof result.output.body === 'object') {
                         Object.assign(mergedOutput, result.output.body);
@@ -4348,7 +4608,14 @@ app.post('/api/v2/mcp-apps/:appId/sessions/:sessionId/message', llmLimiter, asyn
                     if (executedCaps.has(cap.capabilityKey)) continue;
                     console.log(`[V2 engine] TRANSFORM stage "${stage.stageName}" → ${cap.capabilityKey}`);
                     try {
-                      const autoInput = await buildCapabilityInput(cap.capabilityKey);
+                      const mappings = cap.inputMapping || [];
+                      let autoInput;
+                      if (mappings.length > 0) {
+                        autoInput = resolveInputMapping(mappings, { context: allContext, variables, stepOutputs: capOutputs });
+                        console.log(`[V2 engine] TRANSFORM ${cap.capabilityKey} input via inputMapping:`, JSON.stringify(autoInput));
+                      } else {
+                        autoInput = await buildCapabilityInput(cap.capabilityKey);
+                      }
                       const result = await executeTool('execute_capability', {
                         capability_key: cap.capabilityKey,
                         input_json: JSON.stringify(autoInput)
@@ -4356,6 +4623,7 @@ app.post('/api/v2/mcp-apps/:appId/sessions/:sessionId/message', llmLimiter, asyn
                       console.log(`[V2 engine] ${cap.capabilityKey} result:`, JSON.stringify(result).slice(0, 200));
                       capExecs.push({ toolName: 'execute_capability', success: true, result });
                       executedCaps.add(cap.capabilityKey);
+                      capOutputs[cap.capabilityKey] = result.output || {};
                       Object.assign(mergedOutput, result.output || {});
                       if (result.output?.body && typeof result.output.body === 'object') {
                         Object.assign(mergedOutput, result.output.body);
@@ -4406,23 +4674,7 @@ app.post('/api/v2/mcp-apps/:appId/sessions/:sessionId/message', llmLimiter, asyn
         if (capExecs.length > 1) {
           try {
             // Load journey's assistant persona
-            let assistantCtx = '';
-            if (session.current_journey_id) {
-              const aResult = await pool.query(
-                `SELECT a.persona, a.tone, a.guardrails
-                 FROM journeys j JOIN assistants a ON a.assistant_id::text = j.assistant_id::text
-                 WHERE j.id = $1`,
-                [session.current_journey_id]
-              );
-              if (aResult.rows.length > 0) {
-                const ast = aResult.rows[0];
-                assistantCtx = `\nPersona: ${ast.persona}\nTom: ${ast.tone}`;
-                if (ast.guardrails) {
-                  const rules = Array.isArray(ast.guardrails) ? ast.guardrails : Object.values(ast.guardrails);
-                  assistantCtx += `\nRegras: ${rules.join('; ')}`;
-                }
-              }
-            }
+            const assistantCtx = await loadAssistantContext(session.current_journey_id);
 
             const summaryMessages = [
               {
@@ -4438,7 +4690,7 @@ app.post('/api/v2/mcp-apps/:appId/sessions/:sessionId/message', llmLimiter, asyn
                 })))
               }
             ];
-            const summaryText = await callLLMText(mcpApp.llm_resource_key, summaryMessages);
+            const summaryText = await callLLMText(mcpApp.llm_resource_key, summaryMessages, { sessionId: session.id, appId: mcpApp.id, purpose: 'journey_summary' });
             if (summaryText && summaryText.length > 10) {
               finalChatMessage = summaryText;
             }
@@ -4467,7 +4719,6 @@ app.post('/api/v2/mcp-apps/:appId/sessions/:sessionId/message', llmLimiter, asyn
         let uiBlock = null;
         if (capExecs.length > 0) {
           const domainCode = toolContext.domainCode;
-          const productKey = toolContext.productKey;
           const journeyCode = session.journey_code || null;
 
           try {
@@ -4476,7 +4727,7 @@ app.post('/api/v2/mcp-apps/:appId/sessions/:sessionId/message', llmLimiter, asyn
 
             for (const cap of capExecs) {
               const uiResult = await resolveUIComponent({
-                domainCode, productKey, journeyCode,
+                domainCode, journeyCode,
                 capabilityCode: cap.result.capability_key
               });
               if (uiResult) {
@@ -4498,7 +4749,7 @@ app.post('/api/v2/mcp-apps/:appId/sessions/:sessionId/message', llmLimiter, asyn
                 schema: pcSchema,
                 contract: { sections: allSections },
                 data: normalizeOutputForSchema(mergedOutput, pcSchema),
-                actions: [],
+                actions: primaryComponent.actions || [],
                 resolver_score: primaryComponent.score || 100
               };
             } else {
@@ -4560,7 +4811,7 @@ app.post('/api/v2/mcp-apps/:appId/sessions/:sessionId/message', llmLimiter, asyn
     let availableJourneys = [];
     try {
       const jResult = await pool.query(
-        `SELECT j.name, j.product_key, j.domain FROM journeys j
+        `SELECT j.name, j.domain FROM journeys j
          JOIN journey_versions v ON v.journey_id = j.id
          WHERE j.domain = $1 AND j.deleted_at IS NULL AND v.is_active = true AND v.status = 'ACTIVE'`,
         [domainCode]
@@ -4569,7 +4820,7 @@ app.post('/api/v2/mcp-apps/:appId/sessions/:sessionId/message', llmLimiter, asyn
     } catch {}
 
     const journeyList = availableJourneys.length > 0
-      ? `\nJORNADAS DISPONÍVEIS (use o product_key correspondente):\n${availableJourneys.map(j => `- ${j.name}: product_key="${j.product_key}"`).join('\n')}`
+      ? `\nJORNADAS DISPONÍVEIS (retorne o nome EXATO em journey_name):\n${availableJourneys.map(j => `- "${j.name}"`).join('\n')}`
       : '';
 
     const appContext = mcpApp.intent_prompt_template || mcpApp.system_prompt || '';
@@ -4577,7 +4828,7 @@ app.post('/api/v2/mcp-apps/:appId/sessions/:sessionId/message', llmLimiter, asyn
 Analise a mensagem e retorne APENAS JSON com:
 {
   "intent": "string",
-  "product_key": "string (use um dos product_keys das jornadas disponíveis, ou null se não for possível determinar)",
+  "journey_name": "string (nome EXATO de uma das jornadas disponíveis, ou null se não for possível determinar)",
   "entities": { "chave": "valor extraído da mensagem" },
   "confidence": 0.0-1.0
 }
@@ -4585,8 +4836,14 @@ IMPORTANTE: Extraia TODAS as entidades e identificadores mencionados na mensagem
 Domínio: ${domainCode}.${journeyList}
 ${appContext ? `\nCONTEXTO DO APLICATIVO: ${appContext}` : ''}
 Se a mensagem for uma saudação ou não tiver intenção clara, use intent "greeting" com confidence 0.3.
-IMPORTANTE: Se o contexto anterior tem entidades que se relacionam com uma jornada disponível, infira o product_key mesmo que o usuário não mencione explicitamente.
-Se não houver jornadas disponíveis mas a intenção for clara, retorne o intent com confidence alta e product_key null.`;
+REGRA DE INÍCIO: Se o contexto da sessão ainda não contém um CPF de cliente identificado, oriente o atendente a iniciar informando o CPF do cliente. Use intent "greeting" neste caso.
+PRIORIDADE DE JORNADAS (REGRA ABSOLUTA — APLIQUE ANTES DE TUDO):
+1. Compare CADA PALAVRA da mensagem do usuário com os NOMES DAS JORNADAS DISPONÍVEIS acima.
+2. Se QUALQUER palavra da mensagem aparece (total ou parcialmente) em um nome de jornada, USE ESSA JORNADA. Exemplos: "consumo" → jornada "Consumo", "produtos" → jornada "Produtos", "chamado" → jornada com "Chamado", "CEP" ou "disponibilidade" → jornada de disponibilidade.
+3. NUNCA use "consulta_contexto" quando existe uma jornada cujo nome contém alguma palavra da mensagem. Mesmo que os dados já estejam no contexto. O operador quer a UI completa.
+CONSULTA DE CONTEXTO: Use "consulta_contexto" SOMENTE para atributos simples do cliente (score, nascimento, nome, segmento, endereço) quando NENHUMA jornada disponível tem relação com a pergunta.
+IMPORTANTE: Se o contexto anterior tem entidades que se relacionam com uma jornada disponível, infira o journey_name mesmo que o usuário não mencione explicitamente.
+Se não houver jornadas disponíveis mas a intenção for clara, retorne o intent com confidence alta e journey_name null.`;
 
     let intentResult;
     const classificationStart = Date.now();
@@ -4596,23 +4853,43 @@ Se não houver jornadas disponíveis mas a intenção for clara, retorne o inten
         ...history.slice(-10).map(h => ({ role: h.role, content: h.content })),
         { role: 'user', content: message }
       ];
-      intentResult = await callLLM(mcpApp.llm_resource_key, llmMessages);
+      intentResult = await callLLM(mcpApp.llm_resource_key, llmMessages, { sessionId: session.id, appId: mcpApp.id, purpose: 'intent_classification' });
 
-      // Context-driven product_key inference when LLM doesn't resolve it
-      if (!intentResult.product_key && intentResult.intent && intentResult.intent !== 'greeting' && availableJourneys.length > 0) {
+      // Context-driven journey_name inference when LLM doesn't resolve it
+      if (!intentResult.journey_name && intentResult.intent && intentResult.intent !== 'greeting' && availableJourneys.length > 0) {
         if (availableJourneys.length === 1) {
-          // Single journey in domain → no ambiguity, use it
-          intentResult.product_key = availableJourneys[0].product_key;
-          intentResult._product_key_source = 'single_journey_in_domain';
+          intentResult.journey_name = availableJourneys[0].name;
+          intentResult._journey_name_source = 'single_journey_in_domain';
         }
-        // Multiple journeys: LLM already received the full list + customer products in the prompt.
-        // If it still couldn't resolve, we don't guess — the journey will fail gracefully
-        // and the chat response will indicate the issue.
+      }
+
+      // Hard override: if LLM chose consulta_contexto but message matches a journey name, route to journal
+      if (intentResult.intent === 'consulta_contexto' && availableJourneys.length > 0) {
+        const STOP_WORDS = new Set(['de','do','da','dos','das','por','para','em','com','sem','pelo','pela','ao','um','uma','os','as','que','se','no','na','nos','nas','listar','suporte']);
+        const msgTokens = message.toLowerCase().replace(/[^a-záàâãéèêíóòôõúç\s]/gi, ' ').split(/\s+/).filter(t => t.length >= 4 && !STOP_WORDS.has(t));
+        let bestJourney = null;
+        let bestScore = 0;
+        for (const j of availableJourneys) {
+          const jTokens = j.name.toLowerCase().replace(/[^a-záàâãéèêíóòôõúç\s]/gi, ' ').split(/\s+/).filter(t => t.length >= 4 && !STOP_WORDS.has(t));
+          let score = 0;
+          for (const mt of msgTokens) {
+            for (const jt of jTokens) {
+              if (jt.includes(mt) || mt.includes(jt)) score++;
+            }
+          }
+          if (score > bestScore) { bestScore = score; bestJourney = j; }
+        }
+        if (bestJourney && bestScore >= 1) {
+          console.log(`[V2 Chat] Override consulta_contexto → journey "${bestJourney.name}" (score: ${bestScore}, msg: "${message}")`);
+          intentResult.journey_name = bestJourney.name;
+          intentResult.intent = bestJourney.name.toLowerCase().replace(/\s+/g, '_');
+          intentResult._journey_name_source = 'keyword_override';
+        }
       }
 
       await logAppEvent(session.id, 'intent_detected', {
         intent: intentResult.intent, confidence: intentResult.confidence, entities: intentResult.entities,
-        product_key: intentResult.product_key, product_key_source: intentResult._product_key_source || 'llm'
+        journey_name: intentResult.journey_name, journey_name_source: intentResult._journey_name_source || 'llm'
       }, Date.now() - classificationStart);
       if (memory) memory.logOperationalEvent(session.id, 'llm.intent_classification', {
         intent: intentResult.intent, confidence: intentResult.confidence, entities: intentResult.entities
@@ -4636,17 +4913,134 @@ Se não houver jornadas disponíveis mas a intenção for clara, retorne o inten
 
     // 4. Confidence check
     if (!intentResult.intent || intentResult.confidence < confidenceThreshold || intentResult.intent === 'greeting') {
-      const clarifyMsg = intentResult.intent === 'greeting'
-        ? 'Olá! Como posso ajudar? Descreva o que precisa.'
-        : 'Não entendi com clareza. Pode reformular sua pergunta?';
-      const newHistory = [...history, { role: 'user', content: message }, { role: 'assistant', content: clarifyMsg }];
+      // Override: if message contains a CPF (11 digits), route to Identificação Cliente instead of greeting
+      const cpfMatch = message.replace(/[.\-\/\s]/g, '').match(/\d{11}/);
+      if (cpfMatch && availableJourneys.length > 0) {
+        const idJourney = availableJourneys.find(j => j.name.toLowerCase().includes('identific'));
+        if (idJourney) {
+          console.log(`[V2 Chat] CPF override: greeting → journey "${idJourney.name}" (cpf: ${cpfMatch[0]})`);
+          intentResult.intent = 'identificacao_cliente';
+          intentResult.journey_name = idJourney.name;
+          intentResult.confidence = 0.95;
+          intentResult._journey_name_source = 'cpf_override';
+          if (!intentResult.entities) intentResult.entities = {};
+          intentResult.entities.cpf = cpfMatch[0];
+          // Fall through to journey resolution below (don't return greeting)
+        }
+      }
+
+      // Only show greeting/clarify if we didn't override above
+      if (!intentResult.journey_name || intentResult.confidence < confidenceThreshold) {
+        const hasCpf = session.context_json?.cpf || session.context_json?.['buscar-cliente-por-id-ou-cpf'];
+        const clarifyMsg = intentResult.intent === 'greeting'
+          ? (hasCpf
+              ? 'Olá! Como posso ajudar? O cliente já foi identificado.'
+              : 'Olá! Para iniciar o atendimento, por favor informe o CPF do cliente.')
+          : 'Não entendi com clareza. Pode reformular sua pergunta?';
+        const newHistory = [...history, { role: 'user', content: message }, { role: 'assistant', content: clarifyMsg }];
+        await pool.query('UPDATE mcp_sessions SET history_json = $2::jsonb, updated_at = NOW() WHERE id = $1', [session.id, JSON.stringify(newHistory)]);
+        return res.json({
+          session_id: session.id,
+          chat_message: clarifyMsg,
+          ui: { component: 'ClarifyPanel', version: '1.0.0', schema: {}, contract: { sections: [] }, data: { message: clarifyMsg }, actions: [], resolver_score: 0 },
+          journey_state: session.journey_code ? { journey_code: session.journey_code, journey_version: session.journey_version, stage_code: session.current_stage_key } : null,
+          debug: { intent: intentResult, capabilities_executed: [], tools_called: [], ui_resolver_score: 0 }
+        });
+      }
+    }
+
+    // 4c. Context-aware response — answer from session memory + knowledge base
+    if (intentResult.intent === 'consulta_contexto') {
+      let contextAnswer = 'Não encontrei essa informação no contexto da sessão.';
+      let answeredFrom = 'session_context';
+      let kbResults = [];
+      try {
+        // Enrich context with available capabilities and journeys for system queries
+        let availableCaps = [];
+        try {
+          const capResult = await pool.query(
+            `SELECT c.capability_key, c.display_name, c.description FROM capabilities c WHERE c.status = 'ACTIVE' AND c.domain = $1 ORDER BY c.capability_key`,
+            [mcpApp.default_domain_code || mcpApp.domain]
+          );
+          availableCaps = capResult.rows;
+        } catch {}
+
+        // Search Knowledge Bases for relevant content
+        kbResults = [];
+        try {
+          const kbDomain = mcpApp.default_domain_code || mcpApp.domain;
+          const kbQuery = await pool.query(
+            `SELECT id, name, llm_resource_key, embedding_model FROM knowledge_bases WHERE status = 'ACTIVE' AND (domain = $1 OR domain IS NULL)`,
+            [kbDomain]
+          );
+          for (const kb of kbQuery.rows) {
+            try {
+              const queryEmbedding = await getEmbedding(kb.llm_resource_key, message, kb.embedding_model);
+              if (!queryEmbedding) continue;
+              const vectorStr = `[${queryEmbedding.join(',')}]`;
+              const { rows } = await pool.query(
+                `SELECT title, chunk_content, 1 - (embedding <=> $1::vector) AS similarity
+                 FROM kb_documents WHERE kb_id = $2 AND status = 'INDEXED'
+                 ORDER BY embedding <=> $1::vector LIMIT 3`,
+                [vectorStr, kb.id]
+              );
+              for (const r of rows) {
+                if (r.similarity > 0.3) {
+                  kbResults.push({ title: r.title, content: r.chunk_content, similarity: parseFloat(r.similarity.toFixed(4)), kb: kb.name });
+                }
+              }
+            } catch (kbErr) {
+              console.error(`[V2 Chat] KB search error for "${kb.name}":`, kbErr.message);
+            }
+          }
+          kbResults.sort((a, b) => b.similarity - a.similarity);
+          if (kbResults.length > 0) {
+            console.log(`[V2 Chat] KB search found ${kbResults.length} results for "${message}" (best: ${kbResults[0].similarity})`);
+            answeredFrom = 'knowledge_base';
+          }
+        } catch (kbSearchErr) {
+          console.error('[V2 Chat] KB search failed:', kbSearchErr.message);
+        }
+
+        const contextData = {
+          context_json: session.context_json || {},
+          memory: mem ? {
+            learnedFacts: mem.customer?.learnedFacts || {},
+            riskFlags: mem.customer?.riskFlags || {},
+            preferences: mem.customer?.preferences || {}
+          } : {},
+          available_capabilities: availableCaps,
+          available_journeys: availableJourneys.map(j => j.name),
+          knowledge_base_results: kbResults
+        };
+        const ctxAssistant = await loadAssistantContext(session.current_journey_id);
+        const kbInstruction = kbResults.length > 0
+          ? `\nIMPORTANTE: O campo "knowledge_base_results" contém informações da base de conhecimento. Use esses dados para responder a pergunta do operador de forma completa e útil. Cite a fonte quando relevante.`
+          : '';
+        const answerMessages = [
+          {
+            role: 'system',
+            content: `Você é um assistente de atendimento. O atendente perguntou algo sobre o cliente, sobre dados da sessão, ou sobre recursos disponíveis no sistema. Responda de forma direta e concisa em português usando os dados do contexto fornecido (sessão e base de conhecimento). Se a informação não estiver disponível em nenhuma fonte, diga que não foi encontrada. Retorne JSON: { "message": "string" }${kbInstruction}${ctxAssistant}`
+          },
+          {
+            role: 'user',
+            content: JSON.stringify({ pergunta: message, dados_sessao: contextData })
+          }
+        ];
+        const answerResult = await callLLM(mcpApp.llm_resource_key, answerMessages, { sessionId: session.id, appId: mcpApp.id, purpose: 'consulta_contexto' });
+        contextAnswer = answerResult.message || contextAnswer;
+      } catch {}
+
+      const newHistory = [...history, { role: 'user', content: message }, { role: 'assistant', content: contextAnswer }];
       await pool.query('UPDATE mcp_sessions SET history_json = $2::jsonb, updated_at = NOW() WHERE id = $1', [session.id, JSON.stringify(newHistory)]);
+      await logAppEvent(session.id, 'context_query_answered', { intent: intentResult, answered_from: answeredFrom, kb_results: kbResults?.length || 0 });
+
       return res.json({
         session_id: session.id,
-        chat_message: clarifyMsg,
-        ui: { component: 'ClarifyPanel', version: '1.0.0', schema: {}, contract: { sections: [] }, data: { message: clarifyMsg }, actions: [], resolver_score: 0 },
+        chat_message: contextAnswer,
+        ui: null,
         journey_state: session.journey_code ? { journey_code: session.journey_code, journey_version: session.journey_version, stage_code: session.current_stage_key } : null,
-        debug: { intent: intentResult, capabilities_executed: [], tools_called: [], ui_resolver_score: 0 }
+        debug: { intent: intentResult, capabilities_executed: [], tools_called: [], ui_resolver_score: 0, kb_results: kbResults?.length || 0 }
       });
     }
 
@@ -4657,9 +5051,9 @@ Se não houver jornadas disponíveis mas a intenção for clara, retorne o inten
 
     // 5. Journey resolve/step
     let journeyResult = null;
-    const productKey = intentResult.product_key || mcpApp.product_key;
-    // Clear stageHint when journey changes (different productKey = different journey)
-    const journeyChanging = session.journey_code && productKey !== mcpApp.product_key && session.context_json?._last_product_key && session.context_json._last_product_key !== productKey;
+    const targetJourneyName = intentResult.journey_name || null;
+    // Clear stageHint when journey changes (different journey name)
+    const journeyChanging = session.journey_code && targetJourneyName && session.context_json?._last_journey_name && session.context_json._last_journey_name !== targetJourneyName;
     const stageHint = journeyChanging ? null : (session.current_stage_key || null);
     try {
       const journeyUrl = `${INTERNAL_SERVICE_MAP.journey}/api/journey/resolve`;
@@ -4669,7 +5063,7 @@ Se não houver jornadas disponíveis mas a intenção for clara, retorne o inten
         headers: { 'Content-Type': 'application/json', 'x-role': 'admin', 'x-actor-id': 'mcp-app-v2' },
         body: JSON.stringify({
           domain: domainCode,
-          productKey,
+          journeyName: targetJourneyName,
           actorRole: 'agent',
           channel: session.channel || 'web',
           intent: intentResult.intent,
@@ -4681,7 +5075,7 @@ Se não houver jornadas disponíveis mas a intenção for clara, retorne o inten
       if (journeyRes.ok) {
         journeyResult = await journeyRes.json();
         await logAppEvent(session.id, 'journey_stepped', {
-          journey_code: journeyResult.journey?.journeyCode || journeyResult.journey?.code,
+          journey_code: journeyResult.journey?.name,
           stage_code: journeyResult.stage?.stageKey,
           stage_name: journeyResult.stage?.stageName,
           steps_count: journeyResult.executionBlueprint?.steps?.length || 0
@@ -4716,7 +5110,7 @@ Se não houver jornadas disponíveis mas a intenção for clara, retorne o inten
           { role: 'user', content: message }
         ];
 
-        stageClassification = await callLLM(mcpApp.llm_resource_key, stageMessages);
+        stageClassification = await callLLM(mcpApp.llm_resource_key, stageMessages, { sessionId: session.id, appId: mcpApp.id, purpose: 'stage_classification' });
 
         if (memory) memory.logOperationalEvent(session.id, 'stage.classification', {
           stageKey: journeyResult.stage.stageKey,
@@ -4735,7 +5129,7 @@ Se não houver jornadas disponíveis mas a intenção for clara, retorne o inten
           method: 'POST',
           headers: { 'Content-Type': 'application/json', 'x-role': 'admin', 'x-actor-id': 'mcp-app-v2' },
           body: JSON.stringify({
-            domain: domainCode, productKey,
+            domain: domainCode, journeyName: targetJourneyName,
             actorRole: 'agent', channel: session.channel || 'web',
             intent: intentResult.intent,
             stageHint: journeyResult.stage.stageKey,
@@ -4753,7 +5147,7 @@ Se não houver jornadas disponíveis mas a intenção for clara, retorne o inten
               method: 'POST',
               headers: { 'Content-Type': 'application/json', 'x-role': 'admin', 'x-actor-id': 'mcp-app-v2' },
               body: JSON.stringify({
-                domain: domainCode, productKey,
+                domain: domainCode, journeyName: targetJourneyName,
                 actorRole: 'agent', channel: session.channel || 'web',
                 intent: intentResult.intent,
                 stageHint: passedTransition.to,
@@ -4784,7 +5178,7 @@ Se não houver jornadas disponíveis mas a intenção for clara, retorne o inten
         const advanceRes = await fetch(`${INTERNAL_SERVICE_MAP.journey}/api/journey/resolve`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', 'x-role': 'admin', 'x-actor-id': 'mcp-app-v2' },
-          body: JSON.stringify({ domain: domainCode, productKey, actorRole: 'agent', channel: session.channel || 'web', intent: intentResult.intent, stageHint: nextStage.to, context: { ...(session.context_json || {}), ...(intentResult.entities || {}) } }),
+          body: JSON.stringify({ domain: domainCode, journeyName: targetJourneyName, actorRole: 'agent', channel: session.channel || 'web', intent: intentResult.intent, stageHint: nextStage.to, context: { ...(session.context_json || {}), ...(intentResult.entities || {}) } }),
           signal: AbortSignal.timeout(10000)
         });
         if (advanceRes.ok) journeyResult = await advanceRes.json();
@@ -4799,7 +5193,7 @@ Se não houver jornadas disponíveis mas a intenção for clara, retorne o inten
         const fbRes = await fetch(`${INTERNAL_SERVICE_MAP.journey}/api/journey/resolve`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', 'x-role': 'admin', 'x-actor-id': 'mcp-app-v2' },
-          body: JSON.stringify({ domain: domainCode, productKey, actorRole: 'agent', channel: session.channel || 'web', intent: mcpApp.fallback_journey_code, context: {} }),
+          body: JSON.stringify({ domain: domainCode, journeyName: mcpApp.fallback_journey_code, actorRole: 'agent', channel: session.channel || 'web', intent: mcpApp.fallback_journey_code, context: {} }),
           signal: AbortSignal.timeout(10000)
         });
         if (fbRes.ok) journeyResult = await fbRes.json();
@@ -4811,14 +5205,23 @@ Se não houver jornadas disponíveis mas a intenção for clara, retorne o inten
     const toolsCalled = [];
     // Build merged input from entities + session context + variables for capability execution
     const capabilityInput = { ...(session.context_json || {}), ...variables.session, ...variables.journey, ...(intentResult.entities || {}) };
+    const chatCapOutputs = {}; // Accumulates outputs keyed by capabilityKey for STEP_OUTPUT resolution
     if (journeyResult?.executionBlueprint?.steps?.length) {
       for (const step of journeyResult.executionBlueprint.steps) {
         const capStart = Date.now();
         await logAppEvent(session.id, 'capability_started', { capability_key: step.capabilityKey });
         try {
           const execUrl = `${INTERNAL_SERVICE_MAP.registry}/execute`;
-          const resolvedPreview = resolveVariableRefs(step.inputPreview || {}, variables);
-          const mergedInput = { ...capabilityInput, ...resolvedPreview };
+          // Use inputMapping when configured (resolves STEP_OUTPUT at runtime)
+          const mappings = step.inputMapping || [];
+          let mergedInput;
+          if (mappings.length > 0) {
+            mergedInput = resolveInputMapping(mappings, { context: capabilityInput, variables, stepOutputs: chatCapOutputs });
+            console.log(`[V2 chat] ${step.capabilityKey} input via inputMapping:`, JSON.stringify(mergedInput));
+          } else {
+            const resolvedPreview = resolveVariableRefs(step.inputPreview || {}, variables);
+            mergedInput = { ...capabilityInput, ...resolvedPreview };
+          }
           const execRes = await fetch(execUrl, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', 'x-role': 'admin', 'x-actor-id': 'mcp-app-v2' },
@@ -4841,6 +5244,11 @@ Se não houver jornadas disponíveis mas a intenção for clara, retorne o inten
             output: execData.output_json || execData
           };
           capabilities.push(capEntry);
+
+          // Accumulate output for STEP_OUTPUT resolution in subsequent steps
+          if (capEntry.status === 'SUCCEEDED' && capEntry.output) {
+            chatCapOutputs[step.capabilityKey] = capEntry.output;
+          }
 
           // Track tools invoked by capability
           if (execData.tools_invoked) {
@@ -4877,10 +5285,14 @@ Se não houver jornadas disponíveis mas a intenção for clara, retorne o inten
     }
 
     // Build merged capability output for UI data binding
+    // capabilityOutputsKeyed: keyed by capabilityKey with body unwrapped (for inputMapping CONTEXT paths)
+    const capabilityOutputsKeyed = {};
     const capabilityOutputsRaw = {};
     for (const cap of capabilities) {
       if (cap.status === 'SUCCEEDED' && cap.output) {
         capabilityOutputsRaw[cap.capabilityKey] = cap.output;
+        const out = cap.output;
+        capabilityOutputsKeyed[cap.capabilityKey] = (out.body && typeof out.body === 'object') ? out.body : out;
       }
     }
     // Flatten: extract body from first successful capability for UI data binding
@@ -4898,7 +5310,7 @@ Se não houver jornadas disponíveis mas a intenção for clara, retorne o inten
 
     // 7. Resolve UI component
     const stageCode = journeyResult?.stage?.stageKey;
-    const journeyCode = journeyResult?.journey?.journeyCode || journeyResult?.journey?.code;
+    const journeyCode = journeyResult?.journey?.name;
     const firstCapability = capabilities.length > 0 ? capabilities[0].capabilityKey : null;
 
     // Build actions from execution blueprint transitions + manual gates
@@ -4937,23 +5349,25 @@ Se não houver jornadas disponíveis mas a intenção for clara, retorne o inten
     const uiResolveStart = Date.now();
     const uiResult = await resolveUIComponent({
       domainCode,
-      productKey,
       journeyCode,
       stageCode,
       capabilityCode: firstCapability
     });
-    const uiBlock = buildUIBlock(uiResult, capabilityOutputs, uiActions);
+    const mergedActions = [...uiActions, ...(uiResult?.actions || [])];
+    const uiBlock = buildUIBlock(uiResult, capabilityOutputs, mergedActions);
     await logAppEvent(session.id, 'ui_resolved', {
       component: uiBlock.component, score: uiBlock.resolver_score, had_match: !!uiResult
     }, Date.now() - uiResolveStart);
 
-    // 8. Build LLM summary message
+    // 8. Build LLM summary message (with assistant persona if journey has one)
     let chatMessage = 'Processamento concluído.';
     try {
+      const journeyId = journeyResult?.journey?.id || session.current_journey_id;
+      const assistantCtx = await loadAssistantContext(journeyId);
       const summaryMessages = [
         {
           role: 'system',
-          content: `Resuma brevemente os resultados para o atendente, em português. Seja conciso (1-2 frases). Inclua dados relevantes se disponíveis. Retorne JSON: { "message": "string" }`
+          content: `Resuma brevemente os resultados para o atendente, em português. Seja conciso (1-2 frases). Inclua dados relevantes se disponíveis. Retorne JSON: { "message": "string" }${assistantCtx}`
         },
         {
           role: 'user',
@@ -4964,7 +5378,7 @@ Se não houver jornadas disponíveis mas a intenção for clara, retorne o inten
           })
         }
       ];
-      const summary = await callLLM(mcpApp.llm_resource_key, summaryMessages);
+      const summary = await callLLM(mcpApp.llm_resource_key, summaryMessages, { sessionId: session.id, appId: mcpApp.id, purpose: 'session_summary' });
       chatMessage = summary.message || chatMessage;
     } catch {
       const succeeded = capabilities.filter(c => c.status === 'SUCCEEDED').length;
@@ -4978,7 +5392,7 @@ Se não houver jornadas disponíveis mas a intenção for clara, retorne o inten
       { role: 'user', content: message },
       { role: 'assistant', content: chatMessage, meta: { intent: intentResult, capabilities: capabilities.map(c => ({ key: c.capabilityKey, status: c.status })) } }
     ];
-    const newContext = { ...(session.context_json || {}), ...(intentResult.entities || {}), ...capabilityOutputs, ...(stageClassification || {}), _last_product_key: productKey };
+    const newContext = { ...(session.context_json || {}), ...(intentResult.entities || {}), ...capabilityOutputs, ...capabilityOutputsKeyed, ...(stageClassification || {}), _last_journey_name: targetJourneyName };
     const newStageKey = journeyResult?.stage?.stageKey || session.current_stage_key;
     const newJourneyId = journeyResult?.journey?.id || session.current_journey_id;
 
@@ -5134,23 +5548,64 @@ app.post('/api/v2/mcp-apps/:appId/sessions/:sessionId/actions/:actionKey', async
         const jRes = await fetch(journeyUrl, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', 'x-role': 'admin', 'x-actor-id': 'mcp-app-v2' },
-          body: JSON.stringify({ domain: domainCode, productKey: mcpApp.product_key, actorRole: 'agent', channel: session.channel || 'web', intent: null, stageHint: targetStage, context: newContext }),
+          body: JSON.stringify({ domain: domainCode, journeyName: session.journey_code || null, actorRole: 'agent', channel: session.channel || 'web', intent: null, stageHint: targetStage, context: newContext }),
           signal: AbortSignal.timeout(10000)
         });
         if (jRes.ok) {
           journeyResult = await jRes.json();
           await logAppEvent(session.id, 'journey_stepped', { stage_code: journeyResult.stage?.stageKey, trigger: 'action_transition' });
+
+          // Auto-execute capabilities of the new stage (ALWAYS gate)
+          const steps = journeyResult.executionBlueprint?.steps || [];
+          const actionVars = session.variables_json || { session: {}, journey: {} };
+          if (!actionVars.session) actionVars.session = {};
+          if (!actionVars.journey) actionVars.journey = {};
+          for (const step of steps) {
+            if (step.gate?.type !== 'ALWAYS') continue;
+            try {
+              // Use inputMapping when configured (journey-driven data flow)
+              const mappings = step.inputMapping || [];
+              let stepInput;
+              if (mappings.length > 0) {
+                stepInput = resolveInputMapping(mappings, { context: newContext, variables: actionVars, stepOutputs: newContext });
+                console.log(`[V2 action] ${step.capabilityKey} input via inputMapping:`, JSON.stringify(stepInput));
+              } else {
+                // Fallback: use inputPreview resolved by JourneyDesigner
+                stepInput = resolveVariableRefs(step.inputPreview || {}, actionVars);
+              }
+              if (input) Object.assign(stepInput, input);
+              const execUrl = `${INTERNAL_SERVICE_MAP.registry}/execute`;
+              const stepRes = await fetch(execUrl, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'x-role': 'admin', 'x-actor-id': 'mcp-app-v2' },
+                body: JSON.stringify({
+                  capability_key: step.capabilityKey,
+                  invocation_source: 'mcp-v2-action',
+                  correlation_id: session.id,
+                  input_json: stepInput,
+                  requested_by: 'mcp-app-v2'
+                }),
+                signal: AbortSignal.timeout(15000)
+              });
+              const stepData = await stepRes.json();
+              if (stepRes.ok && stepData.output_json) {
+                newContext[step.capabilityKey] = stepData.output_json;
+                capResult = { capabilityKey: step.capabilityKey, status: stepData.status || 'SUCCEEDED', duration_ms: stepData.duration_ms, output: stepData.output_json };
+              }
+            } catch (stepErr) {
+              console.error(`[V2 action] Auto-execute step ${step.capabilityKey} failed:`, stepErr.message);
+            }
+          }
         }
       } catch {}
     }
 
     // Re-resolve UI component
     const stageCode = journeyResult?.stage?.stageKey || session.current_stage_key;
-    const journeyCode = journeyResult?.journey?.journeyCode || journeyResult?.journey?.code || session.journey_code;
+    const journeyCode = journeyResult?.journey?.name || session.journey_code;
 
     const uiResult = await resolveUIComponent({
       domainCode,
-      productKey: mcpApp.product_key,
       journeyCode,
       stageCode,
       capabilityCode: capResult.capabilityKey
