@@ -415,7 +415,7 @@ export default function UIComponentsPage() {
         </button>
       </div>
 
-      {/* Table */}
+      {/* Component Cards */}
       {query.isLoading ? (
         <div className="card p-6 text-center text-muted text-sm">Loading...</div>
       ) : query.isError ? (
@@ -423,81 +423,105 @@ export default function UIComponentsPage() {
       ) : items.length === 0 ? (
         <div className="card p-6 text-center text-muted text-sm">No UI components yet. Create the first one.</div>
       ) : (
-        <div className="card overflow-hidden">
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="border-b border-border text-left text-xs uppercase tracking-wide text-muted">
-                <th className="px-4 py-3">Code</th>
-                <th className="px-4 py-3">Name</th>
-                <th className="px-4 py-3">Category</th>
-                <th className="px-4 py-3">Domain</th>
-                <th className="px-4 py-3">Capability</th>
-                <th className="px-4 py-3">Owner</th>
-                <th className="px-4 py-3">Versions</th>
-                <th className="px-4 py-3">Created</th>
-                <th className="px-4 py-3 text-right">Acoes</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-border">
-              {items.map((c: any) => {
-                const isBusy = busy === c.id;
-                const hasActive = Number(c.has_active) > 0;
-                return (
-                  <tr key={c.id} className="hover:bg-surface-hover/50 transition-colors">
-                    <td className="px-4 py-3 font-mono text-xs">
-                      <Link href={`/studio/ui-components/${c.id}`} className="text-accent-light hover:underline">{c.component_code}</Link>
-                    </td>
-                    <td className="px-4 py-3 font-medium">{c.name}</td>
-                    <td className="px-4 py-3"><span className="text-xs px-2 py-0.5 rounded-full bg-slate-500/20 text-slate-400">{c.category}</span></td>
-                    <td className="px-4 py-3">{c.domain}</td>
-                    <td className="px-4 py-3 font-mono text-xs text-cyan-400">{c.capability_key || <span className="text-muted italic">—</span>}</td>
-                    <td className="px-4 py-3 text-muted">{c.owner_team}</td>
-                    <td className="px-4 py-3 text-center">
-                      <span className="text-xs">{c.version_count || 0}</span>
-                      {hasActive && <span className="ml-1 text-emerald-400 text-[10px]">ACTIVE</span>}
-                    </td>
-                    <td className="px-4 py-3 text-muted text-xs">{new Date(c.created_at).toLocaleDateString('pt-BR')}</td>
-                    <td className="px-4 py-3">
-                      <div className="flex items-center justify-end gap-1.5">
-                        {/* Editar */}
-                        <button
-                          onClick={() => router.push(`/studio/ui-components/${c.id}`)}
-                          disabled={isBusy}
-                          className="px-2.5 py-1 rounded-md bg-slate-600/30 text-slate-300 text-xs font-semibold hover:bg-slate-600/50 disabled:opacity-40 transition-colors"
-                        >
-                          Editar
-                        </button>
-
-                        {/* Desativar — se tem versoes ativas */}
-                        {hasActive && (
-                          <button
-                            onClick={() => setModal({ type: 'deprecate', componentId: c.id, componentCode: c.component_code })}
-                            disabled={isBusy}
-                            className="px-2.5 py-1 rounded-md bg-amber-600/20 text-amber-300 text-xs font-semibold hover:bg-amber-600/40 disabled:opacity-40 transition-colors"
-                          >
-                            Desativar
-                          </button>
-                        )}
-
-                        {/* Excluir — apenas se NAO tem versoes ativas */}
-                        {!hasActive && (
-                          <button
-                            onClick={() => setModal({ type: 'delete', componentId: c.id, componentCode: c.component_code })}
-                            disabled={isBusy}
-                            className="px-2.5 py-1 rounded-md bg-rose-600/20 text-rose-300 text-xs font-semibold hover:bg-rose-600/40 disabled:opacity-40 transition-colors"
-                          >
-                            Excluir
-                          </button>
-                        )}
-
-                        {isBusy && <span className="text-muted text-[10px] animate-pulse">...</span>}
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          {items.map((c: any) => {
+            const isBusy = busy === c.id;
+            const hasActive = Number(c.has_active) > 0;
+            const meta = CATEGORY_META[c.category] || CATEGORY_META.CUSTOM;
+            return (
+              <div key={c.id} className="group rounded-2xl border border-border bg-surface-raised shadow-soft transition-all hover:border-accent/40 hover:shadow-md flex flex-col">
+                {/* Card header */}
+                <Link href={`/studio/ui-components/${c.id}`} className="block p-5 pb-3">
+                  <div className="flex items-start justify-between mb-2">
+                    <div className="flex items-center gap-2.5">
+                      <span className="text-2xl">{meta.icon}</span>
+                      <div className="min-w-0">
+                        <h3 className="text-sm font-semibold text-slate-100 group-hover:text-accent-light transition-colors truncate">
+                          {c.name}
+                        </h3>
+                        <p className="font-mono text-[10px] text-muted">{c.component_code}</p>
                       </div>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
+                    </div>
+                    {hasActive ? (
+                      <span className="px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 text-[10px] font-semibold shrink-0">ACTIVE</span>
+                    ) : (
+                      <span className="px-2 py-0.5 rounded-full bg-slate-500/20 text-slate-500 text-[10px] font-semibold shrink-0">DRAFT</span>
+                    )}
+                  </div>
+
+                  {c.description && (
+                    <p className="text-xs text-muted line-clamp-2 mb-3">{c.description}</p>
+                  )}
+
+                  {/* Info grid */}
+                  <div className="grid grid-cols-2 gap-x-4 gap-y-1.5 text-xs mt-2">
+                    <div>
+                      <span className="text-muted text-[10px]">Categoria</span>
+                      <p className="text-slate-300">
+                        <span className={`px-1.5 py-0.5 rounded text-[10px] font-medium ${
+                          c.category === 'FORM' ? 'bg-amber-500/20 text-amber-300' :
+                          c.category === 'TABLE' ? 'bg-violet-500/20 text-violet-300' :
+                          c.category === 'KPI_DASHBOARD' ? 'bg-emerald-500/20 text-emerald-300' :
+                          c.category === 'DETAIL_VIEW' ? 'bg-blue-500/20 text-blue-300' :
+                          c.category === 'WIZARD' ? 'bg-fuchsia-500/20 text-fuchsia-300' :
+                          c.category === 'CHAT_CARD' ? 'bg-cyan-500/20 text-cyan-300' :
+                          'bg-slate-500/20 text-slate-400'
+                        }`}>{meta.label}</span>
+                      </p>
+                    </div>
+                    <div>
+                      <span className="text-muted text-[10px]">Dominio</span>
+                      <p className="text-slate-300">{c.domain || '—'}</p>
+                    </div>
+                    <div>
+                      <span className="text-muted text-[10px]">Capability</span>
+                      <p className="font-mono text-cyan-400 text-[10px] truncate">{c.capability_key || <span className="text-muted italic">—</span>}</p>
+                    </div>
+                    <div>
+                      <span className="text-muted text-[10px]">Owner</span>
+                      <p className="text-slate-400">{c.owner_team || '—'}</p>
+                    </div>
+                  </div>
+                </Link>
+
+                {/* Card footer */}
+                <div className="mt-auto px-5 py-3 border-t border-border/50 flex items-center justify-between">
+                  <div className="flex items-center gap-3 text-[10px] text-muted">
+                    <span>{c.version_count || 0} version{(c.version_count || 0) !== 1 ? 's' : ''}</span>
+                    <span>{new Date(c.created_at).toLocaleDateString('pt-BR')}</span>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      onClick={(e) => { e.preventDefault(); router.push(`/studio/ui-components/${c.id}`); }}
+                      disabled={isBusy}
+                      className="px-2.5 py-1 rounded-md bg-slate-600/30 text-slate-300 text-[10px] font-semibold hover:bg-slate-600/50 disabled:opacity-40 transition-colors"
+                    >
+                      Editar
+                    </button>
+                    {hasActive && (
+                      <button
+                        onClick={(e) => { e.preventDefault(); setModal({ type: 'deprecate', componentId: c.id, componentCode: c.component_code }); }}
+                        disabled={isBusy}
+                        className="px-2.5 py-1 rounded-md bg-amber-600/20 text-amber-300 text-[10px] font-semibold hover:bg-amber-600/40 disabled:opacity-40 transition-colors"
+                      >
+                        Desativar
+                      </button>
+                    )}
+                    {!hasActive && (
+                      <button
+                        onClick={(e) => { e.preventDefault(); setModal({ type: 'delete', componentId: c.id, componentCode: c.component_code }); }}
+                        disabled={isBusy}
+                        className="px-2.5 py-1 rounded-md bg-rose-600/20 text-rose-300 text-[10px] font-semibold hover:bg-rose-600/40 disabled:opacity-40 transition-colors"
+                      >
+                        Excluir
+                      </button>
+                    )}
+                    {isBusy && <span className="text-muted text-[10px] animate-pulse">...</span>}
+                  </div>
+                </div>
+              </div>
+            );
+          })}
         </div>
       )}
 
