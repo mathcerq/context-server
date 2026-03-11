@@ -101,7 +101,18 @@ export function buildToolDrivenSystemPrompt(mcpApp, toolSchemas, sessionHints = 
   if (sessionHints.journey_code) {
     lines.push('');
     lines.push(`Active journey: "${sessionHints.journey_code}" — call get_journey to load stages.`);
-    lines.push('Do NOT call list_journeys — the journey is already determined.');
+    lines.push('If the user\'s request matches this journey, proceed with it.');
+    lines.push('If the user\'s request is CLEARLY about a DIFFERENT topic, you MAY switch journeys using start_journey.');
+  }
+
+  // Available journeys — so the LLM can switch when user intent changes
+  if (sessionHints.availableJourneys && sessionHints.availableJourneys.length > 0) {
+    lines.push('');
+    lines.push('AVAILABLE JOURNEYS (use start_journey with the journey id to switch):');
+    for (const j of sessionHints.availableJourneys) {
+      lines.push(`- id: "${j.id}" — ${j.name}${j.description ? ` (${j.description})` : ''}`);
+    }
+    lines.push('When the user asks for something that matches a different journey, call start_journey with the matching journey id.');
   }
 
   // Available capabilities — prevent LLM from inventing names

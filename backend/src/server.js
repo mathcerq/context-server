@@ -4417,6 +4417,25 @@ app.post('/api/v2/mcp-apps/:appId/sessions/:sessionId/message', llmLimiter, asyn
       const sessionHints = {};
       if (session.journey_code) sessionHints.journey_code = session.journey_code;
 
+      // Load available journeys so the LLM can switch when user intent changes
+      try {
+        const journeyRes = await fetch(
+          `${INTERNAL_SERVICE_MAP.journey}/api/journeys?domain=${encodeURIComponent(mcpApp.default_domain_code || mcpApp.domain)}`,
+          { headers: { 'x-role': 'operator', 'x-actor-id': 'mcp-engine' }, signal: AbortSignal.timeout(5000) }
+        );
+        if (journeyRes.ok) {
+          const journeyData = await journeyRes.json();
+          const journeys = (journeyData.items || []).map(j => ({
+            id: j.id,
+            name: j.name,
+            description: j.description || null
+          }));
+          if (journeys.length > 0) sessionHints.availableJourneys = journeys;
+        }
+      } catch (jErr) {
+        console.error('[V2 tool-driven] Failed to load journeys:', jErr.message);
+      }
+
       // Load available capabilities so the LLM knows exact capability_key values
       try {
         const capQuery = await pool.query(
