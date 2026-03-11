@@ -4,7 +4,7 @@ import { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useQuery } from '@/hooks/use-query';
-import { fetchJourneys, createJourney, createJourneyVersion, fetchCapabilityCatalog, fetchLlmResources, generateJourneyWithAI } from '@/lib/api';
+import { fetchJourneys, createJourney, createJourneyVersion, fetchCapabilityCatalog, fetchLlmResources, generateJourneyWithAI, cloneJourney } from '@/lib/api';
 import { PageHeader } from '@/components/page-header';
 import { HowItWorksJourneys } from '@/components/how-it-works-content';
 
@@ -39,11 +39,25 @@ export default function JourneysListPage() {
   const [capSearch, setCapSearch] = useState('');
   const [creatingFromGen, setCreatingFromGen] = useState(false);
   const [showRawJson, setShowRawJson] = useState(false);
+  const [cloningId, setCloningId] = useState<string | null>(null);
+
+  const handleClone = async (e: React.MouseEvent, journeyId: string) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setCloningId(journeyId);
+    try {
+      const result = await cloneJourney(journeyId);
+      router.push(`/studio/journeys/${result.journey.id}`);
+    } catch (err) {
+      alert((err as Error).message);
+      setCloningId(null);
+    }
+  };
 
   useEffect(() => {
     fetch('/api/domains')
       .then(r => r.json())
-      .then(d => setDomains((d.items || []).filter((dom: any) => dom.isActive).map((dom: any) => dom.name)))
+      .then(d => setDomains((d.items || []).filter((dom: any) => dom.is_active !== false).map((dom: any) => dom.name)))
       .catch(() => {});
     fetch(`${API_PROXY}/context/api/assistants`)
       .then(r => r.json())
@@ -171,7 +185,7 @@ export default function JourneysListPage() {
         </div>
         <button
           onClick={openGenerateModal}
-          className="px-4 py-2 rounded-md bg-gradient-to-r from-violet-600 to-cyan-500 text-white text-sm font-semibold hover:opacity-90 transition-opacity"
+          className="px-4 py-2 rounded-md bg-accent text-white text-sm font-semibold hover:opacity-90 transition-opacity"
         >
           Gerar por IA
         </button>
@@ -185,103 +199,104 @@ export default function JourneysListPage() {
           </div>
           <p className="text-sm text-muted">Nenhuma jornada encontrada.</p>
           <button onClick={openGenerateModal}
-            className="px-4 py-2 rounded-md bg-gradient-to-r from-violet-600 to-cyan-500 text-white text-sm font-semibold hover:opacity-90 transition-opacity">
+            className="px-4 py-2 rounded-md bg-accent text-white text-sm font-semibold hover:opacity-90 transition-opacity">
             Gerar primeira jornada por IA
           </button>
         </div>
       ) : (
-        <div className="grid gap-3">
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {journeys.map((journey: any) => {
             const ast = assistants.find((a: any) => a.assistant_id === journey.assistant_id);
             const createdDate = journey.created_at ? new Date(journey.created_at) : null;
             const updatedDate = journey.updated_at ? new Date(journey.updated_at) : null;
             const wasUpdated = updatedDate && createdDate && (updatedDate.getTime() - createdDate.getTime() > 60000);
+            const statusBadge = journey.is_active
+              ? { label: 'Publicada', cls: 'bg-emerald-500/15 text-emerald-300' }
+              : journey.version_status === 'DEPRECATED'
+              ? { label: 'Deprecada', cls: 'bg-amber-500/15 text-amber-300' }
+              : journey.active_version
+              ? { label: journey.version_status || 'DRAFT', cls: 'bg-slate-500/15 text-slate-400' }
+              : { label: 'Sem versão', cls: 'bg-slate-500/15 text-slate-500' };
             return (
               <Link
                 key={journey.id}
                 href={`/studio/journeys/${journey.id}`}
-                className="group card p-4 hover:border-accent/40 transition-all cursor-pointer"
+                className="group card p-4 hover:border-accent/40 transition-all cursor-pointer flex flex-col"
               >
-                <div className="flex items-start gap-4">
-                  {/* Icon */}
-                  <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-indigo-600/20 to-violet-500/20 border border-indigo-500/20 flex items-center justify-center shrink-0 group-hover:border-indigo-500/40 transition-colors">
+                {/* Header: Icon + Name + Status */}
+                <div className="flex items-start gap-3 mb-2">
+                  <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-indigo-600/20 to-violet-500/20 border border-indigo-500/20 flex items-center justify-center shrink-0 group-hover:border-indigo-500/40 transition-colors">
                     <span className="text-indigo-400 text-sm font-bold">J</span>
                   </div>
-
-                  {/* Content */}
-                  <div className="flex-1 min-w-0">
-                    {/* Row 1: Name + Domain badge + Status */}
-                    <div className="flex items-center gap-2 mb-1">
-                      <h3 className="text-sm font-semibold text-slate-100 group-hover:text-accent-light transition-colors truncate">
-                        {journey.name}
-                      </h3>
-                      <span className="shrink-0 text-[10px] px-2 py-0.5 rounded-full bg-indigo-500/15 text-indigo-300 font-medium">
+                  <div className="min-w-0 flex-1">
+                    <h3 className="text-sm font-semibold text-slate-100 group-hover:text-accent-light transition-colors truncate">
+                      {journey.name}
+                    </h3>
+                    <div className="flex items-center gap-1.5 mt-0.5">
+                      <span className="text-[10px] px-2 py-0.5 rounded-full bg-indigo-500/15 text-indigo-300 font-medium">
                         {journey.domain}
                       </span>
-                      {journey.product_key && (
-                        <span className="shrink-0 text-[10px] px-2 py-0.5 rounded-full bg-cyan-500/15 text-cyan-300 font-mono">
-                          {journey.product_key}
-                        </span>
-                      )}
-                      {journey.is_active ? (
-                        <span className="shrink-0 text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 font-semibold">
-                          Publicada
-                        </span>
-                      ) : journey.version_status === 'DEPRECATED' ? (
-                        <span className="shrink-0 text-[10px] px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-300 font-semibold">
-                          Deprecada
-                        </span>
-                      ) : journey.active_version ? (
-                        <span className="shrink-0 text-[10px] px-2 py-0.5 rounded-full bg-slate-500/15 text-slate-400 font-semibold">
-                          {journey.version_status || 'DRAFT'}
-                        </span>
-                      ) : (
-                        <span className="shrink-0 text-[10px] px-2 py-0.5 rounded-full bg-slate-500/15 text-slate-500 font-semibold">
-                          Sem versão
-                        </span>
-                      )}
-                    </div>
-
-                    {/* Row 2: Description */}
-                    {journey.description && (
-                      <p className="text-xs text-muted line-clamp-1 mb-2">{journey.description}</p>
-                    )}
-
-                    {/* Row 3: Metadata chips */}
-                    <div className="flex items-center gap-3 text-[11px] text-slate-500">
-                      {journey.active_version && (
-                        <span className="flex items-center gap-1 font-mono">
-                          v{journey.active_version}
-                        </span>
-                      )}
-                      {journey.version_count > 0 && (
-                        <span>{journey.version_count} versão{journey.version_count > 1 ? 'es' : ''}</span>
-                      )}
-                      {ast && (
-                        <span className="flex items-center gap-1">
-                          <span className="w-1.5 h-1.5 rounded-full bg-violet-500"></span>
-                          {ast.name}
-                        </span>
-                      )}
-                      <span className="flex items-center gap-1">
-                        <span className="w-1.5 h-1.5 rounded-full bg-slate-600"></span>
-                        {journey.owner_team}
+                      <span className={`text-[10px] px-2 py-0.5 rounded-full font-semibold ${statusBadge.cls}`}>
+                        {statusBadge.label}
                       </span>
-                      {createdDate && (
-                        <span>
-                          Criada {createdDate.toLocaleDateString('pt-BR', { day: '2-digit', month: 'short', year: 'numeric' })}
-                        </span>
-                      )}
-                      {wasUpdated && updatedDate && (
-                        <span className="text-slate-600">
-                          Atualizada {updatedDate.toLocaleDateString('pt-BR', { day: '2-digit', month: 'short', year: 'numeric' })}
-                        </span>
-                      )}
                     </div>
                   </div>
+                </div>
 
-                  {/* Right arrow hint */}
-                  <span className="text-slate-700 group-hover:text-accent transition-colors shrink-0 mt-2">&rsaquo;</span>
+                {/* Description */}
+                {journey.description && (
+                  <p className="text-xs text-muted line-clamp-2 mb-3">{journey.description}</p>
+                )}
+
+                {/* Info Grid */}
+                <div className="grid grid-cols-2 gap-x-3 gap-y-1.5 text-[11px] mb-3">
+                  {journey.active_version && (
+                    <div>
+                      <span className="text-slate-500">Versão</span>
+                      <p className="text-slate-300 font-mono">v{journey.active_version}</p>
+                    </div>
+                  )}
+                  {journey.version_count > 0 && (
+                    <div>
+                      <span className="text-slate-500">Versões</span>
+                      <p className="text-slate-300">{journey.version_count}</p>
+                    </div>
+                  )}
+                  <div>
+                    <span className="text-slate-500">Owner</span>
+                    <p className="text-slate-300">{journey.owner_team}</p>
+                  </div>
+                  {ast && (
+                    <div>
+                      <span className="text-slate-500">Assistente</span>
+                      <p className="text-violet-300 truncate">{ast.name}</p>
+                    </div>
+                  )}
+                </div>
+
+                {/* Footer: Dates + Actions */}
+                <div className="mt-auto pt-3 border-t border-border flex items-center justify-between">
+                  <div className="text-[10px] text-slate-500 space-y-0.5">
+                    {createdDate && (
+                      <p>Criada {createdDate.toLocaleDateString('pt-BR', { day: '2-digit', month: 'short', year: 'numeric' })}</p>
+                    )}
+                    {wasUpdated && updatedDate && (
+                      <p>Atualizada {updatedDate.toLocaleDateString('pt-BR', { day: '2-digit', month: 'short', year: 'numeric' })}</p>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-1">
+                    <button
+                      onClick={(e) => handleClone(e, journey.id)}
+                      disabled={cloningId === journey.id}
+                      title="Clonar jornada"
+                      className="px-2.5 py-1 rounded-md text-[11px] text-slate-400 hover:text-cyan-400 hover:bg-cyan-500/10 border border-transparent hover:border-cyan-500/30 transition-colors disabled:opacity-50"
+                    >
+                      {cloningId === journey.id ? 'Clonando...' : 'Clonar'}
+                    </button>
+                    <span className="px-2.5 py-1 rounded-md text-[11px] text-slate-400 hover:text-accent hover:bg-accent/10 border border-transparent hover:border-accent/30 transition-colors">
+                      Abrir
+                    </span>
+                  </div>
                 </div>
               </Link>
             );
@@ -433,7 +448,7 @@ export default function JourneysListPage() {
                   <button
                     onClick={handleGenerate}
                     disabled={generating || !canGenerate}
-                    className="px-4 py-2 rounded-md bg-gradient-to-r from-violet-600 to-cyan-500 text-white text-sm font-semibold disabled:opacity-40 hover:opacity-90 transition-opacity"
+                    className="px-4 py-2 rounded-md bg-accent text-white text-sm font-semibold disabled:opacity-40 hover:opacity-90 transition-opacity"
                   >
                     {generating ? 'Gerando...' : 'Gerar Jornada'}
                   </button>
