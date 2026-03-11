@@ -127,7 +127,9 @@ export async function executeCapability(args, context) {
           }
         }
       }
-    } catch {}
+    } catch (remapErr) {
+      console.error(`[execute_capability] Input remap error:`, remapErr.message);
+    }
   }
 
   // ── Step 3: Execute ──
@@ -152,7 +154,25 @@ export async function executeCapability(args, context) {
 
   const data = await res.json();
 
+  // For downstream errors (e.g. 404 Customer not found), return the output
+  // to the LLM so it can interpret and respond naturally instead of crashing
   if (!res.ok) {
+    const downstreamBody = data.output_json?.body;
+    const downstreamStatus = data.output_json?.httpStatus;
+
+    // If we have a meaningful downstream response, let the LLM handle it
+    if (downstreamBody && downstreamStatus) {
+      return {
+        execution_id: data.execution_id,
+        capability_key: capabilityKey,
+        status: 'FAILED',
+        duration_ms: data.duration_ms,
+        error: downstreamBody.message || data.error_message || 'Downstream error',
+        http_status: downstreamStatus,
+        output: downstreamBody
+      };
+    }
+
     throw new Error(
       `Capability execution failed: ${data.error_message || data.message || res.status}`
     );
